@@ -6,6 +6,8 @@ Lets a language model write interactive interfaces. It compiles what the model w
 npm install @openagentui/core @openagentui/react
 ```
 
+Not on npm yet. For now, [build it from the repository](../../docs/getting-started.md#until-the-packages-are-on-npm).
+
 You will want [`@openagentui/react`](../react) to draw it, and [`@openagentui/server`](../server) to connect models. Begin with [Getting started](../../docs/getting-started.md).
 
 | Export                                           | What it does                                                                                                           |

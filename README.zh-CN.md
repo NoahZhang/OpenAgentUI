@@ -66,7 +66,7 @@ export const Answer = ({ text, done }: { text: string; done: boolean }) => (
 
 **从头开始。** 服务端用 `Conversation`，页面用 `useChat` 或 `useConversation`，就有了读数据、联网搜索、自动修正、历史记录、修改问题和撤销。
 
-两种用法的完整代码见[快速开始](docs/zh-CN/getting-started.md)。
+两种用法的完整代码见[快速开始](docs/zh-CN/getting-started.md)。这几个包还没发布到 npm，目前要[从本仓库构建](docs/zh-CN/getting-started.md#发布到-npm-之前)。
 
 | 包                                       | 作用                                            |
 | ---------------------------------------- | ----------------------------------------------- |

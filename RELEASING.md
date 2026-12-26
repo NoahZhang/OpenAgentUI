@@ -12,7 +12,8 @@ For maintainers.
    ```
 
 3. On GitHub, under Settings → Code security, turn on private vulnerability reporting. `SECURITY.md` sends people there.
-4. Publish the first version from your own computer, because npm only connects packages that exist already:
+4. Take out what says that the packages are not on npm yet: a section in both `getting-started.md`, and a sentence in both READMEs and in the README of each package.
+5. Publish the first version from your own computer, because npm only connects packages that exist already:
 
    ```bash
    npm run set-version -- 0.1.0
@@ -21,7 +22,7 @@ For maintainers.
    for name in core react server; do npm publish "./release/$name"; done
    ```
 
-5. Connect each package with the release workflow, so that no token has to be stored anywhere. This needs npm 11.15 or later, and the public repository:
+6. Connect each package with the release workflow, so that no token has to be stored anywhere. This needs npm 11.15 or later, and the public repository:
 
    ```bash
    for name in core react server; do
@@ -30,7 +31,7 @@ For maintainers.
    ```
 
    A new connection expires when nothing is published through it within two days. So do this right before the second release. If it is too late, delete it with `npm trust revoke` and set it up again.
-6. On npmjs.com, under the settings of each package, choose "Require two-factor authentication and disallow tokens".
+7. On npmjs.com, under the settings of each package, choose "Require two-factor authentication and disallow tokens".
 
 ## Every release
 

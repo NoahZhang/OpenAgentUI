@@ -66,7 +66,7 @@ export const Answer = ({ text, done }: { text: string; done: boolean }) => (
 
 **From nothing.** `Conversation` on the server and `useChat` or `useConversation` in the page add your data, web search, repairs, history, editing and undo.
 
-[Getting started](docs/getting-started.md) shows both in full.
+[Getting started](docs/getting-started.md) shows both in full. The packages are not on npm yet. For now, [build them from this repository](docs/getting-started.md#until-the-packages-are-on-npm).
 
 | Package                                  | What it does                                                                   |
 | ---------------------------------------- | ------------------------------------------------------------------------------ |

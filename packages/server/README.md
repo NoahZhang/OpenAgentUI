@@ -6,6 +6,8 @@ Puts a conversation of [`@openagentui/core`](../core) on a server: a WebSocket f
 npm install @openagentui/core @openagentui/react @openagentui/server
 ```
 
+Not on npm yet. For now, [build it from the repository](../../docs/getting-started.md#until-the-packages-are-on-npm).
+
 ```ts
 import { createServer } from 'node:http'
 import { Conversation, defineCatalog, systemPrompt } from '@openagentui/core'

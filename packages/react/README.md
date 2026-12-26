@@ -6,6 +6,8 @@ Draws what a language model writes with [`@openagentui/core`](../core): text, fo
 npm install @openagentui/core @openagentui/react @astryxdesign/core @astryxdesign/theme-neutral
 ```
 
+Not on npm yet. For now, [build it from the repository](../../docs/getting-started.md#until-the-packages-are-on-npm).
+
 ```tsx
 import { GeneratedUI } from '@openagentui/react'
 

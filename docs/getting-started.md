@@ -6,6 +6,25 @@ There are two ways in. If you have a chat already, [draw its answers](#draw-the-
 
 You need React 19, and Vite, Next.js or [another bundler](#bundlers-and-frameworks) that knows workers. On the server you need Node.js 22.18 or later.
 
+## Until the packages are on npm
+
+They are not on npm yet, so `npm install` does not find the names that begin with `@openagentui`. Build them from this repository, in a folder next to your project:
+
+```bash
+git clone https://github.com/NoahZhang/OpenAgentUI.git
+cd OpenAgentUI
+npm install
+npm run build:packages -- --pack
+```
+
+That makes three files in `release`. Install them in your project:
+
+```bash
+npm install ../OpenAgentUI/release/openagentui-core-0.1.0.tgz ../OpenAgentUI/release/openagentui-react-0.1.0.tgz ../OpenAgentUI/release/openagentui-server-0.1.0.tgz
+```
+
+In the commands further down, leave those names out. Everything else works as described.
+
 ## Draw the answers of a chat you have
 
 ```bash

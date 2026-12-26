@@ -6,6 +6,25 @@
 
 页面需要 React 19，以及 Vite、Next.js 或[其他](#打包工具和框架)支持 Worker 的打包工具。服务端需要 Node.js 22.18 或更高版本。
 
+## 发布到 npm 之前
+
+这几个包还没有发布到 npm，所以 `npm install` 找不到以 `@openagentui` 开头的名字。先从本仓库构建，放在你的项目旁边：
+
+```bash
+git clone https://github.com/NoahZhang/OpenAgentUI.git
+cd OpenAgentUI
+npm install
+npm run build:packages -- --pack
+```
+
+`release` 里会多出三个文件，在你的项目里安装它们：
+
+```bash
+npm install ../OpenAgentUI/release/openagentui-core-0.1.0.tgz ../OpenAgentUI/release/openagentui-react-0.1.0.tgz ../OpenAgentUI/release/openagentui-server-0.1.0.tgz
+```
+
+后面的安装命令里，去掉以 `@openagentui` 开头的名字，其他照做就行。
+
 ## 已有聊天应用，只画回答
 
 ```bash
