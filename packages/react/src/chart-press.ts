@@ -73,7 +73,7 @@ export function pressedRow({ target, offsetX, offsetY }: Press, { data, shapes, 
   const scale = String(within(target, 'component')?.__data__?.scales?.[0]?.name ?? '')
   if (scale === 'x') {
     const name = target?.parentNode?.__data__?.label
-    const rows = new Set(data.filter((d) => name && (d.category ?? d.time) === name).map(rowOf))
+    const rows = new Set(data.filter((d) => name && (d.category ?? d.time) === name).flatMap((d) => rowOf(d) ?? []))
     // Several series may share a name. Then nobody can tell which row was meant.
     return rows.size === 1 ? [...rows][0] : undefined
   }
@@ -105,6 +105,7 @@ export function pressedRow({ target, offsetX, offsetY }: Press, { data, shapes, 
   // Whoever hits a line means that one. Elsewhere it is the nearest, first along the axis: that is how the tooltip finds it.
   return (shape && lines.includes(shape) ? [shape] : lines)
     .flatMap(points)
+    .filter((p) => p.row !== undefined) // a layer of a stack goes on where it has no row
     .sort((a, b) => a.along - b.along || a.across - b.across)[0]?.row
 }
 

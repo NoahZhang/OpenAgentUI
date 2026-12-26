@@ -7,7 +7,7 @@ import { axesOf, type Cell, colorsOf, gridOf, nameIn, num, roomInGrid, rowsIn, t
 import { type Bottom, type Names, namesBelow } from '../chart-names.ts'
 import { notesApart } from '../chart-notes.ts'
 import { growBeside, localNumbers, notes, numbersBeside, numbersOnPale } from '../chart-numbers.ts'
-import { hasSeries, itemsOf, partsOf, pointsOf } from '../chart-parts.ts'
+import { hasSeries, itemsOf, lonely, partsOf, pointsOf } from '../chart-parts.ts'
 import { type Bar, drawPiles, notesOnPiles, type Piles, pilesOf } from '../chart-piles.ts'
 import { boxInPlace, boxOnColumns, type Drawn, type Press, pressedRow } from '../chart-press.ts'
 import { type Box, funnelRoom, LINE, type Ruler, radarRoom, type TileName, TO_NAMES, tileName } from '../chart-room.ts'
@@ -36,6 +36,15 @@ export interface ChartProps extends PartExtras {
 }
 
 type Row = Record<string, unknown>
+
+/** What a configuration says on top of what the library knows. */
+interface Drawing {
+  type: string
+  made?: Row[]
+  times?: string[]
+  layers?: string[]
+  filled?: Row[]
+}
 
 /** Rows with the author's own field names in, the chart library's fixed names out. */
 export function toConfig(
@@ -67,9 +76,9 @@ export function toConfig(
     }
     case 'line':
     case 'area': {
-      const { points, made, times } = pointsOf(p, nameOf, unitOf)
+      const { points, ...order } = pointsOf(p, nameOf, unitOf)
       const annotations = notes(p.mark, points, words, format)
-      return { type: p.type, data: points, made, times, ...(p.stack ? { stack: true } : {}), annotations }
+      return { type: p.type, data: points, ...order, ...(p.stack ? { stack: true } : {}), annotations }
     }
     case 'pie':
     case 'funnel': {
@@ -468,13 +477,55 @@ function alongBottom(axes: any[], bottom: Omit<Bottom, 'left'>, look: Look) {
   }
 }
 
-/** The names along the axis, in this order. With a single one there is no area, and the library has dots only without groups. */
-function alongTimes(options: any, times: readonly string[], look: Look) {
+/**
+ * The library takes the names along the axis, and what lies on what in a stack, in the order of the rows. If there are notes,
+ * every mark has its own rows and stacks them by itself.
+ */
+function putInOrder(options: any, { times, layers, filled }: Drawing) {
   options.scale = { ...options.scale, x: { ...options.scale?.x, domain: times } }
+  if (!layers) return
+  const orderBy = (d: Row) => layers.indexOf(String(d.group))
   const marks: any[] = options.children ?? []
-  if (times.length > 1 || marks.some((mark) => mark.type === 'point')) return
-  const encode = { shape: 'point', size: 3.5 * Math.max(1, look.fontSize / LETTERS) }
-  options.children = [...marks, { type: 'point', encode, style: { lineWidth: 0 }, animate: false, tooltip: false }]
+  for (const part of [options, ...marks]) {
+    if (!part.transform?.some(isStack)) continue
+    part.transform = part.transform.map((t: any) => (isStack(t) ? { ...t, orderBy } : t))
+    if (filled) Object.assign(part, { data: filled, encode: { ...part.encode, series: 'part' } })
+  }
+  if (!filled) return
+  // The box at the mouse does not list a layer that has no row there.
+  const tooltip = { ...options.interaction?.tooltip, filter: ({ there }: Row) => there }
+  options.interaction = { ...options.interaction, tooltip }
+  for (const mark of marks) {
+    const [first, ...others] = mark.tooltip?.items ?? []
+    if (typeof first !== 'function') continue
+    const said = (d: Row, ...rest: unknown[]) => ({ ...first(d, ...rest), there: d.$row !== undefined })
+    mark.tooltip = { ...mark.tooltip, items: [said, ...others] }
+  }
+}
+
+const isStack = (transform: { type: string }) => transform.type === 'stackY'
+
+/** A single point makes no line and no area. The library has dots only where they are few, and beside areas with groups none. */
+function dotsAlone(options: any, points: readonly Row[], look: Look) {
+  const marks: any[] = options.children ?? []
+  const line = marks.find((mark) => mark.type === 'line')
+  const alone = lonely(points)
+  if (!line || !alone.size || marks.some((mark) => mark.type === 'point')) return
+  const { data, encode, scale, transform = [], style } = line
+  const dots = {
+    type: 'point',
+    data,
+    encode: { ...encode, size: 3.5 * Math.max(1, look.fontSize / LETTERS) },
+    scale,
+    // A stack needs all points to know how high this one is.
+    transform: [...transform.filter(isStack), { type: 'filter', color: (group: string) => alone.has(group) }],
+    // As a code for all of them, the shape would change the legend.
+    style: { shape: 'point', lineWidth: 0, ...(style?.opacity && { opacity: style.opacity }) },
+    state: { inactive: { fillOpacity: 0.24 } }, // like a line that the mouse is not on
+    animate: false,
+    tooltip: false,
+  }
+  options.children = [...marks, dots] // the engine would mix up marks that change places
 }
 
 /** Small corrections to how the library lays charts out. A single mark sits in `children`, a view holds its own axes. */
@@ -699,7 +750,9 @@ export default function ChartBody(props: ChartProps) {
       }
       try {
         const vis = chart
+        const drawing = current.current as unknown as Drawing
         const data = current.current.data as Row[]
+        const points = drawing.filled ?? data
         whileDrawing(
           (g2) => {
             const options = g2.options() as any
@@ -714,9 +767,12 @@ export default function ChartBody(props: ChartProps) {
             tighten(options, current.current.type as ChartProps['type'], look!.tokens, { width, height }, format)
             if (current.current.type === 'heatmap')
               onGrid(options, current.current as never, look!.tokens, { width, height }, words.current, format)
-            const { type, made = [], times } = current.current as { type: string; made?: Row[]; times?: string[] }
-            if (times) alongTimes(options, times, look!.tokens)
-            if (made.length) {
+            const { type, made, times } = drawing
+            if (times) {
+              putInOrder(options, drawing)
+              dotsAlone(options, points, look!.tokens)
+            }
+            if (made?.length) {
               const items = data as unknown as Item[]
               if (type === 'radar') sayHowAround(options, items, say.together)
               else sayHow(options, say.together, times && items)
@@ -739,7 +795,7 @@ export default function ChartBody(props: ChartProps) {
             const rowAt = (e: Press) => {
               const { document } = g2.getContext().canvas!
               const [shapes, letters] = ['element', 'label'].map((c) => document.getElementsByClassName(c) as Drawn[])
-              return pressedRow(e, { data, corners, shapes, letters })
+              return pressedRow(e, { data: points, corners, shapes, letters })
             }
             // Every press arrives here, whatever it hit.
             g2.on('plot:click', (e: Press) => pick.current(rowAt(e)))

@@ -119,7 +119,7 @@ test('several lines have one order, also where none of them has all names', () =
   // What has nothing in common comes in the order of the data, unless there are numbers in it.
   assert.equal(order('Mon Tue', 'Wed Thu'), 'Mon Tue Wed Thu')
   assert.equal(order('cold warm', 'dry wet'), 'cold warm dry wet')
-  assert.equal(order('Q4 Q5', 'Q1 Q2'), 'Q1 Q2 Q4 Q5')
+  assert.equal(order('Q3 Q4', 'Q1 Q2'), 'Q1 Q2 Q3 Q4')
   assert.equal(order('2026-02-01 2026-10-01', '2025-12-01 2026-01-01'), '2025-12-01 2026-01-01 2026-02-01 2026-10-01')
   assert.equal(order('1 5 6', '3 4 5'), '1 3 4 5 6')
   assert.equal(order('2月 10月', '1月 3月'), '1月 2月 3月 10月')
@@ -144,6 +144,69 @@ test('several lines have one order, also where none of them has all names', () =
   assert.deepEqual(inOrder(quarters, [quarters.slice(1), quarters.slice(0, 3)]), quarters)
   const twice = [...quarters, ...quarters]
   assert.deepEqual(inOrder(twice, [twice]), quarters)
+})
+
+test('numbers begin again at the turn of a year or a day, also if nobody has it all', () => {
+  const order = (...of: string[]) => {
+    const lines = of.map((line) => line.split(' '))
+    return inOrder(lines.flat(), lines).join(' ')
+  }
+  assert.equal(order('12月 2月', '11月 12月 1月'), '11月 12月 1月 2月')
+  assert.equal(order('0:00 1:00', '22:00 23:00 0:00'), '22:00 23:00 0:00 1:00')
+  // This year begins in April. Here it is only the first name that says so.
+  const year = '4月 5月 6月 7月 8月 9月 10月 11月 12月 1月 2月 3月'
+  assert.equal(order('4月 6月 7月 8月 9月 12月', '5月 10月 11月 1月 2月 3月'), year)
+  // One shop closed in December, and another one opened in January. Nothing but the data tells what came first.
+  assert.equal(order('11月 12月', '1月 2月'), '11月 12月 1月 2月')
+  assert.equal(order('1月 2月', '11月 12月'), '1月 2月 11月 12月')
+  assert.equal(order('22:00 23:00', '0:00 1:00'), '22:00 23:00 0:00 1:00')
+  // Years, amounts and what is below zero do not begin again. Nor does anything where no step is larger than the others.
+  assert.equal(order('2024 2025', '2018 2019'), '2018 2019 2024 2025')
+  assert.equal(order('100g 200g', '10g 20g'), '10g 20g 100g 200g')
+  assert.equal(order('2 3', '-3 -2'), '-3 -2 2 3')
+  assert.equal(order('9', '-3 2 3'), '-3 2 3 9')
+  assert.equal(order('5 6', '9 10', '1 2'), '1 2 5 6 9 10')
+  assert.equal(order('2/1 2/2', '1/30 1/31'), '1/30 1/31 2/1 2/2')
+  assert.equal(order('5 6 7', '1 2 3 4 5'), '1 2 3 4 5 6 7')
+  // From the last one down, also with a single name in each line.
+  assert.equal(order('3月 2月', '4月', '1月'), '4月 3月 2月 1月')
+  assert.equal(order('12', '10', '8'), '12 10 8')
+  assert.equal(order('3 1', '2'), '3 2 1')
+})
+
+test('numbers in names only count where the names have nothing else to compare', () => {
+  const order = (...lines: string[][]) => inOrder(lines.flat(), lines).join(', ')
+  // By their letters, February would come before January, and a year before three months.
+  assert.equal(order(['Jan 5'], ['Feb 3'], ['Mar 2']), 'Jan 5, Feb 3, Mar 2')
+  assert.equal(order(['1M', '3M'], ['3M', '1Y']), '1M, 3M, 1Y')
+  assert.equal(order(['1M'], ['3M'], ['1Y']), '1M, 3M, 1Y')
+  assert.equal(order(['Jan 28', 'Feb 3'], ['Jan 5', 'Jan 28']), 'Jan 5, Jan 28, Feb 3')
+  const ages = ['Under 18', '18 to 25', '26 to 40', '41 and more']
+  assert.equal(order(ages.slice(0, 3), [ages[1], ages[3]]), ages.join(', '))
+  // These differ in nothing but numbers, whatever stands around those.
+  assert.equal(order(['Week 10'], ['Week 9']), 'Week 10, Week 9')
+  assert.equal(order(['Week 10', 'Week 11'], ['Week 9', 'Week 10']), 'Week 9, Week 10, Week 11')
+  assert.equal(order(['v1.10', 'v1.11'], ['v1.9', 'v1.10']), 'v1.9, v1.10, v1.11')
+})
+
+test('a curve that runs back has its numbers in one direction, wherever it begins', () => {
+  const order = (...of: string[]) => {
+    const lines = of.map((line) => line.split(' '))
+    return inOrder(lines.flat(), lines).join(' ')
+  }
+  // A magnet that is new begins at zero.
+  assert.equal(order('0 1 2 1 0 -1 -2 -1 0 1 2'), '-2 -1 0 1 2')
+  assert.equal(order('0 -1 -2 -2 -1 0 1 2 2'), '-2 -1 0 1 2')
+  assert.equal(order('2 2 1 0 -1 -2 -2 -1 0 1 2'), '2 1 0 -1 -2')
+  // Another one goes further.
+  assert.equal(order('-1 0 1 0 -1', '-2 -1 0 1 2 1 0 -1 -2'), '-2 -1 0 1 2')
+  // It fits in either direction, so another line can choose.
+  assert.equal(order('0 1 2 1 0', '0 2'), '0 1 2')
+  assert.equal(order('2 1 0', '0 1 2 1 0'), '2 1 0')
+  // As hours these would begin again, but this one goes through all of them both ways.
+  assert.equal(order('11 12', '1 2 11 12 11 2 1'), '1 2 11 12')
+  // Without a number that comes again it is only a line that nobody sorted. By itself, it stays as it is.
+  assert.equal(order('12 18 19 13 11'), '12 18 19 13 11')
 })
 
 test('data that nobody sorted is drawn by its numbers, however many rows there are for each name', () => {

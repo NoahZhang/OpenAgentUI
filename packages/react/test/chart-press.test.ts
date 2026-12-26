@@ -184,6 +184,8 @@ test('a name along an axis means its row, unless several share it', () => {
   const twice = (second: number) => [0, second].map(($row, i) => ({ time: '1 月', value: i, group: `${i}`, $row }))
   assert.equal(press(axisWord('x', '1 月'), { data: twice(0) }), 0)
   assert.equal(press(axisWord('x', '1 月'), { data: twice(1) }), undefined)
+  // A layer of a stack that leaves out this month is drawn there as well, without a row.
+  assert.equal(press(axisWord('x', '1 月'), { data: [{ time: '1 月', value: 0, group: '2' }, ...twice(0)] }), 0)
 })
 
 /** Two lines through January to March. The engine has one shape for each, and says which items it goes through. */
@@ -226,6 +228,16 @@ test('a line that was hit counts more than one that is closer to the place', () 
   assert.equal(press(shape('point', picture.data[4]), picture, 30 + 82, 10 + 25), 4)
   const note = inPlot('element', { __data__: { seriesIndex: [0], points: [[140, 60]], data: picture.data[4] } })
   assert.equal(press(node('text', note), picture, 30 + 82, 10 + 25), 4)
+})
+
+test('where a layer of a stack has no row, one of the others is meant', () => {
+  const { data, shapes } = lines()
+  // In February, the first one is as thin as nothing.
+  const picture = { data: data.map((d, i) => (i === 2 ? { ...d, $row: undefined } : d)), shapes }
+  assert.equal(press(plot, picture, 30 + 82, 10 + 20), 3)
+  // Whoever hits it there means the nearest day that it has.
+  assert.equal(press(shapes[0], picture, 30 + 75, 10 + 20), 0)
+  assert.equal(press(shapes[0], picture, 30 + 85, 10 + 20), 4)
 })
 
 test('around a radar the nearest corner is meant', () => {

@@ -2,6 +2,7 @@
  * A heat map is a grid: columns along x, rows down the other side, and a number behind the colour of each cell. This finds
  * out which field of the data is which, and in what order the names stand.
  */
+import { runsBack } from '@openagentui/core'
 import { counted } from './chart-names.ts'
 import { type Box, LINE, type Ruler } from './chart-room.ts'
 import { addsUp, type How, type Item, together } from './chart-together.ts'
@@ -140,6 +141,24 @@ function namesOf(cells: readonly Cell[], names: 'column' | 'row', lines: 'column
 const { compare } = new Intl.Collator('en', { numeric: true })
 const upwards = (a: string, b: string) => num(a) - num(b) || compare(a, b) // to a collator, -1 comes before -2
 
+/** Whether names differ in nothing but their numbers, such as 9:30 and 10:00. In Jan 5 and Feb 3 there is more to compare. */
+const numbered = (names: readonly string[]) =>
+  names.every((name) => Number.isFinite(num(name))) ||
+  new Set(names.map((name) => name.replace(/\d+/g, '0'))).size === 1
+
+/**
+ * Where numbers may begin again, as hours do at midnight. In 1, 2, 22, 23, one step is larger than all others, and the first
+ * hour may be the one after it. No clock and no calendar counts up to 60 or below zero, but years and amounts do.
+ */
+function restartIn(up: readonly string[]): number | undefined {
+  const first = up.map((name) => Number(/-?\d+/.exec(name)?.[0]))
+  if (first[0] < 0 || first.at(-1)! >= 60) return
+  const steps = first.map((n, i) => (i ? n - first[i - 1] : 0))
+  const most = steps.reduce((a, b) => Math.max(a, b), 2)
+  const at = steps.indexOf(most)
+  return at > 0 && at === steps.lastIndexOf(most) ? at : undefined
+}
+
 /** A line without the names that come twice in a row, and from the start whenever one comes again: 1, 2, 3 and 1, 2, 3. */
 function roundsOf(line: readonly string[]): string[][] {
   const rounds: Set<string>[] = []
@@ -151,11 +170,18 @@ function roundsOf(line: readonly string[]): string[][] {
   return rounds.map((round) => [...round])
 }
 
-/** Whether a line follows this order, and goes back in it no more often than names come again. */
-function follows(line: readonly string[], order: readonly string[]): boolean {
-  const at = new Map(order.map((name, i) => [name, i]))
-  const back = line.filter((name, i) => i && at.get(name)! < at.get(line[i - 1])!)
-  return back.length < roundsOf(line).length
+/** A curve that runs back, as the one of a magnet does, comes to the same number again. Else rows are only not sorted. */
+export const isCurve = (line: readonly unknown[]) => runsBack(line) && new Set(line).size < line.length
+
+/**
+ * Whether a line follows an order, and goes back in it no more often than names come again. A curve turns round where its
+ * numbers do, and nowhere else.
+ */
+function follows(line: readonly string[], at: ReadonlyMap<string, number>): boolean {
+  const steps = line.slice(1).map((name, i) => at.get(name)! - at.get(line[i])!)
+  if (!isCurve(line)) return steps.filter((step) => step < 0).length < roundsOf(line).length
+  const ways = steps.flatMap((step, i) => Math.sign(step * (num(line[i + 1]) - num(line[i]))) || [])
+  return new Set(ways).size < 2
 }
 
 /**
@@ -165,11 +191,19 @@ function follows(line: readonly string[], order: readonly string[]): boolean {
  */
 export function inOrder(names: readonly string[], lines: readonly (readonly string[])[]): string[] {
   const all = [...new Set(names)]
-  const up = all.every((name) => /\d/.test(name)) ? [...all].sort(upwards) : undefined
+  const up = numbered(all) ? [...all].sort(upwards) : undefined
   if (up) {
-    const start = up.indexOf(all[0])
-    for (const way of [up, [...up].reverse(), [...up.slice(start), ...up.slice(0, start)]])
-      if (lines.every((line) => follows(line, way))) return way
+    const restart = restartIn(up)
+    const start = restart ?? up.indexOf(all[0])
+    const down = [...up].reverse()
+    const around = [...up.slice(start), ...up.slice(0, start)]
+    // Several of these may fit, such as for one shop that closed in December and the next that opened in January. Then the
+    // data knows best.
+    const asGiven = (restart ? [down, around] : [down]).filter((way) => way.every((name, i) => name === all[i]))
+    for (const way of [...asGiven, up, down, around]) {
+      const at = new Map(way.map((name, i) => [name, i]))
+      if (lines.every((line) => follows(line, at))) return way
+    }
   }
   const rounds = lines.flatMap(roundsOf)
   /** What stands right before a name, in any line. */

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { hasSeries, howIn, itemsOf, partsOf, pointsOf } from '../src/chart-parts.ts'
+import { hasSeries, howIn, itemsOf, lonely, partsOf, pointsOf } from '../src/chart-parts.ts'
 
 const nameOf = (field: string) => field
 const none = () => undefined
@@ -206,12 +206,129 @@ test('a line has one point for each day, whether the rows come by day or by shop
 })
 
 test('with one row for each point nothing happens to a line, whatever its order is', () => {
-  const data = [3, 1, 2].map((day) => ({ day, cups: 10 * day }))
-  const { points, made, times } = pointsOf({ type: 'line', data, x: 'day', y: 'cups' }, nameOf, none)
-  assert.deepEqual([points.map((d) => d.time), made, times], [['3', '1', '2'], [], undefined])
+  // Also if it goes up and down again, as a list of the best hours does.
+  for (const days of [
+    [3, 1, 2],
+    [12, 18, 19, 13, 11],
+  ]) {
+    const data = days.map((day) => ({ day, cups: 10 * day }))
+    const { points, made, times } = pointsOf({ type: 'line', data, x: 'day', y: 'cups' }, nameOf, none)
+    const names = days.map(String)
+    assert.deepEqual([points.map((d) => d.time), made, times], [names, [], names])
+  }
   const groups = CUPS.filter((r) => r.store === 'River' && !(r.kind === 'tea' && r.day === 2))
   const lines = pointsOf({ type: 'area', data: groups, x: 'day', y: 'cups', group: 'kind' }, nameOf, none)
-  assert.deepEqual([lines.points.map((d) => d.$row), lines.times], [[0, 1, 2, 3, 4], undefined])
+  assert.deepEqual(
+    [lines.points.map((d) => d.$row), lines.times],
+    [
+      [0, 1, 2, 3, 4],
+      ['1', '2', '3'],
+    ],
+  )
+})
+
+test('a day that the first line leaves out stands where the others have it, and no line runs back', () => {
+  const river = CUPS.filter((r) => r.store === 'River')
+  const kinds = ['tea', 'coffee'].flatMap((kind) => river.filter((r) => r.kind === kind))
+  for (const data of [river, kinds]) {
+    const gap = data.filter((r) => !(r.kind === data[0].kind && r.day === 2))
+    const line = { type: 'line', data: gap, x: 'day', y: 'cups', group: 'kind' }
+    const { points, made, times } = pointsOf(line, nameOf, none)
+    // The rows themselves are all there, in their places.
+    assert.deepEqual([times, made, points.map((d) => d.$row)], [['1', '2', '3'], [], [...gap.keys()]])
+  }
+  // A row without a number is no point, but it still says where its day belongs.
+  const shut = ['Mon tea 5', 'Tue tea', 'Wed tea 6', 'Tue coffee 7', 'Thu coffee', 'Fri coffee 8'].map((row) => {
+    const [day, kind, cups] = row.split(' ')
+    return { day, kind, cups: cups && Number(cups) }
+  })
+  const days = pointsOf({ type: 'line', data: shut, x: 'day', y: 'cups', group: 'kind' }, nameOf, none)
+  assert.deepEqual(days.times, ['Mon', 'Tue', 'Wed', 'Fri'])
+  assert.deepEqual(wayOf(days), ['Mon 5 tea', 'Wed 6 tea', 'Tue 7 coffee', 'Fri 8 coffee'])
+  // Without a number that comes again, going up and down is no curve. Nobody sorted these rows, but the others.
+  const hill = [1, 3, 5, 4, 2].map((day) => ({ day, kind: 'tea', cups: day }))
+  const rest = [1, 2, 3, 4, 5].map((day) => ({ day, kind: 'coffee', cups: 9 }))
+  const mixed = pointsOf({ type: 'line', data: [...hill, ...rest], x: 'day', y: 'cups', group: 'kind' }, nameOf, none)
+  assert.deepEqual(wayOf(mixed).slice(0, 5), ['1 1 tea', '2 2 tea', '3 3 tea', '4 4 tea', '5 5 tea'])
+  // Several measures are lines as well.
+  const both = river.map((r, i) => ({ ...r, rating: i ? r.rating : null })).filter((r) => r.kind === 'coffee')
+  const two = pointsOf({ type: 'line', data: both, x: 'day', y: ['rating', 'cups'] }, nameOf, none)
+  assert.deepEqual(two.times, ['1', '2', '3'])
+})
+
+/** 'Mon tea 5, Tue tea 6' */
+const rowsOf = (text: string) =>
+  text.split(', ').map((row) => {
+    const [day, kind, cups] = row.split(' ')
+    return { day, kind, cups: Number(cups) }
+  })
+const stackOf = (text: string, more: object = {}) =>
+  pointsOf({ type: 'area', data: rowsOf(text), x: 'day', y: 'cups', group: 'kind', stack: true, ...more }, nameOf, none)
+/** What is drawn of a stack, one part of a layer after the other. */
+const drawnOf = ({ filled = [] }: ReturnType<typeof pointsOf>) =>
+  [...new Set(filled.map((d) => d.part))].map((part) => {
+    const layer = filled.filter((d) => d.part === part)
+    return `${layer[0].group}: ${layer.map((d) => `${d.time} ${d.value}`).join(', ')}`
+  })
+
+test('layers of a stack lie on each other in the same order every day', () => {
+  // Every day begins with the best one.
+  const ranked = stackOf('1 tea 9, 1 cocoa 5, 1 coffee 2, 2 coffee 8, 2 tea 7, 2 cocoa 1')
+  assert.deepEqual(ranked.layers, ['tea', 'cocoa', 'coffee'])
+  // Nobody leaves out a day, so the rows are all that is needed.
+  assert.equal(ranked.filled, undefined)
+  // The first day lacks one of them.
+  assert.deepEqual(stackOf('1 tea 9, 1 coffee 2, 2 tea 7, 2 cocoa 1, 2 coffee 8').layers, ['tea', 'cocoa', 'coffee'])
+  // Only in a stack is there an order.
+  assert.equal(stackOf('1 tea 9, 1 coffee 2', { stack: false }).layers, undefined)
+  assert.equal(stackOf('1 tea 9, 1 coffee 2', { type: 'line' }).layers, undefined)
+  assert.equal(stackOf('1 tea 9, 2 tea 2', { group: undefined }).layers, undefined)
+  // Two measures are layers, too.
+  const data = [1, 2].map((day) => ({ day, cost: 2, profit: 1 }))
+  const measures = pointsOf({ type: 'area', data, x: 'day', y: ['cost', 'profit'], stack: true }, nameOf, none)
+  assert.deepEqual(measures.layers, ['cost', 'profit'])
+})
+
+test('a layer is as thin as nothing beside the days that it leaves out', () => {
+  const gap = stackOf('1 tea 4, 1 coffee 6, 2 coffee 7, 3 tea 5, 3 coffee 8')
+  assert.deepEqual(drawnOf(gap), ['tea: 1 4, 2 0, 3 5', 'coffee: 1 6, 2 7, 3 8'])
+  // What was added is no row and no point. It has nothing to say to people.
+  assert.equal(gap.points.length, 5)
+  assert.deepEqual(
+    gap.filled!.filter((d) => d.$row === undefined).map((d) => d.time),
+    ['2'],
+  )
+  assert.ok(gap.points.every((d) => gap.filled!.includes(d)))
+  // In the middle of a long gap it has no line. There it would lie on the one below.
+  const all = ['1', '2', '3', '4', '5', '6'].map((day) => `${day} coffee 1`)
+  assert.deepEqual(drawnOf(stackOf(['1 tea 4', '6 tea 5', ...all].join(', '))), [
+    'tea: 1 4, 2 0',
+    'tea: 5 0, 6 5',
+    'coffee: 1 1, 2 1, 3 1, 4 1, 5 1, 6 1',
+  ])
+  // With another layer on it, it also begins and ends with nothing, or there is a hole under that.
+  assert.deepEqual(drawnOf(stackOf(['3 tea 4', '4 tea 5', ...all].join(', ')))[0], 'tea: 2 0, 3 4, 4 5, 5 0')
+  // Whichever row of that day comes last.
+  const best = '1 tea 9, 1 cocoa 5, 1 coffee 2, 2 tea 7, 2 cocoa 4, 2 coffee 3, 3 coffee 8, 3 tea 6'
+  assert.equal(drawnOf(stackOf(best))[1], 'cocoa: 1 5, 2 4, 3 0')
+  // On top of all, it may begin and end at once. Only a single day needs more than that to be seen.
+  assert.deepEqual(drawnOf(stackOf([...all, '3 tea 4', '4 tea 5'].join(', ')))[1], 'tea: 3 4, 4 5')
+  assert.deepEqual(drawnOf(stackOf([...all, '3 tea 4', '5 tea 5'].join(', ')))[1], 'tea: 3 4, 4 0, 5 5')
+  assert.deepEqual(drawnOf(stackOf([...all, '3 tea 4'].join(', ')))[1], 'tea: 2 0, 3 4, 4 0')
+  assert.deepEqual(drawnOf(stackOf([...all, '6 tea 4'].join(', ')))[1], 'tea: 5 0, 6 4')
+  // Numbers below zero stay as the library stacks them. There, nothing would lie on the wrong side.
+  assert.equal(stackOf('1 tea -4, 1 coffee 6, 2 coffee 7, 3 tea -5, 3 coffee 8').filled, undefined)
+})
+
+test('a line with a single point is known, because nothing would be seen of it', () => {
+  const line = (text: string) => lonely(stackOf(text, { stack: false }).points)
+  assert.deepEqual([...line('1 tea 4, 1 coffee 6, 2 coffee 7')], ['tea'])
+  assert.deepEqual([...line('1 tea 4, 1 coffee 6')], ['tea', 'coffee'])
+  assert.deepEqual([...line('1 tea 4, 2 tea 6')], [])
+  // Without groups there is one line, which has no name.
+  assert.deepEqual([...lonely([{ time: '1', value: 4 }])], [undefined])
+  // In a stack, thin ends make a peak of it, unless there is no other day.
+  assert.deepEqual([...lonely(stackOf('1 tea 4, 1 coffee 6, 2 coffee 7').filled!)], [])
 })
 
 test('points stand in the order of their days, also those that some shops leave out', () => {
@@ -286,11 +403,23 @@ test('a line that runs back keeps all of its points, next to others that are put
   ])
   const data = [...[2, 1, 0].flatMap((x) => [1, 2].map((n) => ({ x, y: 10 * n, iron: 'hard' }))), ...curve]
   const both = pointsOf({ type: 'line', data, x: 'x', y: 'y', group: 'iron' }, nameOf, none)
-  assert.deepEqual(both.times, ['0', '1', '2'])
-  assert.deepEqual(wayOf(both), [
-    ...['0 30 hard', '1 30 hard', '2 30 hard'],
-    ...['0 0 soft', '1 1 soft', '2 2 soft', '1 3 soft', '0 4 soft'],
-  ])
+  // It fits in either direction, and the other line goes down.
+  assert.deepEqual(both.times, ['2', '1', '0'])
+  const soft = ['0 0 soft', '1 1 soft', '2 2 soft', '1 3 soft', '0 4 soft']
+  assert.deepEqual(wayOf(both), ['2 30 hard', '1 30 hard', '0 30 hard', ...soft])
+  // From the middle, as the one of a magnet that is new. All of its numbers stand along the axis in one direction.
+  const fresh = [0, 1, 2, 1, 0, -1, -2, -1, 0].map((x, y) => ({ x, y }))
+  const magnet = pointsOf({ type: 'line', data: fresh, x: 'x', y: 'y' }, nameOf, none)
+  assert.deepEqual([magnet.times, magnet.made], [['-2', '-1', '0', '1', '2'], []])
+  assert.deepEqual(
+    magnet.points.map((d) => d.value),
+    fresh.map((r) => r.y),
+  )
+  // Nobody stacks curves. Their numbers would not be in the right place anyway.
+  assert.equal(
+    pointsOf({ type: 'area', stack: true, data, x: 'x', y: 'y', group: 'iron' }, nameOf, none).layers,
+    undefined,
+  )
   // Columns do not run anywhere.
   assert.equal(partsOf({ type: 'column', data: curve, x: 'x', y: 'y', group: 'iron' }, nameOf, none).made.length, 2)
 })

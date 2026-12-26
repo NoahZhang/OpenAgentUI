@@ -2,8 +2,7 @@
  * What stands for a row in the library, and what charts consist of that have one number for each name: one part for each of
  * them, however many rows say something about it.
  */
-import { runsBack } from '@openagentui/core'
-import { axesOf, type Fields, inOrder, num, rowsIn, text } from './chart-grid.ts'
+import { axesOf, type Fields, inOrder, isCurve, num, rowsIn, text } from './chart-grid.ts'
 import { addsUp, type How, type Item, makeOneWhole, together } from './chart-together.ts'
 
 type Row = Record<string, unknown>
@@ -28,9 +27,9 @@ export function itemsOf(p: Fields, label: string, nameOf: NameOf): Part[] {
 /** Whether there is a series for each group, or for each of several measures. */
 export const hasSeries = (p: Fields) => axesOf(p).ys.length > 1 || !!p.group
 
-function seriesOf(items: readonly Part[]): Part[][] {
-  const each = new Map<unknown, Part[]>()
-  for (const d of items) each.get(d.group)?.push(d) ?? each.set(d.group, [d])
+function seriesOf<T extends Row>(items: readonly T[], by: 'group' | 'time' = 'group'): T[][] {
+  const each = new Map<unknown, T[]>()
+  for (const d of items) each.get(d[by])?.push(d) ?? each.set(d[by], [d])
   return [...each.values()]
 }
 
@@ -38,11 +37,11 @@ function seriesOf(items: readonly Part[]): Part[][] {
 const LABELS: Record<string, string> = { radar: 'name', line: 'time', area: 'time' }
 
 /** All that has a number, and the groups whose line runs back. It comes to the same time again, and is at another point there. */
-function drawn(p: Asked, nameOf: NameOf): { all: Part[]; label: string; back: Set<unknown> } {
+function drawn(p: Asked, nameOf: NameOf): { items: Part[]; all: Part[]; label: string; back: Set<unknown> } {
   const label = LABELS[p.type ?? ''] ?? 'category'
   const items = itemsOf(p, label, nameOf)
-  const back = seriesOf(items).filter((line) => runsBack(line.map((d) => d.time)))
-  return { label, back: new Set(back.map(([d]) => d.group)), all: items.filter((d) => Number.isFinite(d.value)) }
+  const back = seriesOf(items).filter((line) => isCurve(line.map((d) => d.time)))
+  return { label, items, back: new Set(back.map(([d]) => d.group)), all: items.filter((d) => Number.isFinite(d.value)) }
 }
 
 /** Rows with the same name are one part, and in columns, lines and a radar those of the same series. */
@@ -67,23 +66,73 @@ export function partsOf(p: Asked, nameOf: NameOf, unitOf: UnitOf): { parts: Part
   return { parts: items, made, how }
 }
 
+/** The names that several lines have in common, in one order for all of them. */
+const orderOf = (items: readonly Part[], key: 'time' | 'group', lines: 'time' | 'group') => {
+  const names = (some: readonly Part[]) => some.map((d) => String(d[key]))
+  return inOrder(names(items), seriesOf(items, lines).map(names))
+}
+
 /**
- * What lines and areas go through. Where rows are put together, `times` is the order along the axis, and every line follows
- * it. By itself, a point would stand where the first of its rows is, and a day that one shop leaves out would be the last.
+ * What lies on what in a stack: the same on all days, also if each of them begins with the best one. And all points, if a
+ * layer leaves out days. By itself, it would go straight on to its next day, across the layers above it, which come down in
+ * between. So beside its rows it is as thin as nothing. Farther away it has no line, because that would hide the one below.
  */
-export function pointsOf(p: Asked, nameOf: NameOf, unitOf: UnitOf): { points: Part[]; made: Row[]; times?: string[] } {
+function stackOf(points: readonly Part[], times: readonly string[]): { layers: string[]; filled?: Row[] } {
+  const layers = orderOf(points, 'group', 'time')
+  // The library stacks numbers below zero the other way round, and nothing always goes on top.
+  if (points.length === layers.length * times.length || points.some((d) => d.value < 0)) return { layers }
+  const heightOf = (d: Part) => layers.indexOf(d.group!)
+  const top = new Map<unknown, number>()
+  for (const d of points) top.set(d.time, Math.max(top.get(d.time) ?? 0, heightOf(d)))
+  const filled = seriesOf(points).flatMap((line) => {
+    const { group } = line[0]
+    const height = heightOf(line[0])
+    const on = new Map<unknown, Row>(line.map((d) => [d.time, d]))
+    const [first, last] = [line[0], line.at(-1)!].map((d) => times.indexOf(String(d.time)))
+    /** With no other layer on it, it may begin and end with an upright edge. A single day would be nothing but that. */
+    const thin = (i: number) => line.length < 2 || (i > first && i < last) || top.get(times[i])! > height
+    const all: Row[] = []
+    let part = 0
+    for (let i = Math.max(first - 1, 0); i < Math.min(last + 2, times.length); i++) {
+      const time = times[i]
+      const [before, after] = [times[i - 1], times[i + 1]].map((next) => on.has(next))
+      if (!on.has(time) && !before) part++
+      const d = on.get(time) ?? ((before || after) && thin(i) && { time, value: 0, group })
+      if (d) all.push(Object.assign(d, { part: `${part} ${group}` }))
+    }
+    return all
+  })
+  return { layers, filled }
+}
+
+/**
+ * What lines and areas go through. `times` is the order along the axis, and every line follows it. By itself, a day would
+ * stand where its first row is, and one that the first shop leaves out would be the last: all other lines went there and
+ * back again.
+ */
+export function pointsOf(
+  p: Asked & { stack?: boolean },
+  nameOf: NameOf,
+  unitOf: UnitOf,
+): { points: Part[]; made: Row[]; times: string[]; layers?: string[]; filled?: Row[] } {
   const { parts, made } = partsOf(p, nameOf, unitOf)
-  if (!made.length) return { points: parts, made }
-  const { all, back } = drawn(p, nameOf)
-  const timesOf = (line: readonly Part[]) => line.map((d) => String(d.time))
-  const times = inOrder(timesOf(all), seriesOf(all).map(timesOf))
-  const at = new Map<unknown, number>(times.map((time, i) => [time, i]))
+  const { items, back } = drawn(p, nameOf)
+  // A row without a number still knows its place among the days.
+  const at = new Map<unknown, number>(orderOf(items, 'time', 'group').map((time, i) => [time, i]))
+  const there = new Set<unknown>(parts.map((d) => d.time))
+  const times = ([...at.keys()] as string[]).filter((time) => there.has(time))
   const along = (a: Part, b: Part) => at.get(a.time)! - at.get(b.time)!
   const lines = new Map(seriesOf(parts).map((line) => [line[0].group, line]))
   for (const [group, line] of lines) if (!back.has(group)) line.sort(along)
   // Every line keeps its places among the others, because colours are given out in this order.
-  return { points: parts.map((d) => lines.get(d.group)!.shift()!), made, times }
+  const points = parts.map((d) => lines.get(d.group)!.shift()!)
+  const stack = p.type === 'area' && p.stack && hasSeries(p) && !back.size
+  return { points, made, times, ...(stack ? stackOf(points, times) : {}) }
 }
+
+/** The groups with a single point, which makes no line. */
+export const lonely = (points: readonly Row[]) =>
+  new Set(seriesOf(points).flatMap(([first, ...others]) => (others.length ? [] : [first.group])))
 
 /** What the caption has to say about the numbers, if anything. That a slice of a pie is a total goes without saying. */
 export function howIn(p: Asked, nameOf: NameOf, unitOf: UnitOf): How | undefined {
