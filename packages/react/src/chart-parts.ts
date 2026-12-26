@@ -67,7 +67,7 @@ export function partsOf(p: Asked, nameOf: NameOf, unitOf: UnitOf): { parts: Part
 }
 
 /** The names that several lines have in common, in one order for all of them. */
-const orderOf = (items: readonly Part[], key: 'time' | 'group', lines: 'time' | 'group') => {
+const orderOf = (items: readonly Part[], key: 'time' | 'group' | 'name', lines: 'time' | 'group') => {
   const names = (some: readonly Part[]) => some.map((d) => String(d[key]))
   return inOrder(names(items), seriesOf(items, lines).map(names))
 }
@@ -106,6 +106,20 @@ function stackOf(points: readonly Part[], times: readonly string[]): { layers: s
 }
 
 /**
+ * A curve that runs back has several numbers at one time, and the box at the mouse is to list them all. These are lines for
+ * that box alone: one with the highest number at every time, one with the second one, and so on. Each comes back to where it
+ * began, because the engine does not ask a line beyond its ends, unless both are at the same place.
+ */
+const levelsOf = (points: readonly Part[], along: (a: Part, b: Part) => number): Row[] =>
+  seriesOf(points).flatMap((line) => {
+    const levels: Row[][] = []
+    line.sort((a, b) => along(a, b) || b.value - a.value)
+    for (const place of seriesOf(line, 'time'))
+      for (const [i, d] of place.entries()) (levels[i] ??= []).push({ ...d, level: `${i} ${d.group}` })
+    return levels.flatMap((level) => [...level, level[0]])
+  })
+
+/**
  * What lines and areas go through. `times` is the order along the axis, and every line follows it. By itself, a day would
  * stand where its first row is, and one that the first shop leaves out would be the last: all other lines went there and
  * back again.
@@ -114,7 +128,7 @@ export function pointsOf(
   p: Asked & { stack?: boolean },
   nameOf: NameOf,
   unitOf: UnitOf,
-): { points: Part[]; made: Row[]; times: string[]; layers?: string[]; filled?: Row[] } {
+): { points: Part[]; made: Row[]; times: string[]; layers?: string[]; filled?: Row[]; levels?: Row[] } {
   const { parts, made } = partsOf(p, nameOf, unitOf)
   const { items, back } = drawn(p, nameOf)
   // A row without a number still knows its place among the days.
@@ -126,13 +140,39 @@ export function pointsOf(
   for (const [group, line] of lines) if (!back.has(group)) line.sort(along)
   // Every line keeps its places among the others, because colours are given out in this order.
   const points = parts.map((d) => lines.get(d.group)!.shift()!)
-  const stack = p.type === 'area' && p.stack && hasSeries(p) && !back.size
+  const stack = p.type === 'area' && p.stack && hasSeries(p)
+  if (back.size) return { points, made, times, ...(stack ? {} : { levels: levelsOf(points, along) }) }
   return { points, made, times, ...(stack ? stackOf(points, times) : {}) }
 }
 
 /** The groups with a single point, which makes no line. */
 export const lonely = (points: readonly Row[]) =>
   new Set(seriesOf(points).flatMap(([first, ...others]) => (others.length ? [] : [first.group])))
+
+/**
+ * With more corners than this, all groups together, a radar stays the way that the library draws it. Nobody could read it
+ * anyway, and where every row has a group and a corner of its own by mistake, the page would stand still.
+ */
+const CORNERS = 5000
+
+/**
+ * What goes around a radar. The library takes the corners of the first group for all of them, and draws no line that lacks
+ * one, and none with a single corner. For chart-around.ts to draw those, `filled` has every corner for every group. One that
+ * is made up has no `$row`, and a number from the same axis, so that its scale stays as it is.
+ */
+export function cornersOf(p: Asked, nameOf: NameOf, unitOf: UnitOf): { parts: Part[]; made: Row[]; filled?: Row[] } {
+  const { parts, made } = partsOf(p, nameOf, unitOf)
+  const there = new Map<unknown, number>(parts.map((d) => [d.name, d.value]))
+  const lines = seriesOf(parts)
+  const whole = there.size !== 1 && lines.every((line) => line.length === there.size)
+  if (whole || lines.length * there.size > CORNERS) return { parts, made }
+  const names = orderOf(drawn(p, nameOf).items, 'name', 'group').filter((name) => there.has(name))
+  const filled = lines.flatMap((line) => {
+    const on = new Map<unknown, Row>(line.map((d) => [d.name, d]))
+    return names.map((name) => on.get(name) ?? { name, value: there.get(name), group: line[0].group })
+  })
+  return { parts, made, filled }
+}
 
 /** What the caption has to say about the numbers, if anything. That a slice of a pie is a total goes without saying. */
 export function howIn(p: Asked, nameOf: NameOf, unitOf: UnitOf): How | undefined {

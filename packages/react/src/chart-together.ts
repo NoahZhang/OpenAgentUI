@@ -172,24 +172,27 @@ export function sayHow(options: any, say: Say, lines: readonly (Item & { time?: 
   }
 }
 
-/** Around a radar, the box is about all corners of a line. Its title says so, or every corner does where they differ. */
+/**
+ * Around a radar, the box is about all corners of a line. Its title says so, or every corner does where they differ. It does
+ * not list a corner that the line lacks.
+ */
 export function sayHowAround(
   options: any,
   data: readonly (Item & { name?: unknown; group?: unknown })[],
   say: Say,
 ): void {
   const ofAll = saidOfAll(data, ({ group = '' }) => group, say)
-  /** A corner by itself, where they differ. */
-  const named = (name: string, line: unknown) => {
-    const d = data.find((d) => (d.group ?? '') === line && d.name === name)
-    return d?.how && ofAll(line) === undefined ? words(name, say(d.how, d.of!)) : name
+  const corner = (name: string) => (line: Row) => {
+    const d = data.find((d) => (d.group ?? '') === line.group && d.name === name)
+    if (!d) return { there: false }
+    const alone = d.how && ofAll(line.group) === undefined
+    return { name: alone ? words(name, say(d.how!, d.of!)) : name, value: d.value, there: true }
   }
   for (const mark of options.children ?? [options]) {
     if (!Array.isArray(mark.encode?.position)) continue
-    mark.tooltip = {
-      ...mark.tooltip,
-      title: ({ group }: Row) => words(group, ofAll(group)),
-      items: mark.encode.position.map((name: string) => (d: Row) => ({ name: named(name, d.group), value: d[name] })),
-    }
+    const title = ({ group }: Row) => words(group, ofAll(group))
+    mark.tooltip = { ...mark.tooltip, title, items: mark.encode.position.map(corner) }
+    const tooltip = { ...mark.interaction?.tooltip, filter: ({ there }: Row) => there }
+    mark.interaction = { ...mark.interaction, tooltip }
   }
 }

@@ -78,8 +78,11 @@ export function pressedRow({ target, offsetX, offsetY }: Press, { data, shapes, 
     return rows.size === 1 ? [...rows][0] : undefined
   }
 
-  // Names around a radar belong to it. Beside a chart with lines there is nothing to hit.
-  const lines = shapes.filter((s) => s.markType === 'line' || s.markType === 'area')
+  // Names around a radar belong to it. Beside a chart with lines there is nothing to hit. A line that lets the mouse through
+  // is only there for the box, see `boxOnCurves`.
+  const lines = shapes.filter(
+    (s) => (s.markType === 'line' || s.markType === 'area') && s.attributes?.pointerEvents !== 'none',
+  )
   if (!lines.length || !(within(target, 'plot') || scale.startsWith('position'))) return
   const plot = within(lines[0], 'plot')!
   const [left, top] = Array.from(plot.getPosition!())
@@ -147,4 +150,65 @@ export function boxOnColumns(options: any): void {
     return words
   }
   options.labelTransform = [...(options.labelTransform ?? []), { type: asNotes }]
+}
+
+/**
+ * The engine asks every line for one number at the mouse, and only between the first and the last point of it. A curve that
+ * runs back has several there, and may begin in the middle. So the box is about other lines, which nobody sees: `levels`
+ * from chart-parts.ts. The curve itself stays as it is drawn.
+ */
+export function boxOnCurves(options: any, levels: readonly Record<string, unknown>[]): void {
+  const marks: any[] = options.children
+  const line = marks.find((mark) => mark.type === 'line')
+  const { encode, scale, style, tooltip } = line
+  const [number, ...others] = tooltip.items
+  const placed = (d: { value: number; time: unknown; group?: unknown }, ...rest: unknown[]) => {
+    const said = number(d, ...rest)
+    // A number without a name gets that of its place, which stands above all of them already.
+    const name = !d.group && said.name === d.time ? ' ' : said.name
+    return { ...said, name, height: d.value, line: d.group }
+  }
+  const unseen = {
+    type: 'line',
+    data: levels,
+    encode: { ...encode, series: 'level' },
+    scale,
+    // Notes look for a place that is clear of all lines.
+    style: { ...style, strokeOpacity: 0, pointerEvents: 'none', annotationIgnoreObstacle: true },
+    animate: false,
+    tooltip: { ...tooltip, items: [placed, ...others] },
+  }
+  // The engine would mix up marks that change places.
+  options.children = [...marks.map((mark) => (mark === line ? { ...mark, tooltip: false } : mark)), unseen]
+  // From top to bottom, as they lie in the picture.
+  const sort = ({ height }: { height: number }) => -height
+  options.interaction = { ...options.interaction, tooltip: { ...options.interaction?.tooltip, sort } }
+}
+
+/**
+ * The library puts the box at the mouse below it or above, also where there is no room, and the edge of the chart cuts it
+ * off. If it is higher than the chart, only the lines around the one stay that a press would pick, `at`.
+ */
+export function boxInside(
+  box: any,
+  height: number,
+  items: readonly { height?: number; line?: unknown }[],
+  at?: { value?: any; group?: unknown },
+): void {
+  const element: HTMLElement = box.HTMLTooltipElement
+  const lines = [...element.querySelectorAll('li')]
+  const over = element.offsetHeight + 8 - height
+  if (over > 0 && lines.length > 3) {
+    // The nearest one, because numbers that read the same are one line.
+    const off = items.map((d) => (d.line === at?.group ? Math.abs(d.height! - at?.value) : Number.POSITIVE_INFINITY))
+    const picked = off.indexOf(Math.min(...off))
+    const room = Math.max(3, lines.length - Math.ceil(over / (lines[1].offsetTop - lines[0].offsetTop)))
+    const first = Math.max(0, Math.min(picked - Math.floor(room / 2), lines.length - room))
+    const last = first + room - 1
+    if (first > 0) lines[first].textContent = '⋯'
+    if (last < lines.length - 1) lines[last].textContent = '⋯'
+    for (const [i, line] of lines.entries()) if (i < first || i > last) line.remove()
+  }
+  const top = Math.min(Number.parseFloat(element.style.top), height - 4 - element.offsetHeight)
+  element.style.top = `${Math.max(4, top)}px`
 }

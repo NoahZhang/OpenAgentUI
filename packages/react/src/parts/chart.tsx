@@ -2,14 +2,15 @@ import { Chart as G2Chart, selectPlotArea } from '@antv/g2'
 import { GPTVis } from '@antv/gpt-vis'
 import type { FieldSpec } from '@openagentui/core'
 import { useEffect, useMemo, useRef } from 'react'
+import { openAround } from '../chart-around.ts'
 import { numbersApart, type Pen } from '../chart-columns.ts'
 import { axesOf, type Cell, colorsOf, gridOf, nameIn, num, roomInGrid, rowsIn, text } from '../chart-grid.ts'
 import { type Bottom, type Names, namesBelow } from '../chart-names.ts'
 import { notesApart } from '../chart-notes.ts'
 import { growBeside, localNumbers, notes, numbersBeside, numbersOnPale } from '../chart-numbers.ts'
-import { hasSeries, itemsOf, lonely, partsOf, pointsOf } from '../chart-parts.ts'
+import { cornersOf, hasSeries, itemsOf, lonely, partsOf, pointsOf } from '../chart-parts.ts'
 import { type Bar, drawPiles, notesOnPiles, type Piles, pilesOf } from '../chart-piles.ts'
-import { boxInPlace, boxOnColumns, type Drawn, type Press, pressedRow } from '../chart-press.ts'
+import { boxInPlace, boxInside, boxOnColumns, boxOnCurves, type Drawn, type Press, pressedRow } from '../chart-press.ts'
 import { type Box, funnelRoom, LINE, type Ruler, radarRoom, type TileName, TO_NAMES, tileName } from '../chart-room.ts'
 import { addsUp, digitsIn, type Item, sayHow, sayHowAround } from '../chart-together.ts'
 import { type PartExtras, useFormat, useSurface, useWords } from '../context.ts'
@@ -44,6 +45,7 @@ interface Drawing {
   times?: string[]
   layers?: string[]
   filled?: Row[]
+  levels?: Row[]
 }
 
 /** Rows with the author's own field names in, the chart library's fixed names out. */
@@ -86,12 +88,12 @@ export function toConfig(
       return { type: p.type, data: parts, made, ...(p.type === 'pie' ? { innerRadius: 0.62 } : {}) }
     }
     case 'radar': {
-      const { parts, made } = partsOf(p, nameOf, unitOf)
+      const { parts, made, filled } = cornersOf(p, nameOf, unitOf)
       // One scale for all axes, so distances can be compared, unless the numbers are worlds apart.
       const ofRow = new Map<number, number>()
       for (const { $row, value } of parts) ofRow.set($row, Math.max(ofRow.get($row) ?? 0, Math.abs(value)))
       const tops = [...ofRow.values()].filter(Boolean)
-      return { type: 'radar', data: parts, made, align: Math.max(...tops) / Math.min(...tops) < 8 }
+      return { type: 'radar', data: parts, made, filled, align: Math.max(...tops) / Math.min(...tops) < 8 }
     }
     case 'treemap':
       return { type: 'treemap', data: usable('name') }
@@ -767,20 +769,27 @@ export default function ChartBody(props: ChartProps) {
             tighten(options, current.current.type as ChartProps['type'], look!.tokens, { width, height }, format)
             if (current.current.type === 'heatmap')
               onGrid(options, current.current as never, look!.tokens, { width, height }, words.current, format)
-            const { type, made, times } = drawing
+            const { type, made, times, filled, levels } = drawing
+            const items = data as unknown as Item[]
             if (times) {
               putInOrder(options, drawing)
               dotsAlone(options, points, look!.tokens)
             }
-            if (made?.length) {
-              const items = data as unknown as Item[]
-              if (type === 'radar') sayHowAround(options, items, say.together)
-              else sayHow(options, say.together, times && items)
-            }
+            if (type === 'radar') {
+              if (filled) openAround(options, data)
+              if (filled || made?.length) sayHowAround(options, items, say.together)
+            } else if (made?.length) sayHow(options, say.together, times && items)
+            if (levels) boxOnCurves(options, levels)
             g2.options(options)
             g2.on('afterpaint', () => g2.getContext().views?.forEach((view) => numbersBeside(view.scale.y, format)))
             const placed = new WeakSet()
-            g2.on('tooltip:show', () => boxInPlace((g2.getContainer() as any).tooltipElement, placed))
+            g2.on('tooltip:show', ({ data: { items } }: { data: { items: Row[] } }) => {
+              const { tooltipElement } = g2.getContainer() as any
+              boxInPlace(tooltipElement, placed)
+              if (!levels) return
+              const at = points.find((d) => d.$row === mouse.row)
+              boxInside(tooltipElement, height, items, at)
+            })
             const k = look!.tokens.fontSize / LETTERS
             if (k > 1) {
               const grown = new WeakSet()
@@ -800,16 +809,21 @@ export default function ChartBody(props: ChartProps) {
             // Every press arrives here, whatever it hit.
             g2.on('plot:click', (e: Press) => pick.current(rowAt(e)))
             const find = (e: unknown) => {
-              mouse.row = rowAt(e as Press)
+              const { target, offsetX, offsetY } = e as Press
+              // The crosshair will lie between the mouse and the lines, so that no press hits one of them.
+              const plot = levels && (selectPlotArea(g2.getContext().canvas!.getRoot()) as unknown as Drawn)
+              mouse.row = rowAt({ target: plot ?? target, offsetX, offsetY })
             }
-            if (piles)
+            if (piles || levels)
               g2.once('afterpaint', () => {
-                // On the way down to what was hit, and so before the library fills the box at the mouse.
-                for (const event of ['pointermove', 'pointerdown'])
+                // On the way down to what was hit, and so before the library fills the box at the mouse. For lines it does
+                // so as soon as the mouse comes in, before that has moved there.
+                for (const event of ['pointerover', 'pointermove', 'pointerdown'])
                   g2.getContext().canvas!.addEventListener(event, find, true)
               })
           },
-          () => vis.render(current.current),
+          // A radar has no notes, which would count what was added as well.
+          () => vis.render(drawing.type === 'radar' ? { ...current.current, data: points } : current.current),
         )
       } catch (err) {
         console.error('[openagentui] chart', err)

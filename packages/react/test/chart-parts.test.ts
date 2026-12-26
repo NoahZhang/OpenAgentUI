@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { hasSeries, howIn, itemsOf, lonely, partsOf, pointsOf } from '../src/chart-parts.ts'
+import { cornersOf, hasSeries, howIn, itemsOf, lonely, partsOf, pointsOf } from '../src/chart-parts.ts'
 
 const nameOf = (field: string) => field
 const none = () => undefined
@@ -424,6 +424,50 @@ test('a line that runs back keeps all of its points, next to others that are put
   assert.equal(partsOf({ type: 'column', data: curve, x: 'x', y: 'y', group: 'iron' }, nameOf, none).made.length, 2)
 })
 
+/** The lines that are only there for the box at the mouse, from the left to the right. */
+const levelsIn = ({ levels }: ReturnType<typeof pointsOf>) =>
+  Object.fromEntries(
+    [...new Set(levels?.map((d) => d.level))].map((level) => [
+      level,
+      levels!.filter((d) => d.level === level).map((d) => `${d.time}:${d.value}`),
+    ]),
+  )
+
+test('for the box at the mouse, a curve comes with the highest numbers, the second ones, and so on', () => {
+  const loop = (...ys: number[]) => [0, 1, 2, 1, 0, -1, -2, -1, 0, 1, 2].map((x, i) => ({ x, y: ys[i], iron: 'soft' }))
+  // From zero up, down, and up again to where it was. The engine says a number once that it finds twice.
+  const data = loop(0, 5, 9, 7, 3, -4, -9, -7, -3, 4, 9)
+  const { points, levels, ...soft } = pointsOf({ type: 'line', data, x: 'x', y: 'y', group: 'iron' }, nameOf, none)
+  // All of them end where they begin. Otherwise the engine finds nothing beside them.
+  assert.deepEqual(levelsIn({ points, levels, ...soft }), {
+    '0 soft': ['-2:-9', '-1:-4', '0:3', '1:7', '2:9', '-2:-9'],
+    '1 soft': ['-1:-7', '0:0', '1:5', '2:9', '-1:-7'],
+    '2 soft': ['0:-3', '1:4', '0:-3'],
+  })
+  // They are about the same rows, and the curve itself stays as it was.
+  assert.ok(levels!.every((d) => data[d.$row as number].y === d.value && String(data[d.$row as number].x) === d.time))
+  assert.deepEqual(
+    points.map((d) => d.value),
+    data.map((r) => r.y),
+  )
+  // Another one next to it has its own, and so does a line that runs straight on, with what its rows make together.
+  const hard = loop(0, 1, 2, 1.5, 1, 0, -2, -1.5, -1, 0, 2).map((r) => ({ ...r, iron: 'hard' }))
+  const line = [-2, -2, 0, 2].map((x) => ({ x, y: 10, iron: 'none' }))
+  const all = { x: 'x', y: 'y', group: 'iron', data: [...hard, ...line, ...data] }
+  for (const type of ['line', 'area']) {
+    const several = levelsIn(pointsOf({ type, ...all }, nameOf, none))
+    assert.deepEqual(Object.keys(several), ['0 hard', '1 hard', '2 hard', '0 none', '0 soft', '1 soft', '2 soft'])
+    assert.deepEqual(several['0 none'], ['-2:20', '0:10', '2:10', '-2:20'])
+    assert.deepEqual(several['1 hard'], ['-1:-1.5', '0:0', '1:1', '2:2', '-1:-1.5'])
+    assert.deepEqual(several['1 soft'], ['-1:-7', '0:0', '1:5', '2:9', '-1:-7'])
+  }
+  // Without a curve there is one number at each place, and the box finds it by itself.
+  const usual = pointsOf({ type: 'line', ...all, data: line }, nameOf, none)
+  assert.equal(usual.levels, undefined)
+  // In a stack, numbers do not lie at their own height.
+  assert.equal(pointsOf({ type: 'area', stack: true, ...all }, nameOf, none).levels, undefined)
+})
+
 test('marks around a radar are averaged, and amounts are added up if their unit says that they are some', () => {
   const radar = { type: 'radar', data: CUPS, x: 'store', y: 'cups' }
   const { parts, how } = partsOf(radar, nameOf, none)
@@ -452,4 +496,87 @@ test('marks around a radar are averaged, and amounts are added up if their unit 
       ['Bay', 'coffee', 21],
     ],
   )
+})
+
+/** What the library gets for a radar, line by line. A corner that is no row has a question mark. */
+const linesOf = ({ parts, filled }: ReturnType<typeof cornersOf>) => {
+  const lines: Record<string, string> = {}
+  for (const d of filled ?? parts) {
+    const corner = `${d.name} ${d.value}${d.$row === undefined ? '?' : ''}`
+    const group = String(d.group)
+    lines[group] = lines[group] ? `${lines[group]}, ${corner}` : corner
+  }
+  return lines
+}
+
+test('around a radar, a group that lacks a corner gets one that is no row', () => {
+  const marks = (group: string, ...all: (string | number | null)[]) =>
+    all.flatMap((aspect, i) => (i % 2 ? [] : [{ shop: group, aspect, mark: all[i + 1] }]))
+  const radar = (...data: object[]) =>
+    cornersOf({ type: 'radar', data, x: 'aspect', y: 'mark', group: 'shop' }, nameOf, none)
+  const river = marks('River', 'Taste', 74, 'Room', 66, 'Price', 58, 'Speed', 71)
+  const bay = radar(...river, ...marks('Bay', 'Taste', 88, 'Price', 70, 'Speed', 85))
+  // Its number is one from the same axis, so that no scale changes.
+  assert.deepEqual(linesOf(bay), {
+    River: 'Taste 74, Room 66, Price 58, Speed 71',
+    Bay: 'Taste 88, Room 66?, Price 70, Speed 85',
+  })
+  // What the chart says about itself is about rows.
+  assert.equal(bay.parts.length, 7)
+  assert.ok(bay.parts.every((d) => d.$row !== undefined))
+  // The first group does not say which corners there are. One that it lacks is where another group has it.
+  assert.deepEqual(linesOf(radar(...marks('Bay', 'Taste', 88, 'Price', 70, 'Speed', 85), ...river)), {
+    Bay: 'Taste 88, Room 66?, Price 70, Speed 85',
+    River: 'Taste 74, Room 66, Price 58, Speed 71',
+  })
+  const months = radar(...marks('Bay', '1月', 5, '3月', 7), ...marks('River', '2月', 6, '3月', 8, '4月', 9))
+  assert.deepEqual(linesOf(months), {
+    Bay: '1月 5, 2月 6?, 3月 7, 4月 9?',
+    River: '1月 5?, 2月 6, 3月 8, 4月 9',
+  })
+  // A row without a number knows where its corner is. But there is none if nobody has a number for it.
+  const holes = marks('Bay', 'Taste', 88, 'Quiet', null, 'Room', null, 'Speed', 85)
+  assert.deepEqual(linesOf(radar(...holes, ...marks('River', 'Room', 66, 'Quiet', null, 'Taste', 74))), {
+    Bay: 'Taste 88, Room 66?, Speed 85',
+    River: 'Taste 74, Room 66, Speed 85?',
+  })
+})
+
+test('a radar whose groups have the same corners gets nothing but its rows', () => {
+  const data = [
+    { aspect: 'Taste', now: 74, before: 88, other: null },
+    { aspect: 'Room', now: null, before: null, other: null },
+    { aspect: 'Price', now: 58, before: 70, other: null },
+  ]
+  const radar = (y: string | string[], more = {}) =>
+    cornersOf({ type: 'radar', data, x: 'aspect', y, ...more }, nameOf, none)
+  // Nobody has a number for the room, and nothing has one for the last measure.
+  assert.deepEqual([radar('now').filled, radar(['now', 'before', 'other']).filled], [undefined, undefined])
+  assert.deepEqual(linesOf(radar(['now', 'before', 'other'])), {
+    now: 'Taste 74, Price 58',
+    before: 'Taste 88, Price 70',
+  })
+  assert.equal(radar('other').filled, undefined)
+  // A single corner is no line, and needs somebody who draws a dot.
+  const [taste] = data
+  assert.deepEqual(linesOf(radar('now', { data: [taste] })), { undefined: 'Taste 74' })
+  assert.deepEqual(
+    radar(['now', 'before'], { data: [taste] }).filled,
+    radar(['now', 'before'], { data: [taste] }).parts,
+  )
+  // In another order they are still the same.
+  const turned = ['a', 'b'].flatMap((group) =>
+    (group === 'a' ? data : [...data].reverse()).map((r) => ({ ...r, group })),
+  )
+  assert.equal(radar('now', { data: turned, group: 'group' }).filled, undefined)
+  // Every row on its own is a mistake, and must not make millions of corners.
+  const own = (rows: number) =>
+    radar('mark', { data: Array.from({ length: rows }, (_, i) => ({ aspect: `${i}`, id: i, mark: i })), group: 'id' })
+  assert.equal(own(70).filled?.length, 4900)
+  assert.equal(own(71).filled, undefined)
+  // Several measures lack corners as groups do, and rows are put together before anybody looks for them.
+  const some = [...data, { aspect: 'Room', now: 60 }, { aspect: 'Room', now: 70 }]
+  const both = radar(['now', 'before'], { data: some })
+  assert.deepEqual(linesOf(both), { now: 'Taste 74, Room 65, Price 58', before: 'Taste 88, Room 65?, Price 70' })
+  assert.equal(both.made.length, 1)
 })

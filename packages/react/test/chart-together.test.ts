@@ -245,20 +245,28 @@ test('around a radar, the title of the box says so, or each corner does', () => 
     { name: 'Price', group: 'Bob', value: 8, $row: 1 },
     { name: 'Food', group: 'Cem', value: 5, $row: 2 },
   ]
-  /** What the library makes of them: a line has all of its corners in one. */
+  /** What the library makes of them: a line has all of its corners in one, also those that are not in the data. */
   const line = (group: string) =>
-    Object.fromEntries(items.flatMap((d) => (d.group === group ? [[d.name, d.value]] : [])))
+    Object.fromEntries([['Price', 4], ...items.flatMap((d) => (d.group === group ? [[d.name, d.value]] : []))])
   const box = (options: any, group: string) => {
-    const { title, items: lines } = (options.children?.[0] ?? options).tooltip
+    const { tooltip, interaction } = options.children?.[0] ?? options
     const d = { ...line(group), group }
-    return [title(d), ...lines.map((each: any) => each(d)).map((l: any) => `${l.name}: ${l.value}`)]
+    const lines = tooltip.items.map((each: any) => each(d)).filter(interaction.tooltip.filter)
+    return [tooltip.title(d), ...lines.map((l: any) => `${l.name}: ${l.value}`)]
   }
-  const mark = () => ({ type: 'line', encode: { position: ['Food', 'Price'], color: 'group' } })
-  for (const options of [mark(), { children: [mark()] }]) {
+  const mark = () => ({
+    type: 'line',
+    encode: { position: ['Food', 'Price'], color: 'group' },
+    interaction: { tooltip: { series: false }, elementHighlightByColor: true },
+  })
+  for (const options of [mark(), { children: [mark()] }] as any[]) {
     sayHowAround(options, items, say)
     assert.deepEqual(box(options, 'Ann'), ['Ann · Average of 3 rows', 'Food: 7', 'Price: 7'])
     assert.deepEqual(box(options, 'Bob'), ['Bob', 'Food · Average of 2 rows: 6', 'Price: 8'])
-    assert.deepEqual(box(options, 'Cem'), ['Cem', 'Food: 5', 'Price: undefined'])
+    // Nothing is said about a corner that a group lacks.
+    assert.deepEqual(box(options, 'Cem'), ['Cem', 'Food: 5'])
+    const { interaction } = options.children?.[0] ?? options
+    assert.deepEqual([interaction.tooltip.series, interaction.elementHighlightByColor], [false, true])
   }
   // A single line has no name.
   const single: any = mark()
