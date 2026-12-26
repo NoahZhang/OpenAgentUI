@@ -8,20 +8,26 @@ English | [简体中文](README.zh-CN.md)
 
 **The model draws the interface.** Ask a question, and the answer comes with charts, sliders, tables, graphs or a drawing you can take hold of, while it is still being written. In a chat, or on a big screen that changes with every request.
 
-![A chat answers with text, a chart, and sliders that work out what a pay rise would cost](docs/images/chat.gif)
+![Asked whether one can fly to Mars today, a chat draws the orbits, the way of a ship and a slider for the day of the launch, while the answer is still being written. Dragged to day 96, the ship meets Mars](docs/images/chat.gif)
 
 What the model writes is Markdown with components and a little script:
 
 ```jsx
 <script>
-const firm = useData('Enterprise', { where: { name: 'Headland Medical' } })[0]
-const [rise, setRise] = useState(3)
+const [wait, setWait] = useState(0)
+
+// Degrees around the sun, from a day when Mars is 88.6 ahead
+const earth = day => 360 * day / 365.25
+const mars = day => 88.6 + 360 * day / 686.98
+// The ship arrives half a round further, after 259 days
+const off = mars(wait + 259) - earth(wait) - 180
+const miss = Math.round(2 * 228 * Math.abs(Math.sin(off * Math.PI / 360)))
 </script>
 
-Set the pay rise, and see what it costs:
+## {miss ? `You miss Mars by ${miss} million km` : `Leave in ${wait} days, and you meet Mars`}
 
-<Slider label="Pay rise" value={rise} min={0} max={10} unit="%" onChange={setRise} />
-<Stat label="More per year" value={firm.revenue * 0.3 * rise / 100} unit="$m" />
+<Slider label="Launch in" value={wait} min={0} max={180} unit="days" onChange={setWait} />
+<Stat label="Off by" value={miss} unit="million km" />
 ```
 
 OpenAgentUI compiles that to JavaScript as it arrives, runs it in a sandbox, and draws it with your components.
@@ -43,14 +49,14 @@ git clone https://github.com/NoahZhang/OpenAgentUI.git
 cd OpenAgentUI
 npm install
 npm start              # a chat about a made-up city, at localhost:8080
-npm run screen         # the same city on a big screen, at localhost:8090
+npm run screen         # flights around the world on a big screen, at localhost:8090
 npm run playground     # write a document on the left, use it on the right
 npm run minimal        # the smallest chat, in three files
 ```
 
 Everything works without a model for a few prepared questions. To ask anything, press "Settings" and enter a key.
 
-![A made-up city on a big screen: a map in three dimensions fills it, with key numbers above and comparisons, news and projects at the sides](docs/images/screen.png)
+![Flights around the world on a big screen: planes on their way around a globe, with key numbers above, and charts, arrivals and events at the sides](docs/images/screen.png)
 
 ## Use it
 

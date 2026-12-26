@@ -8,20 +8,26 @@
 
 **界面由模型来画。** 问一个问题，回答里直接带着能操作的图表、滑块、表格、关系图或示意图，还没写完就可以上手。可以用在聊天里，也可以用在每句话都会改变的大屏上。
 
-![聊天里的回答有文字、图表，还有可以算出涨薪成本的滑块](docs/images/chat.zh-CN.gif)
+![在聊天里问今天出发能不能飞到火星，回答还没写完，轨道、飞船的航线和选择发射日期的滑块就已经画了出来。拖到第 96 天，飞船正好碰上火星](docs/images/chat.zh-CN.gif)
 
 模型写的是 Markdown，加上组件和少量脚本：
 
 ```jsx
 <script>
-const firm = useData('Enterprise', { where: { name: '海岬医疗' } })[0]
-const [rise, setRise] = useState(3)
+const [wait, setWait] = useState(0)
+
+// 绕太阳转过的度数，从火星领先 88.6 度的那天算起
+const earth = day => 360 * day / 365.25
+const mars = day => 88.6 + 360 * day / 686.98
+// 飞船绕半圈才到，要飞 259 天
+const off = mars(wait + 259) - earth(wait) - 180
+const miss = Math.round(2 * 228 * Math.abs(Math.sin(off * Math.PI / 360))) / 100
 </script>
 
-设一个涨薪幅度，看看要多花多少：
+## {miss ? `会差 ${miss} 亿公里，碰不上火星` : `${wait} 天后出发，正好碰上火星`}
 
-<Slider label="涨薪" value={rise} min={0} max={10} unit="%" onChange={setRise} />
-<Stat label="每年多花" value={firm.revenue * 0.3 * rise / 100} unit="亿元" />
+<Slider label="几天后出发" value={wait} min={0} max={180} unit="天" onChange={setWait} />
+<Stat label="和火星相差" value={miss} unit="亿公里" />
 ```
 
 OpenAgentUI 一边接收一边把它编译成 JavaScript，在沙箱里运行，再用你的组件画出来。
@@ -43,14 +49,14 @@ git clone https://github.com/NoahZhang/OpenAgentUI.git
 cd OpenAgentUI
 npm install
 npm start              # 聊天，问的是一座虚构的城市，在 localhost:8080
-npm run screen         # 大屏，内容是同一座城市，在 localhost:8090
+npm run screen         # 大屏，内容是全球航班，在 localhost:8090
 npm run playground     # 左边写，右边马上能用
 npm run minimal        # 最小的聊天应用，只有三个文件
 ```
 
 不接模型也能试几个准备好的问题。想随便问，点「配置」填一个密钥。
 
-![大屏上是一座虚构的城市：三维地图铺满屏幕，上面是关键数字，两边是对比、新闻和项目](docs/images/screen.zh-CN.png)
+![大屏上是全球航班：飞机绕着地球飞，上面是关键数字，两边是图表、即将降落的航班和要留意的事](docs/images/screen.zh-CN.png)
 
 ## 怎么用
 
