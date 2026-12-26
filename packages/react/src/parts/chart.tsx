@@ -10,7 +10,16 @@ import { notesApart } from '../chart-notes.ts'
 import { growBeside, localNumbers, notes, numbersBeside, numbersOnPale } from '../chart-numbers.ts'
 import { cornersOf, hasSeries, itemsOf, lonely, partsOf, pointsOf } from '../chart-parts.ts'
 import { type Bar, drawPiles, notesOnPiles, type Piles, pilesOf } from '../chart-piles.ts'
-import { boxInPlace, boxInside, boxOnColumns, boxOnCurves, type Drawn, type Press, pressedRow } from '../chart-press.ts'
+import {
+  boxInPlace,
+  boxInside,
+  boxOnColumns,
+  boxOnCurves,
+  type Drawn,
+  type Press,
+  pressedRow,
+  type Shown,
+} from '../chart-press.ts'
 import { type Box, funnelRoom, LINE, type Ruler, radarRoom, type TileName, TO_NAMES, tileName } from '../chart-room.ts'
 import { addsUp, digitsIn, type Item, sayHow, sayHowAround } from '../chart-together.ts'
 import { type PartExtras, useFormat, useSurface, useWords } from '../context.ts'
@@ -783,12 +792,16 @@ export default function ChartBody(props: ChartProps) {
             g2.options(options)
             g2.on('afterpaint', () => g2.getContext().views?.forEach((view) => numbersBeside(view.scale.y, format)))
             const placed = new WeakSet()
-            g2.on('tooltip:show', ({ data: { items } }: { data: { items: Row[] } }) => {
+            g2.on('tooltip:show', (e: Shown) => {
               const { tooltipElement } = g2.getContainer() as any
               boxInPlace(tooltipElement, placed)
-              if (!levels) return
-              const at = points.find((d) => d.$row === mouse.row)
-              boxInside(tooltipElement, height, items, at)
+              boxInside(tooltipElement, { width, height }, e, () => {
+                // Lines and areas have a crosshair between them and the mouse, so that no press hits one of them.
+                const crossed = type === 'line' || type === 'area'
+                const plot = selectPlotArea(g2.getContext().canvas!.getRoot()) as unknown as Drawn
+                const row = rowAt({ target: crossed ? plot : e.target, offsetX: e.offset.x, offsetY: e.offset.y })
+                return points.find((d) => d.$row === row)
+              })
             })
             const k = look!.tokens.fontSize / LETTERS
             if (k > 1) {
@@ -809,16 +822,12 @@ export default function ChartBody(props: ChartProps) {
             // Every press arrives here, whatever it hit.
             g2.on('plot:click', (e: Press) => pick.current(rowAt(e)))
             const find = (e: unknown) => {
-              const { target, offsetX, offsetY } = e as Press
-              // The crosshair will lie between the mouse and the lines, so that no press hits one of them.
-              const plot = levels && (selectPlotArea(g2.getContext().canvas!.getRoot()) as unknown as Drawn)
-              mouse.row = rowAt({ target: plot ?? target, offsetX, offsetY })
+              mouse.row = rowAt(e as Press)
             }
-            if (piles || levels)
+            if (piles)
               g2.once('afterpaint', () => {
-                // On the way down to what was hit, and so before the library fills the box at the mouse. For lines it does
-                // so as soon as the mouse comes in, before that has moved there.
-                for (const event of ['pointerover', 'pointermove', 'pointerdown'])
+                // On the way down to what was hit, and so before the library fills the box at the mouse.
+                for (const event of ['pointermove', 'pointerdown'])
                   g2.getContext().canvas!.addEventListener(event, find, true)
               })
           },

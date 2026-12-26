@@ -186,7 +186,7 @@ export function sayHowAround(
     const d = data.find((d) => (d.group ?? '') === line.group && d.name === name)
     if (!d) return { there: false }
     const alone = d.how && ofAll(line.group) === undefined
-    return { name: alone ? words(name, say(d.how!, d.of!)) : name, value: d.value, there: true }
+    return { name: alone ? words(name, say(d.how!, d.of!)) : name, value: d.value, about: name, there: true }
   }
   for (const mark of options.children ?? [options]) {
     if (!Array.isArray(mark.encode?.position)) continue

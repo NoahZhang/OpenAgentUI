@@ -29,6 +29,9 @@ export function localNumbers(options: unknown, words: { series?: string; unit?: 
           ...r,
           name: words.series && (r.name === d.category || r.name === d.time) ? words.series : r.name,
           value: written ? r.value : format.unit(r.value, words.unit),
+          // For `boxInside`, which may have to leave out some lines.
+          about: d?.group ?? '',
+          height: d?.value,
         }
       }
     })

@@ -3,6 +3,7 @@
  * a row of its own: letters lie on top of the shapes, names stand along an axis, and a line is one shape for all
  * of its rows, with the crosshair of the tooltip on top of its dots.
  */
+import type { Box } from './chart-room.ts'
 
 /** Pictures are trees of these. This is as much of them as is needed here. */
 export interface Drawn {
@@ -162,11 +163,10 @@ export function boxOnCurves(options: any, levels: readonly Record<string, unknow
   const line = marks.find((mark) => mark.type === 'line')
   const { encode, scale, style, tooltip } = line
   const [number, ...others] = tooltip.items
-  const placed = (d: { value: number; time: unknown; group?: unknown }, ...rest: unknown[]) => {
+  const named = (d: { time: unknown; group?: unknown }, ...rest: unknown[]) => {
     const said = number(d, ...rest)
     // A number without a name gets that of its place, which stands above all of them already.
-    const name = !d.group && said.name === d.time ? ' ' : said.name
-    return { ...said, name, height: d.value, line: d.group }
+    return !d.group && said.name === d.time ? { ...said, name: ' ' } : said
   }
   const unseen = {
     type: 'line',
@@ -176,7 +176,7 @@ export function boxOnCurves(options: any, levels: readonly Record<string, unknow
     // Notes look for a place that is clear of all lines.
     style: { ...style, strokeOpacity: 0, pointerEvents: 'none', annotationIgnoreObstacle: true },
     animate: false,
-    tooltip: { ...tooltip, items: [placed, ...others] },
+    tooltip: { ...tooltip, items: [named, ...others] },
   }
   // The engine would mix up marks that change places.
   options.children = [...marks.map((mark) => (mark === line ? { ...mark, tooltip: false } : mark)), unseen]
@@ -185,30 +185,49 @@ export function boxOnCurves(options: any, levels: readonly Record<string, unknow
   options.interaction = { ...options.interaction, tooltip: { ...options.interaction?.tooltip, sort } }
 }
 
+/** What the engine says when it shows the box at the mouse. A line in it is about a group, or a corner of a radar. */
+export interface Shown {
+  target?: Drawn | null
+  offset: { x: number; y: number }
+  data: { items: readonly { name?: unknown; about?: unknown; height?: number }[] }
+}
+
 /**
- * The library puts the box at the mouse below it or above, also where there is no room, and the edge of the chart cuts it
- * off. If it is higher than the chart, only the lines around the one stay that a press would pick, `at`.
+ * Where there is no room for the box at the mouse, the library puts it above or on the left, also if there is none either.
+ * Then the edge of the chart cuts it off. If it is higher than the chart, only the lines around the one stay that a press
+ * would pick, `at`.
  */
 export function boxInside(
   box: any,
-  height: number,
-  items: readonly { height?: number; line?: unknown }[],
-  at?: { value?: any; group?: unknown },
+  room: Box,
+  { offset, data: { items } }: Pick<Shown, 'offset' | 'data'>,
+  at: () => { name?: unknown; group?: unknown; value?: any } | undefined,
 ): void {
   const element: HTMLElement = box.HTMLTooltipElement
   const lines = [...element.querySelectorAll('li')]
-  const over = element.offsetHeight + 8 - height
+  const over = element.offsetHeight - room.height
   if (over > 0 && lines.length > 3) {
-    // The nearest one, because numbers that read the same are one line.
-    const off = items.map((d) => (d.line === at?.group ? Math.abs(d.height! - at?.value) : Number.POSITIVE_INFINITY))
+    const { name, group = '', value } = at() ?? {}
+    // Along a curve there are several, and numbers that read the same are one line. So it is the nearest.
+    const off = items.map(({ about, height = 0, ...d }) =>
+      (about ?? d.name) === (name ?? group) ? Math.abs(height - value) : Number.POSITIVE_INFINITY,
+    )
     const picked = off.indexOf(Math.min(...off))
-    const room = Math.max(3, lines.length - Math.ceil(over / (lines[1].offsetTop - lines[0].offsetTop)))
-    const first = Math.max(0, Math.min(picked - Math.floor(room / 2), lines.length - room))
-    const last = first + room - 1
+    const fit = Math.max(3, lines.length - Math.ceil(over / (lines[1].offsetTop - lines[0].offsetTop)))
+    const first = Math.max(0, Math.min(picked - Math.floor(fit / 2), lines.length - fit))
+    const last = first + fit - 1
     if (first > 0) lines[first].textContent = '⋯'
     if (last < lines.length - 1) lines[last].textContent = '⋯'
     for (const [i, line] of lines.entries()) if (i < first || i > last) line.remove()
   }
-  const top = Math.min(Number.parseFloat(element.style.top), height - 4 - element.offsetHeight)
-  element.style.top = `${Math.max(4, top)}px`
+  /** As near to its place as the edges allow. */
+  const inside = (place: number, size: number, most: number) => {
+    const edge = Math.max(0, Math.min(4, (most - size) / 2))
+    return `${Math.max(edge, Math.min(place, most - size - edge))}px`
+  }
+  const { style, offsetWidth, offsetHeight } = element
+  const left = Number.parseFloat(style.left)
+  // Too wide for either side. In the left half, less of what is at the mouse gets covered from the right.
+  style.left = inside(left < 0 && offset.x < room.width / 2 ? room.width : left, offsetWidth, room.width)
+  style.top = inside(Number.parseFloat(style.top), offsetHeight, room.height)
 }

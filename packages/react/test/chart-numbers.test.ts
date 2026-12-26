@@ -124,6 +124,18 @@ test('the unit follows numbers, and not what the library has written about them'
   )
 })
 
+test('a line in the box at the mouse knows its group and how high its number is', () => {
+  // Here the library has written the number already.
+  const written = (d: any) => ({ name: d.group ?? d.time, value: d.value.toLocaleString('en') })
+  const line = { data: [], tooltip: { items: [written] } }
+  const words = { series: '杯数', unit: '杯' }
+  localNumbers(line, words, en)
+  const [say] = line.tooltip.items
+  const tea = { name: 'tea', value: '1,299 杯', about: 'tea', height: 1299 }
+  assert.deepEqual(say({ time: '1', value: 1299, group: 'tea' }), tea)
+  assert.deepEqual(say({ time: '1', value: 3 }), { name: '杯数', value: '3 杯', about: '', height: 3 })
+})
+
 test('the crosshair says where the mouse is in the same way as the axis', () => {
   const beside = (ticks: number[], v: number, format = en) => {
     const scale: any = { getTicks: () => ticks }

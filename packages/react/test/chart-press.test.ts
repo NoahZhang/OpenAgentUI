@@ -308,7 +308,7 @@ test('the box at the mouse looks for its place again once there is something in 
 
 test('the box of a curve is about lines that nobody sees, and what is seen stays as it was', () => {
   type Point = { time: string; value: number; group?: string }
-  const number = (d: Point) => ({ name: d.group ?? d.time, value: `${d.value} T` })
+  const number = (d: Point) => ({ name: d.group ?? d.time, value: `${d.value} T`, height: d.value })
   const line = {
     type: 'line',
     encode: { x: 'time', y: 'value', color: 'group' },
@@ -316,7 +316,7 @@ test('the box of a curve is about lines that nobody sees, and what is seen stays
     style: { lineWidth: 2 },
     state: { inactive: { strokeOpacity: 0.2 } },
     animate: { enter: {} },
-    tooltip: { title: 'time', items: [number] },
+    tooltip: { title: 'time', items: [number, 'more'] },
   }
   const [area, dots] = [
     { type: 'area', tooltip: false },
@@ -335,10 +335,11 @@ test('the box of a curve is about lines that nobody sees, and what is seen stays
   assert.ok(unseen.style.annotationIgnoreObstacle, 'notes may lie on it')
   // A line that steps back when the mouse is on another one would be seen then.
   assert.deepEqual([unseen.state, unseen.animate], [undefined, false])
-  const say = unseen.tooltip.items[0]
-  assert.deepEqual(say({ time: '0', value: 3, group: 'soft' }), { name: 'soft', value: '3 T', height: 3, line: 'soft' })
+  const [say, more] = unseen.tooltip.items
+  assert.deepEqual([unseen.tooltip.title, more], ['time', 'more'])
+  assert.deepEqual(say({ time: '0', value: 3, group: 'soft' }), { name: 'soft', value: '3 T', height: 3 })
   // The place stands above all numbers already. But a group may be called like one.
-  assert.equal(say({ time: '0', value: 3 }).name, ' ')
+  assert.deepEqual(say({ time: '0', value: 3 }), { name: ' ', value: '3 T', height: 3 })
   assert.equal(say({ time: '0', value: 3, group: '0' }).name, '0')
   // As they lie in the picture.
   const { sort, crosshairs } = options.interaction.tooltip
@@ -350,55 +351,91 @@ test('the box of a curve is about lines that nobody sees, and what is seen stays
   assert.deepEqual([crosshairs, options.interaction.other], [true, true])
 })
 
-test('the box of a curve is never cut off, and has the number that a press would pick', () => {
-  /** A box with a title, and lines that are 16 high with 4 between them. */
-  const boxOf = (count: number, top: number) => {
-    const all = Array.from({ length: count }, (_, i) => ({
-      textContent: String.fromCharCode(97 + i),
-      offsetTop: 40 + 20 * i,
-      offsetHeight: 16,
-      remove: () => gone.add(i),
-    }))
-    const gone = new Set<number>()
-    const element = {
-      style: { top: `${top}px` },
-      get offsetHeight() {
-        return 50 + 20 * (count - gone.size)
-      },
-      querySelectorAll: () => all,
-    }
-    const said = () => all.flatMap((line, i) => (gone.has(i) ? [] : line.textContent)).join('')
-    return { HTMLTooltipElement: element, said, top: () => element.style.top }
+/** A box with a title, and lines that are 16 high with 4 between them. They are called a, b, c. */
+function boxOf(count: number, { left = 100, top = 30, width = 120 }) {
+  const gone = new Set<number>()
+  const all = Array.from({ length: count }, (_, i) => ({
+    textContent: String.fromCharCode(97 + i),
+    offsetTop: 40 + 20 * i,
+    offsetHeight: 16,
+    remove: () => gone.add(i),
+  }))
+  const element = {
+    style: { left: `${left}px`, top: `${top}px` },
+    offsetWidth: width,
+    get offsetHeight() {
+      return 50 + 20 * (count - gone.size)
+    },
+    querySelectorAll: () => all,
   }
-  const items = (count: number) => Array.from({ length: count }, (_, i) => ({ height: 10 - i, line: 'soft' }))
-  const inside = (count: number, top: number, value?: number, own = items(count), height = 240) => {
-    const box = boxOf(count, top)
-    boxInside(box, height, own, value === undefined ? undefined : { value, group: 'soft' })
-    return [box.said(), box.top()]
+  const said = () => all.flatMap((line, i) => (gone.has(i) ? [] : line.textContent)).join('')
+  return { HTMLTooltipElement: element, said, place: () => [element.style.left, element.style.top] }
+}
+
+test('the box at the mouse is never cut off', () => {
+  const placed = (own: { left?: number; top?: number; width?: number }, x = 90, height = 240, count = 4) => {
+    const box = boxOf(count, own)
+    const shown = { offset: { x, y: 70 }, data: { items: [] } }
+    boxInside(box, { width: 340, height }, shown, () => assert.fail('nothing has to be left out'))
+    assert.equal(box.said(), 'abcd'.slice(0, count))
+    return box.place()
   }
-  // Where there is room, it stays where it is.
-  assert.deepEqual(inside(3, 80), ['abc', '80px'])
-  assert.deepEqual(inside(3, -36), ['abc', '4px'])
-  assert.deepEqual(inside(3, 200), ['abc', '126px'])
+  // Where there is room, it stays where the library has put it.
+  assert.deepEqual(placed({ left: 100, top: 80 }), ['100px', '80px'])
+  assert.deepEqual(placed({ left: 4, top: 4 }), ['4px', '4px'])
+  // It is 130 high. The library puts it above the mouse where it does not fit below.
+  assert.deepEqual(placed({ top: -36 }), ['100px', '4px'])
+  // Now and then the library leaves it where it was, and writes more into it than before.
+  assert.deepEqual(placed({ left: 300, top: 200 }), ['216px', '106px'])
+  // Too wide for both sides of the mouse: it goes to the edge that is farther away.
+  assert.deepEqual(placed({ left: -40, width: 200 }, 160), ['136px', '30px'])
+  assert.deepEqual(placed({ left: -20, width: 200 }, 180), ['4px', '30px'])
+  // Less space beside it, or none, is better than a piece that is missing.
+  assert.deepEqual(placed({ left: -200, top: -60, width: 336 }, 160, 134), ['2px', '2px'])
+  assert.deepEqual(placed({ left: -200, top: -60, width: 340 }, 160, 130), ['0px', '0px'])
+  // Three lines always stay. What comes first can be read then.
+  assert.deepEqual(placed({ top: -60 }, 90, 100, 3), ['100px', '0px'])
+})
+
+test('a box that is higher than the chart keeps the number that a press would pick', () => {
+  type Line = { name?: string; about?: string; height?: number }
+  const numbers = (count: number): Line[] =>
+    Array.from({ length: count }, (_, i) => ({ height: 10 - i, about: 'soft' }))
+  const inside = (count: number, at?: object, items: Line[] = numbers(count), height = 240) => {
+    const box = boxOf(count, {})
+    boxInside(box, { width: 340, height }, { offset: { x: 90, y: 70 }, data: { items } }, () => at)
+    return [box.said(), box.place()[1]]
+  }
+  const soft = (value: number) => ({ group: 'soft', value })
   // Nine lines fit in here, and two of them say that there are more.
-  assert.deepEqual(inside(9, 30, 10), ['abcdefghi', '6px'])
-  assert.deepEqual(inside(12, 30, 10), ['abcdefgh⋯', '6px'])
-  assert.deepEqual(inside(12, 30, 5), ['⋯cdefghi⋯', '6px'])
-  assert.deepEqual(inside(12, 30, 4), ['⋯defghij⋯', '6px'])
-  assert.deepEqual(inside(12, 30, -1), ['⋯efghijkl', '6px'])
-  // It keeps clear of the edges.
-  assert.deepEqual(inside(9, 30, 10, items(9), 236), ['abcdefg⋯', '22px'])
-  // Nobody knows which one is meant while the mouse is on a legend.
-  assert.deepEqual(inside(12, 30), ['abcdefgh⋯', '6px'])
+  assert.deepEqual(inside(9, soft(10)), ['abcdefghi', '6px'])
+  assert.deepEqual(inside(12, soft(10)), ['abcdefgh⋯', '6px'])
+  assert.deepEqual(inside(12, soft(5)), ['⋯cdefghi⋯', '6px'])
+  assert.deepEqual(inside(12, soft(4)), ['⋯defghij⋯', '6px'])
+  assert.deepEqual(inside(12, soft(-1)), ['⋯efghijkl', '6px'])
+  // Every line that has room is there, down to the last pixel.
+  assert.deepEqual(inside(9, soft(10), numbers(9), 230), ['abcdefghi', '0px'])
+  assert.deepEqual(inside(9, soft(10), numbers(9), 229), ['abcdefg⋯', '15px'])
+  // Nobody may know which one is meant.
+  assert.deepEqual(inside(12), ['abcdefgh⋯', '6px'])
   // Two numbers that read the same are one line.
-  assert.deepEqual(inside(12, 30, 3.998), ['⋯defghij⋯', '6px'])
-  // Another line may have the same number further up.
-  const both = items(12).map((d, i) => (i ? d : { height: -1, line: 'hard' }))
-  assert.deepEqual(inside(12, 30, -1, both), ['⋯efghijkl', '6px'])
+  assert.deepEqual(inside(12, soft(3.998)), ['⋯defghij⋯', '6px'])
+  // Another group may have the same number further up.
+  const both = numbers(12).map((d, i) => (i ? d : { height: -1, about: 'hard' }))
+  assert.deepEqual(inside(12, soft(-1), both), ['⋯efghijkl', '6px'])
+  // Lines without a group.
+  const alone = numbers(12).map((d) => ({ ...d, about: '' }))
+  assert.deepEqual(inside(12, { value: -1 }, alone), ['⋯efghijkl', '6px'])
+  // Around a radar the lines are about its corners. The library names them, or the name says more than that.
+  const corners = Array.from('abcdefghijkl', (name) => ({ name }))
+  const more = corners.map(({ name }) => ({ name: `${name} · Total of 3 rows`, about: name }))
+  for (const items of [corners, more])
+    assert.deepEqual(inside(12, { name: 'l', group: 'Ann', value: 7 }, items), ['⋯efghijkl', '6px'])
   // However low the chart is, the one that is meant stays.
-  assert.deepEqual(inside(1, 30, 10, items(1), 60), ['a', '4px'])
+  assert.deepEqual(inside(1, soft(10), numbers(1), 60), ['a', '0px'])
+  assert.deepEqual(inside(4, soft(7), numbers(4), 100), ['⋯cd', '0px'])
   for (const value of [10, 9, 4, 0, -1]) {
-    const [said] = inside(12, 30, value, items(12), 90)
+    const [said] = inside(12, soft(value), numbers(12), 90)
     assert.equal(said.length, 3)
     assert.ok(said.includes(String.fromCharCode(97 + 10 - value)), `${value} in ${said}`)
   }

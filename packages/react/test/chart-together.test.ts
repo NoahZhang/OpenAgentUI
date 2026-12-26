@@ -252,6 +252,8 @@ test('around a radar, the title of the box says so, or each corner does', () => 
     const { tooltip, interaction } = options.children?.[0] ?? options
     const d = { ...line(group), group }
     const lines = tooltip.items.map((each: any) => each(d)).filter(interaction.tooltip.filter)
+    // It knows its corner, whatever else the name says.
+    for (const l of lines) assert.equal(l.name.split(' · ')[0], l.about)
     return [tooltip.title(d), ...lines.map((l: any) => `${l.name}: ${l.value}`)]
   }
   const mark = () => ({
