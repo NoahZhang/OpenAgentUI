@@ -1,7 +1,8 @@
 /**
- * Rows that share one place in a picture: a slice of a pie, a stage of a funnel, a cell of a heat map. Each of these stands
- * for one number, but the library draws all rows, over each other or far apart. So they are put together first, the way that
- * the document should have done it: added up, or averaged where a total says nothing.
+ * Rows that share one place in a picture: a slice of a pie, a stage of a funnel, a cell of a heat map, a column of a group, a
+ * corner of a radar. Each of these stands for one number, but the library draws all rows, over each other or far apart, or
+ * only the last one. So they are put together first, the way that the document should have done it: added up, or averaged
+ * where a total says nothing.
  */
 import { digitsOf } from './format.ts'
 
@@ -13,6 +14,8 @@ export type How = 'sum' | 'mean'
 /** What is drawn in one place. */
 export interface Item {
   value: number
+  /** Which of several measures it is, counted from zero. */
+  measure?: number
   /** The number of its row. The rows that are made here come after those of the data. */
   $row: number
   /** Where several rows are in it: what was done with them, and how many they are. */
@@ -20,15 +23,15 @@ export interface Item {
   of?: number
 }
 
-/** So much per something, or compared with something. Two days with 80% are no day with 160%. */
-const UNIT = /[%‰°℃℉/每倍岁]|百分|分贝|\b(per|dB|mph|bpm|rpm|fps|ppm|hPa)\b/i
+/** So much per something, or compared with something, or marks. Two days with 80% are no day with 160%. */
+const UNIT = /[%‰°℃℉/每倍岁]|百分|分贝|^(分|颗?星级?|points?|pts|marks?|stars?)$|\b(per|dB|mph|bpm|rpm|fps|ppm|hPa)\b/i
 /** At the end of a name, or with nothing but a unit behind it. So a thermometer (温度计) has no temperature. */
 const END = '(?=$|[\\s(（])'
 const NAME = new RegExp(
   [
     '率|均|中位|指数|评分|排名|等级|百分|价格|单价|[占同环]比|比[例重]|增速|[增涨跌降]幅',
     // All prices but the total, and all degrees but lengths and amounts. Reviews (评价) are no prices.
-    `(^|[^总评代造差])价${END}|[^长额季年月]度${END}|[比速温龄]${END}`,
+    `(^|[^总评代造差])价${END}|[^长额季年月]度${END}|[比速温龄]${END}|([得打总]分|(^|[^积学])分数|成绩)${END}`,
     '\\b(average|avg|mean|median|rate|ratio|share|percent|percentage|pct|price|rating|score|rank|level|index|growth|age)\\b',
     '\\b(temperature|temp|humidity|density|speed|latency|occupancy|utili[sz]ation|efficiency|satisfaction)\\b',
     '\\b(ctr|cvr|cpc|cpm|cpa|roi|roas|arpu|nps|bmi|ph|aqi)\\b',
@@ -67,17 +70,22 @@ function common([first, ...others]: readonly Row[]): Row {
   return Object.fromEntries(Object.entries(first).filter(([key, v]) => others.every((r) => said(r[key]) === said(v))))
 }
 
+/** What is measured: the field with the numbers, and whether these make a total. */
+export interface Measure {
+  field: string
+  adds: boolean
+}
+
 /**
- * One item for each place, in the order in which they come first. `made` has a row for each of those that several rows are
- * in: all that these have in common, and their number as it is drawn. That is what a press on it picks. `how` is what was
- * done with their numbers, if it is the same for all of them.
+ * One item for each measure in each place, in the order in which they come first. `made` has a row for each place where
+ * several rows meet: all that these have in common, and their numbers as they are drawn. That is what a press picks there.
+ * `how` is what was done with the numbers, if it is the same for all of them.
  */
 export function together<T extends Item>(
   items: readonly T[],
   rows: readonly Row[],
   placeOf: (item: T) => string,
-  fieldOf: (item: T) => string,
-  adds: (field: string) => boolean,
+  measures: readonly Measure[],
 ): { items: T[]; made: Row[]; how?: How } {
   const places = new Map<string, T[]>()
   for (const item of items) {
@@ -85,20 +93,44 @@ export function together<T extends Item>(
     places.get(place)?.push(item) ?? places.set(place, [item])
   }
   const made: Row[] = []
-  const all = [...places.values()].map((own) => {
-    const [first] = own
-    if (own.length === 1) return first
-    const field = fieldOf(first)
-    const how: How = adds(field) ? 'sum' : 'mean'
-    const sum = own.reduce((so, d) => so + d.value, 0)
-    const mean = sum / own.length
-    // An average has no end of digits. It has as many as are written.
-    const value = how === 'sum' ? exact(sum) : Number(mean.toFixed(digitsOf(mean)))
-    made.push({ ...common(own.map((d) => rows[d.$row])), [field]: value })
-    return { ...first, value, $row: rows.length + made.length - 1, how, of: own.length }
-  })
+  /** What is drawn for the first item of its kind. All others are in that one. */
+  const drawn = new Map<T, T>()
+  for (const own of places.values()) {
+    const kinds = measures.map((_, i) => own.filter((d) => (d.measure ?? 0) === i))
+    if (kinds.every((kind) => kind.length < 2)) {
+      for (const d of own) drawn.set(d, d)
+      continue
+    }
+    const row = common([...new Set(own.map((d) => rows[d.$row]))])
+    const $row = rows.length + made.push(row) - 1
+    kinds.forEach((kind, i) => {
+      const [first] = kind
+      if (!first) return
+      const { field, adds } = measures[i]
+      const sum = kind.reduce((so, d) => so + d.value, 0)
+      const mean = sum / kind.length
+      // An average has no end of digits. It has as many as are written.
+      const value = adds ? exact(sum) : Number(mean.toFixed(digitsOf(mean)))
+      const several = { value, how: adds ? 'sum' : 'mean', of: kind.length } as const
+      const all: T = { ...first, $row, ...(kind.length > 1 ? several : {}) }
+      row[field] = all.value
+      drawn.set(first, all)
+    })
+  }
+  const all = items.flatMap((d) => drawn.get(d) ?? [])
   const hows = new Set(all.flatMap((d) => d.how ?? []))
   return { items: all, made, how: hows.size === 1 ? [...hows][0] : undefined }
+}
+
+/** An average has more digits than there is room for. One after the point is enough, or as many as say something. */
+export const digitsIn = ({ value, how }: Pick<Item, 'value' | 'how'>) =>
+  how === 'mean' ? Math.min(digitsOf(value), Math.max(1, 1 - Math.floor(Math.log10(Math.abs(value))))) : digitsOf(value)
+
+/** Averages next to each other have the same digits: 43.3 and 65.0. For all other numbers, these are up to the format. */
+export function digitsFor(data: readonly Partial<Item>[]): (item?: Partial<Item>) => number | undefined {
+  const averages = data.filter((d): d is Item => d?.how === 'mean')
+  const most = averages.reduce((digits, d) => Math.max(digits, digitsIn(d)), 0)
+  return (item) => (item?.how === 'mean' ? most : undefined)
 }
 
 /** The box at the mouse says so where a number is about several rows. The first line in it is the one with the number. */
@@ -111,5 +143,35 @@ export function sayHow(options: any, say: (how: How, of: number) => string): voi
       return d.how ? { ...line, name: [line.name, say(d.how, d.of!)].filter(Boolean).join(' · ') } : line
     }
     part.tooltip = { ...part.tooltip, items: [named, ...others] }
+  }
+}
+
+/** Around a radar, the box is about all corners of a line. Its title says so, or every corner does where they differ. */
+export function sayHowAround(
+  options: any,
+  data: readonly (Item & { name?: unknown; group?: unknown })[],
+  say: (how: How, of: number) => string,
+): void {
+  const lines = new Map<unknown, Map<unknown, string>>()
+  for (const { name, group = '', how, of } of data) {
+    const corners = lines.get(group) ?? new Map()
+    lines.set(group, corners.set(name, how ? say(how, of!) : ''))
+  }
+  /** What there is to say about all of its corners, and nothing if that is not the same. */
+  const ofAll = (group: unknown) => {
+    const said = new Set(lines.get(group)?.values())
+    return said.size === 1 ? [...said][0] : undefined
+  }
+  const words = (...all: (string | undefined)[]) => all.filter(Boolean).join(' · ')
+  for (const mark of options.children ?? [options]) {
+    if (!Array.isArray(mark.encode?.position)) continue
+    mark.tooltip = {
+      ...mark.tooltip,
+      title: ({ group }: Row) => words(String(group), ofAll(group)),
+      items: mark.encode.position.map((name: string) => (d: Row) => ({
+        name: ofAll(d.group) === undefined ? words(name, lines.get(d.group)?.get(name)) : name,
+        value: d[name],
+      })),
+    }
   }
 }

@@ -155,7 +155,7 @@ size?: 'md' | 'lg' | 'hero'
 
 ### Chart
 
-图表。data 是一组对象，x 和 y 写字段名；y 可以写多个字段，或用 group 指定分组字段。类别对比用 column 或 bar，时间变化用 line 或 area，占比用 pie，多维对比用 radar，两个数值的关系用 scatter，一个数随两种分类变化（比如星期和小时）用 heatmap（x 是列，group 是行，y 是数值），流向用 sankey（每行 source、target、value）。column、bar、pie、funnel 和 heatmap 里每个 x 只放一行，有 group 时每个 x 和 group 一行，多出来的先汇总。onPick 在点某一项时收到那一行。
+图表。data 是一组对象，x 和 y 写字段名；y 可以写多个字段，或用 group 指定分组字段。类别对比用 column 或 bar，时间变化用 line 或 area，占比用 pie，多维对比用 radar，两个数值的关系用 scatter，一个数随两种分类变化（比如星期和小时）用 heatmap（x 是列，group 是行，y 是数值），流向用 sankey（每行 source、target、value）。column、bar、pie、radar、funnel 和 heatmap 里每个 x 只放一行，有 group 时每个 x 和 group 一行，多出来的先汇总。onPick 在点某一项时收到那一行。
 
 ```
 type: 'column' | 'bar' | 'line' | 'area' | 'pie' | 'radar' | 'scatter' | 'heatmap' | 'funnel' | 'treemap' | 'sankey'

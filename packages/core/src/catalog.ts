@@ -45,7 +45,7 @@ export interface DistinctRows {
   rows: string
   /** What tells its rows apart. All of these have to be given. */
   by: string[]
-  /** What may do so as well. If it is not given, the model gets to know that it would help. */
+  /** What may do so as well, unless there are several measures. If it is not given, the model gets to know that it would help. */
   also?: string
   /** The numbers that are drawn. A row without one is not in anybody's way. */
   value: string

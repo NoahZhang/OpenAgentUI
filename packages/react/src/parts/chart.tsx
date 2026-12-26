@@ -3,15 +3,15 @@ import { GPTVis } from '@antv/gpt-vis'
 import type { FieldSpec } from '@openagentui/core'
 import { useEffect, useMemo, useRef } from 'react'
 import { numbersApart, type Pen } from '../chart-columns.ts'
-import { axesOf, type Cell, colorsOf, digitsIn, gridOf, nameIn, num, roomInGrid, rowsIn, text } from '../chart-grid.ts'
+import { axesOf, type Cell, colorsOf, gridOf, nameIn, num, roomInGrid, rowsIn, text } from '../chart-grid.ts'
 import { type Bottom, type Names, namesBelow } from '../chart-names.ts'
 import { notesApart } from '../chart-notes.ts'
 import { growBeside, localNumbers, notes, numbersBeside, numbersOnPale } from '../chart-numbers.ts'
-import { itemsOf, partsOf } from '../chart-parts.ts'
+import { hasSeries, itemsOf, partsOf } from '../chart-parts.ts'
 import { type Bar, drawPiles, notesOnPiles, type Piles, pilesOf } from '../chart-piles.ts'
 import { boxInPlace, boxOnColumns, type Drawn, type Press, pressedRow } from '../chart-press.ts'
 import { type Box, funnelRoom, LINE, type Ruler, radarRoom, type TileName, TO_NAMES, tileName } from '../chart-room.ts'
-import { addsUp, sayHow } from '../chart-together.ts'
+import { addsUp, digitsIn, type Item, sayHow, sayHowAround } from '../chart-together.ts'
 import { type PartExtras, useFormat, useSurface, useWords } from '../context.ts'
 import type { Format } from '../format.ts'
 import { onThemeChange } from '../theme-change.ts'
@@ -49,24 +49,21 @@ export function toConfig(
   const nameOf = nameIn(p, field)
   const unitOf = (y: string) => field(y)?.unit
   const usable = (label: string) => itemsOf(p, label, nameOf).filter((r) => Number.isFinite(r.value))
-  const grouped = ys.length > 1 || Boolean(p.group)
 
   switch (p.type) {
     case 'column':
     case 'bar': {
+      if (hasSeries(p)) {
+        const { parts, made } = partsOf(p, nameOf, unitOf)
+        const annotations = notes(p.mark, parts, words, format)
+        return { type: p.type, data: parts, made, ...(p.stack ? { stack: true } : { group: true }), annotations }
+      }
       const data = usable('category')
-      if (!grouped) {
-        const [y] = ys
-        const adds = p.stack || addsUp(p.unit ?? unitOf(y), [y, nameOf(y, 0)])
-        const piles = pilesOf(data as unknown as Bar[], rows, [x, y], adds)
-        if (piles) return { type: p.type, ...piles, annotations: notesOnPiles(p.mark, piles, words, format) }
-      }
-      return {
-        type: p.type,
-        data,
-        ...(grouped ? (p.stack ? { stack: true } : { group: true }) : {}),
-        annotations: notes(p.mark, data, words, format),
-      }
+      const [y] = ys
+      const adds = p.stack || addsUp(p.unit ?? unitOf(y), [y, nameOf(y, 0)])
+      const piles = pilesOf(data as unknown as Bar[], rows, [x, y], adds)
+      if (piles) return { type: p.type, ...piles, annotations: notesOnPiles(p.mark, piles, words, format) }
+      return { type: p.type, data, annotations: notes(p.mark, data, words, format) }
     }
     case 'line':
     case 'area': {
@@ -84,12 +81,12 @@ export function toConfig(
       return { type: p.type, data: parts, made, ...(p.type === 'pie' ? { innerRadius: 0.62 } : {}) }
     }
     case 'radar': {
-      const data = usable('name')
+      const { parts, made } = partsOf(p, nameOf, unitOf)
       // One scale for all axes, so distances can be compared, unless the numbers are worlds apart.
-      const tops = rows
-        .map((_, at) => Math.max(...data.filter((d) => d.$row === at).map((d) => Math.abs(d.value as number)), 0))
-        .filter(Boolean)
-      return { type: 'radar', data, align: Math.max(...tops) / Math.min(...tops) < 8 }
+      const ofRow = new Map<number, number>()
+      for (const { $row, value } of parts) ofRow.set($row, Math.max(ofRow.get($row) ?? 0, Math.abs(value)))
+      const tops = [...ofRow.values()].filter(Boolean)
+      return { type: 'radar', data: parts, made, align: Math.max(...tops) / Math.min(...tops) < 8 }
     }
     case 'treemap':
       return { type: 'treemap', data: usable('name') }
@@ -486,6 +483,14 @@ function tighten(options: any, type: ChartProps['type'], look: Look, size: Box, 
   if (type === 'radar') aroundRadar(options, look, within(size), format)
   if (type === 'funnel') besideFunnel(options, look, within(size), format)
   if (type === 'treemap') for (const part of parts) if (part.type === 'treemap') onTiles(part, look)
+  // An area fades out in its own colour. The library's end is black without any strength, which leaves grey on white.
+  if (type === 'area')
+    for (const part of parts)
+      if (part.type === 'area' && part.style?.fill)
+        part.style = {
+          ...part.style,
+          fill: `linear-gradient(-90deg, ${invisible(look.colorDefault)} 0%, ${look.colorDefault} 100%)`,
+        }
   if (type === 'sankey') {
     // Flows in the data colour, light enough to follow where they cross.
     for (const part of parts)
@@ -562,11 +567,13 @@ const SERIES = ['blue', 'orange', 'teal', 'brown', 'pink', 'green', 'purple', 'r
 /** The size of letters that the library's own measures are made for, in pixels. */
 const LETTERS = 13
 
+const channels = (color: string) => (color.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number)
 /** Whether a computed colour is a light one. `color-scheme` only says what a page could be. */
 const light = (color: string) => {
-  const [r, g, b] = (color.match(/[\d.]+/g) ?? []).map(Number)
+  const [r, g, b] = channels(color)
   return (r * 299 + g * 587 + b * 114) / 1000 > 128
 }
+const invisible = (color: string) => `rgba(${channels(color).join(',')},0)`
 
 /** Charts wear the page's theme. Canvas cannot read CSS variables, so resolve them here. */
 function themeFrom(el: HTMLElement) {
@@ -702,7 +709,10 @@ export default function ChartBody(props: ChartProps) {
             tighten(options, current.current.type as ChartProps['type'], look!.tokens, { width, height }, format)
             if (current.current.type === 'heatmap')
               onGrid(options, current.current as never, look!.tokens, { width, height }, words.current, format)
-            if ((current.current.made as Row[] | undefined)?.length) sayHow(options, say.together)
+            if ((current.current.made as Row[] | undefined)?.length) {
+              if (current.current.type === 'radar') sayHowAround(options, data as unknown as Item[], say.together)
+              else sayHow(options, say.together)
+            }
             g2.options(options)
             g2.on('afterpaint', () => g2.getContext().views?.forEach((view) => numbersBeside(view.scale.y, format)))
             const placed = new WeakSet()

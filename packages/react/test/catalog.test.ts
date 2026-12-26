@@ -22,7 +22,7 @@ test('Tabs take nothing but tabs, and a Tab stands nowhere else', async () => {
 test('a chart wants one row for each, and the model is told so', async () => {
   const sales = "[{ store: 'River', day: 'Mon', sales: 320 }, { store: 'River', day: 'Tue', sales: 350 }]"
   const chart = (props: string) => problems(`<Chart data={${sales}} x="store" y="sales" ${props} />`)
-  for (const type of ['column', 'bar'])
+  for (const type of ['column', 'bar', 'radar'])
     assert.deepEqual(await chart(`type="${type}" title="Sales"`), [
       '<Chart Sales> data has several rows with the same store ("River"). Add them up or average them first, or tell them apart with group',
     ])
@@ -32,6 +32,7 @@ test('a chart wants one row for each, and the model is told so', async () => {
     'type="column" group="day"',
     'type="column" group="day" stack',
     'type="bar" stack',
+    'type="radar" group="day"',
   ])
     assert.deepEqual(await chart(props), [], props)
   // A pie and a funnel cannot tell them apart.
@@ -42,8 +43,8 @@ test('a chart wants one row for each, and the model is told so', async () => {
   const { en, 'zh-CN': zh } = Object.fromEntries(
     ['en', 'zh-CN'].map((language) => [language, systemPrompt({ catalog: inside(language) })]),
   )
-  assert.match(en, /- <Chart> .*\n.*column, bar, pie, funnel and heatmap take one row for each x/)
-  assert.match(zh, /- <Chart> .*\n.*column、bar、pie、funnel 和 heatmap 里每个 x 只放一行/)
+  assert.match(en, /- <Chart> .*\n.*column, bar, pie, radar, funnel and heatmap take one row for each x/)
+  assert.match(zh, /- <Chart> .*\n.*column、bar、pie、radar、funnel 和 heatmap 里每个 x 只放一行/)
 })
 
 test('a cell of a heat map wants one row, where it is certain what the cells are', async () => {

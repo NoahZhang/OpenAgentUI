@@ -1,5 +1,6 @@
 /** Numbers in charts the way people write them in one language. The chart library leaves most of them as they are: "1234.5". */
 import type { Box } from './chart-room.ts'
+import { digitsFor, type Item } from './chart-together.ts'
 import { areYears, type Format } from './format.ts'
 import type { Words } from './words/index.ts'
 
@@ -37,23 +38,25 @@ export function localNumbers(options: unknown, words: { series?: string; unit?: 
     if (axis && typeof axis === 'object' && !yearsAlong(side, o.data))
       axis.labelFormatter = (_: unknown, i: number, all: unknown[]) => format.ticks(all)[i]
   }
+  const digits = digitsFor(Array.isArray(o.data) ? o.data : [])
   for (const label of Array.isArray(o.labels) ? o.labels : [])
-    if (typeof label.formatter === 'function') label.formatter = (v: unknown) => format.compact(v)
+    if (typeof label.formatter === 'function') label.formatter = (v: unknown, d?: Item) => format.compact(v, digits(d))
   if (Array.isArray(o.children)) o.children.forEach((c) => localNumbers(c, words, format))
 }
 
 /** Notes in a chart, in the form that the library wants them. By itself it writes "Max Y: 3100", in every language. */
 export function notes(
   mark: 'mean' | 'max' | 'min' | 'last' | undefined,
-  data: readonly { value?: unknown; group?: unknown }[],
+  data: readonly (Partial<Item> & { group?: unknown })[],
   { note }: Pick<Words, 'note'>,
   format: Format,
 ): { type: string; data?: { group: unknown }; label: string }[] | undefined {
   if (!mark || !data.length) return
+  const digits = digitsFor(data)
   const values = data.map((d) => d.value as number)
   if (mark === 'last') {
     // Every series has its own end, and there its name says more than "last".
-    const ends = new Map(data.map((d) => [d.group, format.number(d.value)]))
+    const ends = new Map(data.map((d) => [d.group, format.number(d.value, digits(d))]))
     return [...ends].map(([group, value]) =>
       group === undefined
         ? { type: 'last', label: note('last', value) }
@@ -65,7 +68,8 @@ export function notes(
     min: () => values.reduce((a, b) => Math.min(a, b)),
     mean: () => values.reduce((a, b) => a + b) / values.length,
   }[mark]()
-  return [{ type: { max: 'maxY', min: 'minY', mean: 'mean' }[mark], label: note(mark, format.number(value)) }]
+  const said = format.number(value, digits(data.find((d) => d.value === value)))
+  return [{ type: { max: 'maxY', min: 'minY', mean: 'mean' }[mark], label: note(mark, said) }]
 }
 
 /**

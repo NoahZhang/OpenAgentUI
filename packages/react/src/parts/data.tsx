@@ -2,9 +2,9 @@ import { Badge as AxBadge } from '@astryxdesign/core/Badge'
 import { ProgressBar } from '@astryxdesign/core/ProgressBar'
 import { Skeleton } from '@astryxdesign/core/Skeleton'
 import { type CSSProperties, lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { colorsBetween, digitsIn, type Grid, gridOf, nameIn } from '../chart-grid.ts'
-import { partsOf } from '../chart-parts.ts'
-import type { How } from '../chart-together.ts'
+import { colorsBetween, type Grid, gridOf, nameIn } from '../chart-grid.ts'
+import { howIn } from '../chart-parts.ts'
+import { digitsIn, type How } from '../chart-together.ts'
 import { type PartExtras, useFormat, useSurface, useWords } from '../context.ts'
 import { areYears, aroundNumber, isYear } from '../format.ts'
 import { isMeasured, nextOrder, type Order, sorted } from '../order.ts'
@@ -110,9 +110,9 @@ export function Chart({ type = 'column', ...rest }: ChartProps & PartExtras) {
     if (!data?.length || waiting) return {}
     const p = { type, data, x, y, group, size, unit: rest.unit }
     const [nameOf, unitOf] = [nameIn({ names }, field), (key: string) => field(key)?.unit]
-    if (type === 'pie' || type === 'funnel') return { how: partsOf(p, nameOf, unitOf).how }
-    const grid = type === 'heatmap' ? gridOf(p, nameOf, unitOf) : undefined
-    return { grid, how: grid?.how }
+    if (type !== 'heatmap') return { how: howIn(p, nameOf, unitOf) }
+    const grid = gridOf(p, nameOf, unitOf)
+    return { grid, how: grid.how }
   }, [type, data, x, y, names, group, size, rest.unit, field, waiting])
   // While new rows are on their way, the page below does not jump.
   const rows = useRef(0)

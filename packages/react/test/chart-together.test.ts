@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { addsUp, type Item, makeOneWhole, sayHow, together } from '../src/chart-together.ts'
+import { addsUp, digitsIn, type Item, makeOneWhole, sayHow, sayHowAround, together } from '../src/chart-together.ts'
 import { componentWords } from '../src/words/index.ts'
 
 type Row = Record<string, unknown>
@@ -18,14 +18,14 @@ const slices = (rows: Row[], adds = true, x = 'store', y = 'sales') =>
     rows.map((r, $row): Slice => ({ category: String(r[x]), value: r[y] as number, $row })),
     rows,
     (d) => d.category,
-    () => y,
-    () => adds,
+    [{ field: y, adds }],
   )
 
 test('rates, shares and averages make no total', () => {
-  for (const unit of ['%', '‰', '°C', '元/杯', 'km/h', '倍', '岁', 'yen per cup', 'dB', 'bpm'])
+  for (const unit of ['%', '‰', '°C', '元/杯', 'km/h', '倍', '岁', '分', '星', 'points', 'yen per cup', 'dB', 'bpm'])
     assert.ok(!addsUp(unit, ['value']), unit)
-  for (const unit of ['元', 't', '万人', 'people', 'persons', undefined]) assert.ok(addsUp(unit, ['value']), unit)
+  for (const unit of ['元', 't', '万人', '分钟', '卫星', 'people', 'persons', 'loyalty points', undefined])
+    assert.ok(addsUp(unit, ['value']), unit)
   for (const name of [
     ...[
       '客单价',
@@ -41,13 +41,14 @@ test('rates, shares and averages make no total', () => {
       '男女比',
     ],
     ...['涨跌幅', '风速', '最高气温', '温度(℃)', '满意度', '完成进度', '年龄', '城市排名'],
+    ...['得分', '服务打分', '考试总分', '分数', '数学成绩'],
     ...['avgPrice', 'unit_price', 'growth_rate', 'Share of sales', 'temp', 'roomOccupancy', 'AQI', 'CTR', 'Age'],
   ])
     assert.ok(!addsUp(undefined, ['value', name]), name)
   // Only whole words count, and only where they say what the number is.
   for (const name of [
     ...['销售额', '客流', '总价', '评价', '评价数', '降价次数', '价值', '活跃用户', '季度收入', '信用额度', '总长度'],
-    ...['温室气体', '高温天数', '温度计销量', '对比组人数', '高速公路里程'],
+    ...['温室气体', '高温天数', '温度计销量', '对比组人数', '高速公路里程', '会员积分', '学分数', '打分人数'],
     ...['sales', 'cost', 'totalPrice', 'total_price', 'Shared bikes', 'separate', 'attempts', 'usage', 'graph'],
   ])
     assert.ok(addsUp('', [name]), name)
@@ -69,6 +70,43 @@ test('rows with one place are one item, and all others stay as they are', () => 
   assert.deepEqual(slices([]).items, [])
 })
 
+test('a place with several measures has one row for all of them', () => {
+  const rows = [
+    { area: 'East', day: 'Mon', sold: 10, share: 40 },
+    { area: 'West', day: 'Mon', sold: 30, share: null },
+    { area: 'North', day: 'Mon', sold: 5, share: null },
+    { area: 'East', day: 'Tue', sold: 20, share: null },
+    { area: 'West', day: 'Tue', sold: null, share: 60 },
+    { area: 'North', day: 'Tue', sold: 6, share: null },
+  ]
+  const items = rows.flatMap((r, $row) =>
+    [r.sold, r.share].map((value, measure) => ({ category: r.area, value: value ?? Number.NaN, measure, $row })),
+  )
+  const { items: drawn, made } = together(
+    items.filter((d) => Number.isFinite(d.value)),
+    rows,
+    (d) => d.category,
+    [
+      { field: 'sold', adds: true },
+      { field: 'share', adds: false },
+    ],
+  )
+  // Only Monday has a share in the east. But the press on it picks what is drawn there, and that is the sum of both days.
+  // The west has one number of each kind. These stay where they are, because colours are given out in this order.
+  assert.deepEqual(drawn, [
+    { category: 'East', value: 30, measure: 0, $row: 6, how: 'sum', of: 2 },
+    { category: 'East', value: 40, measure: 1, $row: 6 },
+    { category: 'West', value: 30, measure: 0, $row: 1 },
+    { category: 'North', value: 11, measure: 0, $row: 7, how: 'sum', of: 2 },
+    { category: 'West', value: 60, measure: 1, $row: 4 },
+  ])
+  // Nobody has written down a share for the north. That does not make it 0.
+  assert.deepEqual(made, [
+    { area: 'East', sold: 30, share: 40 },
+    { area: 'North', sold: 11, share: null },
+  ])
+})
+
 test('what makes no total is averaged, and written the usual way', () => {
   const rates = (...values: number[]) =>
     slices(
@@ -81,6 +119,15 @@ test('what makes no total is averaged, and written the usual way', () => {
   assert.equal(rates(0.001, 0.002).items[0].value, 0.0015)
   assert.equal(rates(1200, 1301).items[0].value, 1251)
   assert.equal(slices([0.1, 0.2].map((sales) => ({ store: 'River', sales }))).items[0].value, 0.3)
+})
+
+test('averages have no more digits than there is room for', () => {
+  const digits = (value: number, how?: 'mean') => digitsIn({ value, how })
+  assert.deepEqual(
+    [72.33, 4.33, 0.48, 0.0015, 1234, 15, 0].map((v) => digits(v, 'mean')),
+    [1, 1, 2, 4, 0, 0, 0],
+  )
+  assert.deepEqual([digits(72.33), digits(0.5)], [2, 1])
 })
 
 test('what the rows have in common is compared the way that people read it', () => {
@@ -134,4 +181,34 @@ test('the box at the mouse says how many rows a number is about', () => {
   const cell: any = { tooltip: { items: [() => ({ name: '', value: 1 })] } }
   sayHow(cell, componentWords('zh-CN').together)
   assert.equal(lines(cell, { how: 'mean', of: 7 })[0].name, '7 行平均')
+})
+
+test('around a radar, the title of the box says so, or each corner does', () => {
+  const say = componentWords('en').together
+  const items = [
+    ...['Food', 'Price'].map((name) => ({ name, group: 'Ann', value: 7, $row: 9, how: 'mean', of: 3 }) as const),
+    { name: 'Food', group: 'Bob', value: 6, $row: 9, how: 'mean', of: 2 } as const,
+    { name: 'Price', group: 'Bob', value: 8, $row: 1 },
+    { name: 'Food', group: 'Cem', value: 5, $row: 2 },
+  ]
+  /** What the library makes of them: a line has all of its corners in one. */
+  const line = (group: string) =>
+    Object.fromEntries(items.flatMap((d) => (d.group === group ? [[d.name, d.value]] : [])))
+  const box = (options: any, group: string) => {
+    const { title, items: lines } = (options.children?.[0] ?? options).tooltip
+    const d = { ...line(group), group }
+    return [title(d), ...lines.map((each: any) => each(d)).map((l: any) => `${l.name}: ${l.value}`)]
+  }
+  const mark = () => ({ type: 'line', encode: { position: ['Food', 'Price'], color: 'group' } })
+  for (const options of [mark(), { children: [mark()] }]) {
+    sayHowAround(options, items, say)
+    assert.deepEqual(box(options, 'Ann'), ['Ann · Average of 3 rows', 'Food: 7', 'Price: 7'])
+    assert.deepEqual(box(options, 'Bob'), ['Bob', 'Food · Average of 2 rows: 6', 'Price: 8'])
+    assert.deepEqual(box(options, 'Cem'), ['Cem', 'Food: 5', 'Price: undefined'])
+  }
+  // A single line has no name.
+  const single: any = mark()
+  const one = [{ name: 'Food', value: 7, $row: 3, how: 'sum', of: 3 } as const]
+  sayHowAround(single, one, componentWords('zh-CN').together)
+  assert.equal(single.tooltip.title({ Food: 7, group: '' }), '3 行合计')
 })

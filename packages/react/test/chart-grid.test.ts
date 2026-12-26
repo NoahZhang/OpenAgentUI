@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { colorsBetween, colorsOf, digitsIn, gridOf, nameIn, roomInGrid } from '../src/chart-grid.ts'
+import { colorsBetween, colorsOf, gridOf, nameIn, roomInGrid } from '../src/chart-grid.ts'
 
 const days = ['Mon', 'Tue', 'Wed']
 const week = days.flatMap((day, d) => [8, 9, 10].map((hour) => ({ day, hour, flow: 100 * d + hour })))
@@ -164,25 +164,19 @@ test('every measure is put together in its own way', () => {
       ['Of all', 'West', 60, undefined],
     ],
   )
-  // Nobody can say in one word what the numbers are. A press still picks the one that it hit.
+  // Nobody can say in one word what the numbers are. A press picks a row with both of them, as they are drawn.
   assert.equal(grid.how, undefined)
-  assert.deepEqual(grid.made, [
-    { area: 'East', sold: 30 },
-    { area: 'East', share: 42.5 },
-  ])
+  assert.deepEqual(grid.made, [{ area: 'East', sold: 30, share: 42.5 }])
   assert.deepEqual(
     grid.cells.map((c) => c.$row),
-    [3, 4, 1, 1],
+    [3, 3, 1, 1],
   )
-})
-
-test('averages have no more digits than their cell needs', () => {
-  const digits = (value: number, how?: 'mean') => digitsIn({ value, how })
+  // Two measures with one name are still two.
+  const alike = gridOf({ data: data.slice(0, 2), x: 'area', y: ['sold', 'share'] }, () => 'Number')
   assert.deepEqual(
-    [72.33, 72.33, 4.33, 0.48, 0.0015, 1234, 15, 0].map((v) => digits(v, 'mean')),
-    [1, 1, 1, 2, 4, 0, 0, 0],
+    alike.cells.map((c) => c.value),
+    [10, 40, 30, 60],
   )
-  assert.deepEqual([digits(72.33), digits(0.5)], [2, 1])
 })
 
 test('colours begin at zero, unless all numbers are far from it', () => {

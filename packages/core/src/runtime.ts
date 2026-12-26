@@ -823,9 +823,10 @@ export class Runtime {
     const list = props[d.rows]
     const meant = Object.entries(d.when ?? {}).every(([name, values]) => values.includes(String(props[name])))
     if (!Array.isArray(list) || !meant || (d.unless && props[d.unless]) || !d.by.every((name) => props[name])) return
-    const names = d.also && props[d.also] ? [...d.by, d.also] : d.by
-    const fields = names.map((name) => String(props[name]))
     const measures = [props[d.value] ?? []].flat().map(String)
+    // Each of several measures is a series of its own, and leaves no room for groups.
+    const names = d.also && props[d.also] && measures.length < 2 ? [...d.by, d.also] : d.by
+    const fields = names.map((name) => String(props[name]))
     const seen = new Set<string>()
     const again = list.find((row) =>
       measures.some((m) => {

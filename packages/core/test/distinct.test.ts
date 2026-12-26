@@ -82,9 +82,11 @@ test('several measures are looked at one by one, and a group would not help', as
     { store: 'River', sales: 320, cost: 90 },
     { store: 'River', cost: 80 },
   ]
-  assert.deepEqual(await problems('type="column" x="store" y={["sales", "cost"]}', twice), [
-    '<Chart> data has several rows with the same store ("River"). Add them up or average them first',
-  ])
+  const same = '<Chart> data has several rows with the same store ("River"). Add them up or average them first'
+  assert.deepEqual(await problems('type="column" x="store" y={["sales", "cost"]}', twice), [same])
+  // Not even where there is one: every measure is a group already.
+  assert.deepEqual(await problems('type="column" x="store" y={["sales", "cost"]} group="day"'), [same])
+  assert.deepEqual(await problems('type="column" x="store" y={["sales"]} group="day"'), [])
 })
 
 test('names and numbers are read the way that a chart writes them', async () => {

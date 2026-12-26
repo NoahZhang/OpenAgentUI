@@ -74,6 +74,46 @@ test('years stay years, along the axis and under the mouse', () => {
   assert.deepEqual(along(none.children[0].axis.x, [2000]), ['2,000'])
 })
 
+test('averages on columns have the same digits, and few of them', () => {
+  const data: object[] = [
+    { value: 43.33, how: 'mean', of: 3 },
+    { value: 65, how: 'mean', of: 2 },
+    { value: 12.25 },
+    { value: 1234, how: 'sum', of: 2 },
+  ]
+  const column = { type: 'interval', data, labels: [{ text: 'value', formatter: (v: unknown) => `${v}` }] }
+  localNumbers(column, {}, en)
+  const label = column.labels[0].formatter as (v: unknown, d?: unknown) => string
+  assert.deepEqual(
+    data.map((d: any) => label(d.value, d)),
+    ['43.3', '65.0', '12.25', '1,234'],
+  )
+  // Whole ones need none. Some labels have no row, and some charts have no data.
+  const whole = { data: [{ value: 40, how: 'mean', of: 3 }], labels: [{ formatter: (v: unknown) => `${v}` }] }
+  localNumbers(whole, {}, en)
+  assert.equal((whole.labels[0].formatter as typeof label)(40, whole.data[0]), '40')
+  const none = { labels: [{ formatter: (v: unknown) => `${v}` }] }
+  localNumbers(none, {}, en)
+  assert.equal((none.labels[0].formatter as typeof label)(12.25), '12.25')
+})
+
+test('a note writes an average the way that its column does', () => {
+  const data = [
+    { value: 43.33, how: 'mean', of: 3, group: 'tea' },
+    { value: 66.67, how: 'mean', of: 3, group: 'coffee' },
+    { value: 12.25, group: 'tea' },
+    { value: 50, how: 'mean', of: 2, group: 'coffee' },
+  ] as const
+  const said = (mark: 'mean' | 'max' | 'min' | 'last', of: Parameters<typeof notes>[1] = data) =>
+    notes(mark, of, componentWords('en'), en)!.map((n) => n.label)
+  assert.deepEqual(said('max'), ['Highest 66.7'])
+  assert.deepEqual(said('min'), ['Lowest 12.25'])
+  assert.deepEqual(said('last'), ['tea: 12.25', 'coffee: 50.0'])
+  // No column has this one, so it is written in full.
+  assert.deepEqual(said('mean'), ['Average 43.06'])
+  assert.deepEqual(said('max', [{ value: 66.67 }]), ['Highest 66.67'])
+})
+
 test('the unit follows numbers, and not what the library has written about them', () => {
   const lines = ['1,299', 1299, '64.7%', '基准', '—'].map((value) => () => ({ name: '', value }))
   const funnel = { children: [{ data: [], tooltip: { items: lines as (() => { value: unknown })[] } }] }

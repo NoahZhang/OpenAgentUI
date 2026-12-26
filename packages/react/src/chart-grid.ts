@@ -5,7 +5,6 @@
 import { counted } from './chart-names.ts'
 import { type Box, LINE, type Ruler } from './chart-room.ts'
 import { addsUp, type How, type Item, together } from './chart-together.ts'
-import { digitsOf } from './format.ts'
 
 type Row = Record<string, unknown>
 
@@ -88,7 +87,7 @@ export function gridOf(
         column: text(r[x]),
         row: value && down ? text(r[down]) : nameOf(y, i),
         value: num(r[y]),
-        ...(value ? {} : { unit: unitOf(y) }),
+        ...(value ? {} : { unit: unitOf(y), measure: i }),
         $row,
       })),
     )
@@ -97,9 +96,11 @@ export function gridOf(
   const { items, made, how } = together(
     all,
     data,
-    (c) => JSON.stringify([c.column, c.row]),
-    (c) => value ?? ys.find((y, i) => nameOf(y, i) === c.row)!,
-    (y) => addsUp(p.unit ?? unitOf(y), [y, nameOf(y, ys.indexOf(y))]),
+    (c) => JSON.stringify([c.column, value && c.row]),
+    (value ? [value] : ys).map((field) => ({
+      field,
+      adds: addsUp(p.unit ?? unitOf(field), [field, nameOf(field, ys.indexOf(field))]),
+    })),
   )
   const cells: Cell[] = items.map((c) => ({ ...c, shade: c.value }))
   const rows = inOrder(cells, 'row', 'column')
@@ -107,10 +108,6 @@ export function gridOf(
   if (alone) byRow(cells, rows)
   return { cells, columns: inOrder(cells, 'column', 'row'), rows, value, alone, how, made }
 }
-
-/** An average has more digits than its cell has room for. One after the point is enough, or as many as say something. */
-export const digitsIn = ({ value, how }: Pick<Cell, 'value' | 'how'>) =>
-  how === 'mean' ? Math.min(digitsOf(value), Math.max(1, 1 - Math.floor(Math.log10(Math.abs(value))))) : digitsOf(value)
 
 const farthest = (values: readonly number[]) => values.reduce((most, v) => Math.max(most, Math.abs(v)), 0)
 
