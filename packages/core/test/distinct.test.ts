@@ -1,21 +1,22 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { checkDocument, defineCatalog } from '../src/index.ts'
+import { checkDocument, defineCatalog, runsBack } from '../src/index.ts'
 import { harness } from './helpers.ts'
 
 /**
- * A chart like the standard one: its columns lie in one place when they have the same name and the same group. A pie has no
- * groups, and a grid has a place for every name in every group.
+ * A chart like the standard one: its columns lie in one place when they have the same name and the same group. A line may run
+ * back. A pie has no groups, and a grid has a place for every name in every group.
  */
 const catalog = defineCatalog({
   components: {
     Chart: {
       desc: 'a chart',
       props:
-        "type: 'column' | 'bar' | 'line' | 'pie' | 'grid'; data: any[]; x?: string; y?: string | string[]; group?: string; stack?: boolean; title?: string",
+        "type: 'column' | 'bar' | 'line' | 'pie' | 'grid' | 'scatter'; data: any[]; x?: string; y?: string | string[]; group?: string; stack?: boolean; title?: string",
       children: 'none',
       distinct: [
         { rows: 'data', by: ['x'], also: 'group', value: 'y', when: { type: ['column', 'bar'] }, unless: 'stack' },
+        { rows: 'data', by: ['x'], also: 'group', value: 'y', when: { type: ['line'] }, curve: true },
         { rows: 'data', by: ['x'], value: 'y', when: { type: ['pie'] } },
         { rows: 'data', by: ['x', 'group'], value: 'y', when: { type: ['grid'] } },
       ],
@@ -62,7 +63,7 @@ test('some kinds of charts have no use for a group, and some cannot do without',
 })
 
 test('only what is drawn in one place counts', async () => {
-  assert.deepEqual(await problems('type="line" x="store" y="sales"'), [], 'other kinds of charts')
+  assert.deepEqual(await problems('type="scatter" x="store" y="sales"'), [], 'other kinds of charts')
   assert.deepEqual(await problems('type="column" x="store" y="sales" stack'), [], 'one on top of the other')
   assert.deepEqual(await problems('type="column" x="day" y="sales"', SALES.slice(0, 2)), [], 'one row for each')
   assert.deepEqual(await problems('type="column" y="sales"'), [], 'nobody knows what x will be')
@@ -75,6 +76,63 @@ test('only what is drawn in one place counts', async () => {
     'River',
   ]
   assert.deepEqual(await problems('type="column" x="store" y={["sales", "cost"]}', apart), [])
+})
+
+test('numbers that rise for a while and fall for a while run back, and repeated ones do not', () => {
+  for (const curve of [
+    [0, 1, 2, 1, 0],
+    [-2, -1, 0, 1, 2, 2, 1, 0, -1, -2],
+    [3, 2, 1, 2, 3],
+    [0, 0.5, 1, 0.5, 0, -0.5, -1, -0.5, 0],
+    ['0', '1', '2', '1', '0'],
+  ])
+    assert.ok(runsBack(curve), curve.join(' '))
+  for (const rows of [
+    [],
+    [1],
+    [1, 2, 3],
+    [3, 2, 1],
+    [1, 1, 2, 2, 3, 3], // two shops on each day
+    [1, 2, 3, 1, 2, 3], // two shops, one after the other
+    [1, 2, 1, 2],
+    [2, 1, 2, 1, 2, 1],
+    [1, 2, 4, 1, 2, 3, 4, 1, 3, 4],
+    [5, 2, 7, 1, 6, 3, 2, 5], // in no order
+    [0, 1, 2, 3, 2.5], // a last step back is no way
+    ['2026-03-01', '2026-03-02', '2026-03-03', '2026-03-02', '2026-03-01'],
+    ['Mon', 'Tue', 'Wed', 'Tue', 'Mon'],
+    [undefined, null, 'x', {}],
+  ])
+    assert.ok(!runsBack(rows), rows.join(' '))
+})
+
+test('a line that runs back has other points there, and every group has a line of its own', async () => {
+  const up = [0, 1, 2, 3].map((field) => ({ iron: 'soft', field, force: field ** 2 }))
+  const down = [2, 1, 0].map((field) => ({ iron: 'soft', field, force: 9 - field }))
+  const curve = [...up, ...down]
+  assert.deepEqual(await problems('type="line" x="field" y="force"', curve), [])
+  // Columns do not run anywhere.
+  const column = '<Chart> data has several rows with the same field (2). Add them up or average them first'
+  assert.deepEqual(await problems('type="column" x="field" y="force"', curve), [
+    `${column}, or tell them apart with group`,
+  ])
+  // Next to such a line there may be one with several rows for each number, in whatever order they come.
+  const twice = [
+    '<Chart> data has several rows with the same field and iron (0, "hard"). Add them up or average them first',
+  ]
+  const hard = [0, 1, 2, 3].flatMap((field) =>
+    [1, 2].map((time) => ({ iron: 'hard', field, time, force: field * time })),
+  )
+  const mixed = hard.flatMap((row, i) => [row, ...(curve[i] ? [curve[i]] : [])])
+  const line = 'type="line" x="field" y="force"'
+  for (const rows of [mixed, [...curve, ...hard], [...hard, ...curve]])
+    assert.deepEqual(await problems(`${line} group="iron"`, rows), twice)
+  assert.deepEqual(await problems(`${line} group="iron"`, [...curve, ...hard.filter((row) => row.time === 1)]), [])
+  assert.deepEqual(await problems(line, hard), [
+    '<Chart> data has several rows with the same field (0). Add them up or average them first, or tell them apart with group',
+  ])
+  // Several measures run along the same rows.
+  assert.deepEqual(await problems('type="line" x="field" y={["force", "field"]}', curve), [])
 })
 
 test('several measures are looked at one by one, and a group would not help', async () => {

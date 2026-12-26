@@ -7,7 +7,7 @@ import { axesOf, type Cell, colorsOf, gridOf, nameIn, num, roomInGrid, rowsIn, t
 import { type Bottom, type Names, namesBelow } from '../chart-names.ts'
 import { notesApart } from '../chart-notes.ts'
 import { growBeside, localNumbers, notes, numbersBeside, numbersOnPale } from '../chart-numbers.ts'
-import { hasSeries, itemsOf, partsOf } from '../chart-parts.ts'
+import { hasSeries, itemsOf, partsOf, pointsOf } from '../chart-parts.ts'
 import { type Bar, drawPiles, notesOnPiles, type Piles, pilesOf } from '../chart-piles.ts'
 import { boxInPlace, boxOnColumns, type Drawn, type Press, pressedRow } from '../chart-press.ts'
 import { type Box, funnelRoom, LINE, type Ruler, radarRoom, type TileName, TO_NAMES, tileName } from '../chart-room.ts'
@@ -67,13 +67,9 @@ export function toConfig(
     }
     case 'line':
     case 'area': {
-      const data = usable('time')
-      return {
-        type: p.type,
-        data,
-        ...(p.stack ? { stack: true } : {}),
-        annotations: notes(p.mark, data, words, format),
-      }
+      const { points, made, times } = pointsOf(p, nameOf, unitOf)
+      const annotations = notes(p.mark, points, words, format)
+      return { type: p.type, data: points, made, times, ...(p.stack ? { stack: true } : {}), annotations }
     }
     case 'pie':
     case 'funnel': {
@@ -472,6 +468,15 @@ function alongBottom(axes: any[], bottom: Omit<Bottom, 'left'>, look: Look) {
   }
 }
 
+/** The names along the axis, in this order. With a single one there is no area, and the library has dots only without groups. */
+function alongTimes(options: any, times: readonly string[], look: Look) {
+  options.scale = { ...options.scale, x: { ...options.scale?.x, domain: times } }
+  const marks: any[] = options.children ?? []
+  if (times.length > 1 || marks.some((mark) => mark.type === 'point')) return
+  const encode = { shape: 'point', size: 3.5 * Math.max(1, look.fontSize / LETTERS) }
+  options.children = [...marks, { type: 'point', encode, style: { lineWidth: 0 }, animate: false, tooltip: false }]
+}
+
 /** Small corrections to how the library lays charts out. A single mark sits in `children`, a view holds its own axes. */
 function tighten(options: any, type: ChartProps['type'], look: Look, size: Box, format: Format) {
   const parts: any[] = [options, ...(options.children ?? [])]
@@ -709,9 +714,12 @@ export default function ChartBody(props: ChartProps) {
             tighten(options, current.current.type as ChartProps['type'], look!.tokens, { width, height }, format)
             if (current.current.type === 'heatmap')
               onGrid(options, current.current as never, look!.tokens, { width, height }, words.current, format)
-            if ((current.current.made as Row[] | undefined)?.length) {
-              if (current.current.type === 'radar') sayHowAround(options, data as unknown as Item[], say.together)
-              else sayHow(options, say.together)
+            const { type, made = [], times } = current.current as { type: string; made?: Row[]; times?: string[] }
+            if (times) alongTimes(options, times, look!.tokens)
+            if (made.length) {
+              const items = data as unknown as Item[]
+              if (type === 'radar') sayHowAround(options, items, say.together)
+              else sayHow(options, say.together, times && items)
             }
             g2.options(options)
             g2.on('afterpaint', () => g2.getContext().views?.forEach((view) => numbersBeside(view.scale.y, format)))

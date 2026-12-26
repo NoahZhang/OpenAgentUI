@@ -1,8 +1,8 @@
 /**
  * Rows that share one place in a picture: a slice of a pie, a stage of a funnel, a cell of a heat map, a column of a group, a
- * corner of a radar. Each of these stands for one number, but the library draws all rows, over each other or far apart, or
- * only the last one. So they are put together first, the way that the document should have done it: added up, or averaged
- * where a total says nothing.
+ * corner of a radar, a day of a line. Each of these stands for one number, but the library draws all rows, over each other or
+ * far apart, or only the last one. So they are put together first, the way that the document should have done it: added up, or
+ * averaged where a total says nothing.
  */
 import { digitsOf } from './format.ts'
 
@@ -23,8 +23,9 @@ export interface Item {
   of?: number
 }
 
-/** So much per something, or compared with something, or marks. Two days with 80% are no day with 160%. */
-const UNIT = /[%‰°℃℉/每倍岁]|百分|分贝|^(分|颗?星级?|points?|pts|marks?|stars?)$|\b(per|dB|mph|bpm|rpm|fps|ppm|hPa)\b/i
+/** So much per something, or compared with something, or marks, or what a gauge says. Two days with 80% are no day with 160%. */
+const UNIT =
+  /[%‰°℃℉/每倍岁]|百分|分贝|^(分|颗?星级?|points?|pts|marks?|stars?)$|\b(per|dB|mph|bpm|rpm|fps|ppm|mmHg|[hkM]Pa|[km]?V|[kMG]?Hz)\b/i
 /** At the end of a name, or with nothing but a unit behind it. So a thermometer (温度计) has no temperature. */
 const END = '(?=$|[\\s(（])'
 const NAME = new RegExp(
@@ -32,8 +33,11 @@ const NAME = new RegExp(
     '率|均|中位|指数|评分|排名|等级|百分|价格|单价|[占同环]比|比[例重]|增速|[增涨跌降]幅',
     // All prices but the total, and all degrees but lengths and amounts. Reviews (评价) are no prices.
     `(^|[^总评代造差])价${END}|[^长额季年月]度${END}|[比速温龄]${END}|([得打总]分|(^|[^积学])分数|成绩)${END}`,
+    // What a gauge says at some moment.
+    `(压力?|[水液潮油]位|体重|身高|海拔|血[糖氧]|延迟|时延|响应时间)${END}`,
     '\\b(average|avg|mean|median|rate|ratio|share|percent|percentage|pct|price|rating|score|rank|level|index|growth|age)\\b',
     '\\b(temperature|temp|humidity|density|speed|latency|occupancy|utili[sz]ation|efficiency|satisfaction)\\b',
+    '\\b(pressure|voltage|altitude|elevation|height|depth|glucose|body weight|response time)\\b',
     '\\b(ctr|cvr|cpc|cpm|cpa|roi|roas|arpu|nps|bmi|ph|aqi)\\b',
   ].join('|'),
   'i',
@@ -133,16 +137,38 @@ export function digitsFor(data: readonly Partial<Item>[]): (item?: Partial<Item>
   return (item) => (item?.how === 'mean' ? most : undefined)
 }
 
-/** The box at the mouse says so where a number is about several rows. The first line in it is the one with the number. */
-export function sayHow(options: any, say: (how: How, of: number) => string): void {
+type Say = (how: How, of: number) => string
+
+const words = (...all: unknown[]) => all.filter(Boolean).join(' · ')
+
+/** What there is to say about all numbers in one box, and nothing if that is not the same. */
+function saidOfAll<T extends Item>(data: readonly T[], boxOf: (d: T) => unknown, say: Say) {
+  const boxes = new Map<unknown, Set<string>>()
+  for (const d of data) {
+    const said = d.how ? say(d.how, d.of!) : ''
+    boxes.get(boxOf(d))?.add(said) ?? boxes.set(boxOf(d), new Set([said]))
+  }
+  return (box: unknown) => {
+    const [said, ...others] = boxes.get(box) ?? []
+    return others.length ? undefined : said
+  }
+}
+
+/**
+ * The box at the mouse says so where a number is about several rows. The first line in it is the one with the number. Beside
+ * `lines`, the box is about all of them at one time, and its title says so, unless they differ.
+ */
+export function sayHow(options: any, say: Say, lines: readonly (Item & { time?: unknown })[] = []): void {
+  const ofAll = saidOfAll(lines, (d) => d.time, say)
   for (const part of [options, ...(options.children ?? [])]) {
     const [first, ...others] = part.tooltip?.items ?? []
     if (typeof first !== 'function') continue
-    const named = (d: Item, ...rest: unknown[]) => {
+    const named = (d: Item & { time?: unknown }, ...rest: unknown[]) => {
       const line = first(d, ...rest)
-      return d.how ? { ...line, name: [line.name, say(d.how, d.of!)].filter(Boolean).join(' · ') } : line
+      return d.how && ofAll(d.time) === undefined ? { ...line, name: words(line.name, say(d.how, d.of!)) } : line
     }
-    part.tooltip = { ...part.tooltip, items: [named, ...others] }
+    const title = lines.length ? { title: ({ time }: Row) => words(time, ofAll(time)) } : {}
+    part.tooltip = { ...part.tooltip, ...title, items: [named, ...others] }
   }
 }
 
@@ -150,28 +176,20 @@ export function sayHow(options: any, say: (how: How, of: number) => string): voi
 export function sayHowAround(
   options: any,
   data: readonly (Item & { name?: unknown; group?: unknown })[],
-  say: (how: How, of: number) => string,
+  say: Say,
 ): void {
-  const lines = new Map<unknown, Map<unknown, string>>()
-  for (const { name, group = '', how, of } of data) {
-    const corners = lines.get(group) ?? new Map()
-    lines.set(group, corners.set(name, how ? say(how, of!) : ''))
+  const ofAll = saidOfAll(data, ({ group = '' }) => group, say)
+  /** A corner by itself, where they differ. */
+  const named = (name: string, line: unknown) => {
+    const d = data.find((d) => (d.group ?? '') === line && d.name === name)
+    return d?.how && ofAll(line) === undefined ? words(name, say(d.how, d.of!)) : name
   }
-  /** What there is to say about all of its corners, and nothing if that is not the same. */
-  const ofAll = (group: unknown) => {
-    const said = new Set(lines.get(group)?.values())
-    return said.size === 1 ? [...said][0] : undefined
-  }
-  const words = (...all: (string | undefined)[]) => all.filter(Boolean).join(' · ')
   for (const mark of options.children ?? [options]) {
     if (!Array.isArray(mark.encode?.position)) continue
     mark.tooltip = {
       ...mark.tooltip,
-      title: ({ group }: Row) => words(String(group), ofAll(group)),
-      items: mark.encode.position.map((name: string) => (d: Row) => ({
-        name: ofAll(d.group) === undefined ? words(name, lines.get(d.group)?.get(name)) : name,
-        value: d[name],
-      })),
+      title: ({ group }: Row) => words(group, ofAll(group)),
+      items: mark.encode.position.map((name: string) => (d: Row) => ({ name: named(name, d.group), value: d[name] })),
     }
   }
 }

@@ -1,4 +1,4 @@
-import { type Catalog, type CompiledComponent, coerce, coerceParams, type DistinctRows } from './catalog.ts'
+import { type Catalog, type CompiledComponent, coerce, coerceParams, type DistinctRows, runsBack } from './catalog.ts'
 import {
   type Cited,
   Crashed,
@@ -828,7 +828,7 @@ export class Runtime {
     const names = d.also && props[d.also] && measures.length < 2 ? [...d.by, d.also] : d.by
     const fields = names.map((name) => String(props[name]))
     const seen = new Set<string>()
-    const again = list.find((row) =>
+    const again = (d.curve ? withoutCurves(list, fields) : list).find((row) =>
       measures.some((m) => {
         if (!isNumeric(row?.[m])) return false
         const key = JSON.stringify([m, ...fields.map((f) => String(row[f]))])
@@ -1107,6 +1107,16 @@ const RANDOM_SAYS_NOTHING = 'Random numbers cannot stand for data: every number 
 /** Also a number that is written as text. */
 const isNumeric = (v: unknown) =>
   (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '')) && Number.isFinite(Number(v))
+
+/** Only the rows of lines that do not run back. Every group has a line of its own. */
+function withoutCurves(rows: any[], [x, ...groups]: string[]): any[] {
+  const lines = new Map<string, any[]>()
+  for (const row of rows) {
+    const line = JSON.stringify(groups.map((g) => String(row?.[g])))
+    lines.get(line)?.push(row) ?? lines.set(line, [row])
+  }
+  return [...lines.values()].filter((line) => !runsBack(line.map((row) => row?.[x]))).flat()
+}
 
 const isFunction = (v: unknown): v is { $h: number } =>
   typeof v === 'object' && v !== null && typeof (v as { $h?: unknown }).$h === 'number'

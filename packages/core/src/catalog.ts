@@ -53,6 +53,17 @@ export interface DistinctRows {
   when?: Record<string, string[]>
   /** Not if this prop is set. */
   unless?: string
+  /** A line runs through the rows, in their order. Where it runs back, they are other points of it, see `runsBack`. */
+  curve?: boolean
+}
+
+/**
+ * Whether numbers rise for a while and fall for a while, such as 0, 1, 2, 1, 0: a curve that runs back, as the one of a
+ * magnet does. Several rows for the same number look otherwise: 1, 1, 2, 2 or 1, 2, 3, 1, 2, 3.
+ */
+export function runsBack(values: readonly unknown[]): boolean {
+  const ways = values.slice(1).flatMap((v, i) => Math.sign(Number(v) - Number(values[i])) || [])
+  return new Set(ways).size > 1 && ways.every((way, i) => way === ways[i - 1] || way === ways[i + 1])
 }
 
 export interface FieldSpec<T extends Text = Text> {

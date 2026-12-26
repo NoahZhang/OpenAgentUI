@@ -24,7 +24,20 @@ const slices = (rows: Row[], adds = true, x = 'store', y = 'sales') =>
 test('rates, shares and averages make no total', () => {
   for (const unit of ['%', '‰', '°C', '元/杯', 'km/h', '倍', '岁', '分', '星', 'points', 'yen per cup', 'dB', 'bpm'])
     assert.ok(!addsUp(unit, ['value']), unit)
-  for (const unit of ['元', 't', '万人', '分钟', '卫星', 'people', 'persons', 'loyalty points', undefined])
+  for (const unit of ['mmHg', 'kPa', 'hPa', 'V', 'mV', 'Hz', 'GHz']) assert.ok(!addsUp(unit, ['value']), unit)
+  for (const unit of [
+    '元',
+    't',
+    '万人',
+    '分钟',
+    '卫星',
+    'people',
+    'persons',
+    'loyalty points',
+    'kWh',
+    'VIP',
+    undefined,
+  ])
     assert.ok(addsUp(unit, ['value']), unit)
   for (const name of [
     ...[
@@ -42,6 +55,9 @@ test('rates, shares and averages make no total', () => {
     ],
     ...['涨跌幅', '风速', '最高气温', '温度(℃)', '满意度', '完成进度', '年龄', '城市排名'],
     ...['得分', '服务打分', '考试总分', '分数', '数学成绩'],
+    ...['收缩压', '压力', '水位（米）', '体重', '身高', '海拔', '血糖', '血氧', '网络延迟', '时延', '响应时间'],
+    ...['bloodPressure', 'voltage', 'water_depth', 'altitude', 'elevation', 'Height', 'glucose', 'bodyWeight'],
+    'response_time',
     ...['avgPrice', 'unit_price', 'growth_rate', 'Share of sales', 'temp', 'roomOccupancy', 'AQI', 'CTR', 'Age'],
   ])
     assert.ok(!addsUp(undefined, ['value', name]), name)
@@ -49,6 +65,8 @@ test('rates, shares and averages make no total', () => {
   for (const name of [
     ...['销售额', '客流', '总价', '评价', '评价数', '降价次数', '价值', '活跃用户', '季度收入', '信用额度', '总长度'],
     ...['温室气体', '高温天数', '温度计销量', '对比组人数', '高速公路里程', '会员积分', '学分数', '打分人数'],
+    ...['岗位', '车位', '压力测试次数', '体重秤销量', '血糖仪', '延迟订单', '重量', 'weight', 'pressured'],
+    '响应时间超过一秒的次数',
     ...['sales', 'cost', 'totalPrice', 'total_price', 'Shared bikes', 'separate', 'attempts', 'usage', 'graph'],
   ])
     assert.ok(addsUp('', [name]), name)
@@ -174,6 +192,7 @@ test('the box at the mouse says how many rows a number is about', () => {
         { name: 'Rate', value: '40%' },
       ])
       assert.deepEqual(lines(mark, one)[0], { name: 'Bay', value: 280 })
+      assert.ok(!('title' in mark.tooltip), 'the library knows a title')
     }
     assert.deepEqual(view.children.slice(1), [{ tooltip: false }, { tooltip: { items: [{ channel: 'y' }] } }])
   }
@@ -181,6 +200,41 @@ test('the box at the mouse says how many rows a number is about', () => {
   const cell: any = { tooltip: { items: [() => ({ name: '', value: 1 })] } }
   sayHow(cell, componentWords('zh-CN').together)
   assert.equal(lines(cell, { how: 'mean', of: 7 })[0].name, '7 行平均')
+})
+
+test('beside lines, the box is about one day, and its title says how many rows are in it, or each line does', () => {
+  const say = componentWords('zh-CN').together
+  const point = (time: string, group: string, of?: number, how: 'sum' | 'mean' = 'sum') => ({
+    time,
+    group,
+    value: 7,
+    $row: 0,
+    ...(of ? { how, of } : {}),
+  })
+  const data = [
+    ...[point('周一', '拿铁', 2), point('周一', '手冲', 2)],
+    ...[point('周二', '拿铁', 2), point('周二', '手冲', 3)],
+    ...[point('周三', '拿铁', 2), point('周三', '手冲')],
+    ...[point('周四', '拿铁'), point('周四', '手冲')],
+    ...[point('周五', '拿铁', 2), point('周五', '手冲', 2, 'mean')],
+    point('周六', '拿铁', 4),
+  ]
+  const line: any = { tooltip: { items: [(d: any) => ({ name: d.group, value: d.value })] } }
+  const options = { children: [{ tooltip: false }, line] }
+  sayHow(options, say, data)
+  const box = (day: string) => {
+    const all = data.filter((d) => d.time === day)
+    // The library asks for the title of every point, and leaves out those that it has already.
+    const titles = new Set(all.map((d) => line.tooltip.title(d)))
+    return [...titles, ...all.map((d) => line.tooltip.items[0](d).name)]
+  }
+  assert.deepEqual(box('周一'), ['周一 · 2 行合计', '拿铁', '手冲'])
+  assert.deepEqual(box('周二'), ['周二', '拿铁 · 2 行合计', '手冲 · 3 行合计'])
+  assert.deepEqual(box('周三'), ['周三', '拿铁 · 2 行合计', '手冲'])
+  assert.deepEqual(box('周四'), ['周四', '拿铁', '手冲'])
+  assert.deepEqual(box('周五'), ['周五', '拿铁 · 2 行合计', '手冲 · 2 行平均'])
+  assert.deepEqual(box('周六'), ['周六 · 4 行合计', '拿铁'])
+  assert.deepEqual(options.children[0], { tooltip: false })
 })
 
 test('around a radar, the title of the box says so, or each corner does', () => {

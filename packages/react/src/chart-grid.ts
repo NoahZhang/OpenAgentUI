@@ -103,10 +103,10 @@ export function gridOf(
     })),
   )
   const cells: Cell[] = items.map((c) => ({ ...c, shade: c.value }))
-  const rows = inOrder(cells, 'row', 'column')
+  const rows = namesOf(cells, 'row', 'column')
   const alone = !value && rows.length > 1 && (new Set(ys.map(unitOf)).size > 1 || worldsApart(cells, rows))
   if (alone) byRow(cells, rows)
-  return { cells, columns: inOrder(cells, 'column', 'row'), rows, value, alone, how, made }
+  return { cells, columns: namesOf(cells, 'column', 'row'), rows, value, alone, how, made }
 }
 
 const farthest = (values: readonly number[]) => values.reduce((most, v) => Math.max(most, Math.abs(v)), 0)
@@ -127,29 +127,66 @@ function byRow(cells: readonly Cell[], rows: readonly string[]): void {
   }
 }
 
-/**
- * Names in the order that they have in the data. A name that is missing in one line of the grid takes the place that the
- * next one gives it. Out of a query that forgot to sort they come in any order, so that one line says otherwise than
- * another. Then names with numbers in them go by those.
- */
-function inOrder(cells: readonly Cell[], names: 'column' | 'row', lines: 'column' | 'row'): string[] {
-  const each = new Map<string, Cell[]>()
-  for (const c of cells) each.get(c[lines])?.push(c) ?? each.set(c[lines], [c])
-  const order: string[] = []
-  let same = true
-  for (const line of each.values()) {
-    let at = -1
-    for (const { [names]: name } of line) {
-      const known = order.indexOf(name)
-      if (known < 0) order.splice(++at, 0, name)
-      else {
-        if (known < at) same = false
-        at = known
-      }
-    }
+/** The names of the columns, as they stand in each row, or those of the rows. */
+function namesOf(cells: readonly Cell[], names: 'column' | 'row', lines: 'column' | 'row'): string[] {
+  const each = new Map<string, string[]>()
+  for (const c of cells) each.get(c[lines])?.push(c[names]) ?? each.set(c[lines], [c[names]])
+  return inOrder(
+    cells.map((c) => c[names]),
+    [...each.values()],
+  )
+}
+
+const { compare } = new Intl.Collator('en', { numeric: true })
+const upwards = (a: string, b: string) => num(a) - num(b) || compare(a, b) // to a collator, -1 comes before -2
+
+/** A line without the names that come twice in a row, and from the start whenever one comes again: 1, 2, 3 and 1, 2, 3. */
+function roundsOf(line: readonly string[]): string[][] {
+  const rounds: Set<string>[] = []
+  for (const [i, name] of line.entries()) {
+    if (name === line[i - 1]) continue
+    if (!rounds.length || rounds.at(-1)!.has(name)) rounds.push(new Set())
+    rounds.at(-1)!.add(name)
   }
-  if (same || !order.every((name) => /\d/.test(name))) return order
-  return order.sort(new Intl.Collator('en', { numeric: true }).compare)
+  return rounds.map((round) => [...round])
+}
+
+/** Whether a line follows this order, and goes back in it no more often than names come again. */
+function follows(line: readonly string[], order: readonly string[]): boolean {
+  const at = new Map(order.map((name, i) => [name, i]))
+  const back = line.filter((name, i) => i && at.get(name)! < at.get(line[i - 1])!)
+  return back.length < roundsOf(line).length
+}
+
+/**
+ * Names in an order that all lines agree with, and else in the one of the data, so that a day that one line leaves out does
+ * not get to the end. Names with numbers in them go by those if every line does, also around the end of a year. They do so
+ * as well where one line says otherwise than another, because out of a query that forgot to sort they come in any order.
+ */
+export function inOrder(names: readonly string[], lines: readonly (readonly string[])[]): string[] {
+  const all = [...new Set(names)]
+  const up = all.every((name) => /\d/.test(name)) ? [...all].sort(upwards) : undefined
+  if (up) {
+    const start = up.indexOf(all[0])
+    for (const way of [up, [...up].reverse(), [...up.slice(start), ...up.slice(0, start)]])
+      if (lines.every((line) => follows(line, way))) return way
+  }
+  const rounds = lines.flatMap(roundsOf)
+  /** What stands right before a name, in any line. */
+  const before = new Map(all.map((name) => [name, new Set<string>()]))
+  for (const line of rounds) for (const [i, name] of line.entries()) if (i) before.get(name)!.add(line[i - 1])
+  const left = new Set(all)
+  const isNext = (name: string) => ![...before.get(name)!].some((other) => left.has(other))
+  const inTurn = rounds.flat()
+  const order: string[] = []
+  while (left.size) {
+    const next = [...left].find(isNext)
+    if (next === undefined && up) return up
+    // Where lines contradict each other, the first one counts.
+    order.push(next ?? inTurn.find((name) => left.has(name))!)
+    left.delete(order.at(-1)!)
+  }
+  return order
 }
 
 /**

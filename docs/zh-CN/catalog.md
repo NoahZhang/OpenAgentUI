@@ -86,12 +86,13 @@ export const Interface = ({ surface }: { surface: Surface }) => <LiveSurface sur
 
 ### 每个类别只放一行
 
-柱状图里一个名字对应一根柱子，饼图里对应一块。两行数据同名，就会画在同一个位置，一行挡住另一行。`distinct` 说明怎样算同名。自带的 `Chart` 是这样写的：
+柱状图里一个名字对应一根柱子，饼图里对应一块，折线上对应一个点。两行数据同名，就会画在同一个位置，一行挡住另一行，折线则会上下乱跳。`distinct` 说明怎样算同名。自带的 `Chart` 是这样写的：
 
 ```ts
 const Chart = {
   distinct: [
     { rows: 'data', by: ['x'], also: 'group', value: 'y', when: { type: ['column', 'bar'] }, unless: 'stack' },
+    { rows: 'data', by: ['x'], also: 'group', value: 'y', when: { type: ['line', 'area'] }, curve: true },
     { rows: 'data', by: ['x'], also: 'group', value: 'y', when: { type: ['radar'] } },
     { rows: 'data', by: ['x'], value: 'y', when: { type: ['pie', 'funnel'] } },
     { rows: 'data', by: ['x', 'group'], value: 'y', when: { type: ['heatmap'] } },
@@ -99,7 +100,7 @@ const Chart = {
 }
 ```
 
-第一条的意思是：`data` 里的各行，在 `x` 指的字段上要有区别；如果模型还写了 `group`，两个字段里有一个不同就行；`y` 写了多个字段时除外，因为这时每个字段自成一组。最后一条要两个都写了才检查，缺一个就不管。`y` 指的字段里没有数字的行不碍事，不算。`when` 和 `unless` 用在还要看其它属性的组件上。
+第一条的意思是：`data` 里的各行，在 `x` 指的字段上要有区别；如果模型还写了 `group`，两个字段里有一个不同就行；`y` 写了多个字段时除外，因为这时每个字段自成一组。最后一条要两个都写了才检查，缺一个就不管。`y` 指的字段里没有数字的行不碍事，不算。`when` 和 `unless` 用在还要看其它属性的组件上。写了 `curve`，线可以往回走：`x` 里的数字先连着变大、再连着变小时（比如把一块铁反复磁化），每行都是线上的另一个点，不算同名。自己写的组件可以用 `@openagentui/core` 里的 `runsBack()` 作同样的判断。
 
 位置相同的行照样会画出来，同时算作一个错误，给模型一次修正的机会：该相加、该取平均，还是该分成几组，只有模型知道。所以你的组件收到这样的数据，也要尽量画清楚。没有分组的柱状图里，`Chart` 每行都画：叠成一根，顶端写合计；不能相加的就并排。上面其它几种图里，它把这些数相加，不能相加的取平均，并写明是哪一种。
 

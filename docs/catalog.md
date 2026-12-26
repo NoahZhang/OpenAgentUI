@@ -85,12 +85,13 @@ The model reads these rules. What it puts in the wrong place all the same, also 
 
 ### One row for each
 
-A chart of columns has one column for every name, and a pie has one slice. Two rows with the same name would end up in one place, one hiding the other. `distinct` says how to tell. In the standard set, `Chart` has:
+A chart of columns has one column for every name, a pie one slice, and a line one point. Two rows with the same name would end up in one place, where one hides the other, or the line jumps up and down. `distinct` says how to tell. In the standard set, `Chart` has:
 
 ```ts
 const Chart = {
   distinct: [
     { rows: 'data', by: ['x'], also: 'group', value: 'y', when: { type: ['column', 'bar'] }, unless: 'stack' },
+    { rows: 'data', by: ['x'], also: 'group', value: 'y', when: { type: ['line', 'area'] }, curve: true },
     { rows: 'data', by: ['x'], also: 'group', value: 'y', when: { type: ['radar'] } },
     { rows: 'data', by: ['x'], value: 'y', when: { type: ['pie', 'funnel'] } },
     { rows: 'data', by: ['x', 'group'], value: 'y', when: { type: ['heatmap'] } },
@@ -98,7 +99,7 @@ const Chart = {
 }
 ```
 
-The first rule says that the rows in `data` have to differ in the field that `x` names. Where the model also gives a `group`, it is enough that they differ in one of the two. That is not so if `y` names several fields, because each of these is a group of its own. The last rule needs both, and says nothing where one is missing. A row that has no number in the field of `y` is in nobody's way. `when` and `unless` are for components where it depends on other props.
+The first rule says that the rows in `data` have to differ in the field that `x` names. Where the model also gives a `group`, it is enough that they differ in one of the two. That is not so if `y` names several fields, because each of these is a group of its own. The last rule needs both, and says nothing where one is missing. A row that has no number in the field of `y` is in nobody's way. `when` and `unless` are for components where it depends on other props. With `curve`, a line may run back: where the numbers in `x` rise for a while and fall for a while, as they do for a magnet that is driven up and down, every row is a point of its own. `runsBack()` from `@openagentui/core` tells a component of yours the same.
 
 Rows that share a place are drawn all the same, and they are a mistake that the model gets one chance to repair: only the model knows whether to add them up, to average them, or to tell them apart. So let your component make the best of them. In columns without groups, `Chart` shows every row: on top of each other, with the total at the end, or next to each other where a total would be wrong. In all others of these charts it adds the numbers up, or averages them where a total would be wrong, and says which of the two.
 

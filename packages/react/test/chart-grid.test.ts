@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { colorsBetween, colorsOf, gridOf, nameIn, roomInGrid } from '../src/chart-grid.ts'
+import { colorsBetween, colorsOf, gridOf, inOrder, nameIn, roomInGrid } from '../src/chart-grid.ts'
 
 const days = ['Mon', 'Tue', 'Wed']
 const week = days.flatMap((day, d) => [8, 9, 10].map((hour) => ({ day, hour, flow: 100 * d + hour })))
@@ -84,6 +84,16 @@ test('names stand in the order of the data, and a gap does not send one to the e
   // Whoever sorts from the largest down gets that.
   const down = [...week].reverse()
   assert.deepEqual(gridOf({ data: down, x: 'hour', group: 'day', y: 'flow' }).columns, ['10', '9', '8'])
+  // Two rows with a gap each, and only the order of the data tells which one is first.
+  for (const closed of [
+    { River: 'Tue', Bay: 'Wed' },
+    { River: 'Wed', Bay: 'Tue' },
+  ]) {
+    const data = ['Mon', 'Tue', 'Wed', 'Thu'].flatMap((day) =>
+      Object.entries(closed).flatMap(([store, not]) => (day === not ? [] : [{ day, store, flow: 1 }])),
+    )
+    assert.deepEqual(gridOf({ data, x: 'day', group: 'store', y: 'flow' }).columns, ['Mon', 'Tue', 'Wed', 'Thu'])
+  }
 })
 
 test('names with numbers in them are sorted when the data is not', () => {
@@ -92,6 +102,53 @@ test('names with numbers in them are sorted when the data is not', () => {
   assert.deepEqual(grid.columns, ['8', '9', '10'])
   // Nothing says which weekday comes first in which country.
   assert.deepEqual([...grid.rows].sort(), days)
+  // Nor which drink. They come as in the first row.
+  const drinks = { River: ['latte', 'americano', 'mocha'], Bay: ['mocha', 'americano', 'latte'] }
+  const sold = [0, 1, 2].flatMap((i) =>
+    Object.entries(drinks).map(([store, all]) => ({ store, drink: all[i], n: 9 - i })),
+  )
+  assert.deepEqual(gridOf({ data: sold, x: 'drink', group: 'store', y: 'n' }).columns, drinks.River)
+})
+
+test('several lines have one order, also where none of them has all names', () => {
+  const order = (...of: string[]) => {
+    const lines = of.map((line) => line.split(' '))
+    return inOrder(lines.flat(), lines).join(' ')
+  }
+  assert.equal(order('Mon Wed', 'Mon Tue Wed Thu', 'Sun Mon'), 'Sun Mon Tue Wed Thu')
+  // What has nothing in common comes in the order of the data, unless there are numbers in it.
+  assert.equal(order('Mon Tue', 'Wed Thu'), 'Mon Tue Wed Thu')
+  assert.equal(order('cold warm', 'dry wet'), 'cold warm dry wet')
+  assert.equal(order('Q4 Q5', 'Q1 Q2'), 'Q1 Q2 Q4 Q5')
+  assert.equal(order('2026-02-01 2026-10-01', '2025-12-01 2026-01-01'), '2025-12-01 2026-01-01 2026-02-01 2026-10-01')
+  assert.equal(order('1 5 6', '3 4 5'), '1 3 4 5 6')
+  assert.equal(order('2月 10月', '1月 3月'), '1月 2月 3月 10月')
+  assert.equal(order('12', '8', '10'), '8 10 12')
+  // From the last one down, or from the middle of a year on, is an order as well.
+  assert.equal(order('2024 2023', '2026 2025'), '2026 2025 2024 2023')
+  assert.equal(order('10月 12月 1月', '11月 12月 1月 2月'), '10月 11月 12月 1月 2月')
+  // Lines that say otherwise than another do not count, if there are numbers to go by. Else the first one does.
+  assert.equal(order('3 1 2', '2 3 1'), '1 2 3')
+  assert.equal(order('Tue Mon', 'Mon Tue'), 'Tue Mon')
+  assert.equal(order('others 2 1', '1 2 others'), 'others 2 1')
+  assert.equal(order('-1 -10 2.5', '2.5 -2 -1'), '-10 -2 -1 2.5')
+  assert.deepEqual(inOrder([], []), [])
+  // One line may be about several shops, one after another. The next one begins where a name comes again, or a little before.
+  assert.equal(order('Mon Tue Tue Wed Mon Mon Tue Wed Thu'), 'Mon Tue Wed Thu')
+  assert.equal(order('12/30 12/30 12/31 12/31 1/1 1/1 12/30 12/30 12/31 12/31 1/1 1/1'), '12/30 12/31 1/1')
+  assert.equal(order('1 3 5 2 4 5'), '1 2 3 4 5')
+  assert.equal(order('5 3 1 5 4 2'), '5 4 3 2 1')
+  assert.equal(order('10月 12月 1月 11月 12月 2月'), '10月 11月 12月 1月 2月')
+  // Not all names with numbers go by them alone.
+  const quarters = ['Q3 2025', 'Q4 2025', 'Q1 2026', 'Q2 2026', 'Q3 2026']
+  assert.deepEqual(inOrder(quarters, [quarters.slice(1), quarters.slice(0, 3)]), quarters)
+  const twice = [...quarters, ...quarters]
+  assert.deepEqual(inOrder(twice, [twice]), quarters)
+})
+
+test('data that nobody sorted is drawn by its numbers, however many rows there are for each name', () => {
+  const hours = [3, 1, 2, 5, 4, 1, 3, 5, 2, 4, 4, 2, 5, 1, 3].map(String)
+  assert.deepEqual(inOrder(hours, [hours]), ['1', '2', '3', '4', '5'])
 })
 
 test('without a number there is no cell, and two numbers for one cell are put together', () => {
