@@ -1,0 +1,17 @@
+{
+  "name": "playground",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@astryxdesign/theme-neutral": "0.7.32",
+    "@openagentui/core": "0.1.0",
+    "@openagentui/react": "0.1.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "name": "openagentui",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "examples/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "preinstall": "node scripts/check-setup.mjs",
+    "prestart": "node scripts/check-setup.mjs",
+    "start": "npm run start -w city",
+    "predev": "node scripts/check-setup.mjs",
+    "dev": "npm run dev -w city",
+    "prescreen": "node scripts/check-setup.mjs",
+    "screen": "npm run start -w screen",
+    "preplayground": "node scripts/check-setup.mjs",
+    "playground": "npm run dev -w playground",
+    "preminimal": "node scripts/check-setup.mjs",
+    "minimal": "npm run start -w minimal",
+    "pretry-model": "node scripts/check-setup.mjs",
+    "try-model": "npm run try-model -w city --",
+    "mock-ontology": "npm run mock-ontology -w city",
+    "check": "npm run lint && npm run typecheck && npm test",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "pretest": "node scripts/check-setup.mjs",
+    "test": "node --test \"packages/*/test/*.test.ts\" \"examples/*/test/*.test.ts\" \"apps/*/test/*.test.ts\" \"test/*.test.ts\"",
+    "docs": "node scripts/update-docs.mjs",
+    "build:packages": "node scripts/build-packages.mjs",
+    "check:packages": "node scripts/check-packages.mjs",
+    "build:demo": "node scripts/build-demo.mjs",
+    "set-version": "node scripts/set-version.mjs"
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.6",
+    "@biomejs/biome": "^2.6.12",
+    "@types/d3-force": "^3.0.10",
+    "@types/d3-hierarchy": "^3.1.7",
+    "@types/geojson": "^7946.0.16",
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
+    "@vitejs/plugin-react": "^6.3.1",
+    "publint": "^0.3.25",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
+  }
+}

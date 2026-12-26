@@ -1,0 +1,36 @@
+import type { CatalogInput, Diagnostic, Json, Limits, Page, ProgramOp, UiOp } from '@openagentui/core'
+
+/** Messages between the page and a runtime. The same in a worker and in-process. */
+export type ToRuntime =
+  | { t: 'init'; catalog: CatalogInput; locale?: string; limits?: Partial<Limits>; state?: Record<string, unknown> }
+  | { t: 'program'; ops: ProgramOp[]; fresh: boolean; version?: number }
+  /** The document itself, a piece at a time. It is compiled next to the runtime. */
+  | { t: 'source'; text: string; fresh: boolean; end: boolean }
+  | { t: 'data'; key: string; result: { value: unknown } | { error: string } }
+  | { t: 'pages'; pages: Page[] }
+  | { t: 'event'; h: string; args: unknown[] }
+  | { t: 'frame' } // the screen can show the next picture of something that moves
+  | { t: 'ping'; n: number }
+  | { t: 'close' }
+
+export type FromRuntime =
+  | { t: 'ready' }
+  | { t: 'ui'; ops: UiOp[] }
+  /** The document will need this. Its component is still to come. */
+  | { t: 'ahead'; source: string; params: Json }
+  | { t: 'need'; key: string; source: string; params: Json }
+  | { t: 'drop'; keys: string[] }
+  | { t: 'action'; name: string; params: Json }
+  /** With the version that came with the program they are about. */
+  | { t: 'problems'; list: Diagnostic[]; version?: number }
+  | { t: 'state'; state: Record<string, unknown> }
+  | { t: 'moving'; on: boolean }
+  | { t: 'pong'; n: number }
+  /** A part of the library could not be loaded here. */
+  | { t: 'broken'; why: string }
+
+/** One worker runs all interfaces of a page. Each has a number. */
+export interface Envelope<M> {
+  id: number
+  m: M
+}

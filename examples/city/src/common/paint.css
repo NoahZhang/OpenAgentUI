@@ -1,0 +1,20 @@
+/* What a model wrote, in light and dark rooms. */
+.c-tag {
+  color: light-dark(#0f5fb0, #6db3f8);
+}
+.c-script {
+  color: light-dark(#6847c4, #9887ef);
+}
+.c-hook {
+  color: light-dark(#8a5300, #ffb020);
+}
+.c-str {
+  color: light-dark(#1c6b52, #6fc3a6);
+}
+.c-head {
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+.c-edit {
+  color: light-dark(#b23c1c, #ff8a6b);
+}

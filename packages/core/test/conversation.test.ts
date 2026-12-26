@@ -1,0 +1,565 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import {
+  Conversation,
+  type ConversationEvent,
+  type ConversationOptions,
+  checkDocument,
+  defineCatalog,
+  type Piece,
+  Runtime,
+  type Step,
+  type StepStore,
+  UiStore,
+  type Writer,
+  WriterError,
+} from '../src/index.ts'
+import { DISTRICTS } from './helpers.ts'
+
+const CATALOG = {
+  language: 'zh-CN',
+  components: {
+    Panel: { desc: 'a titled area', props: 'title?: string' },
+    Stat: { desc: 'one number', props: 'label: string; value: number | string', children: 'none' as const },
+    Slider: { desc: 'a slider', props: 'value: number; onChange: (v: number) => void', children: 'none' as const },
+    Tabs: { desc: 'views', children: ['Tab'] },
+    Tab: { desc: 'one of them', props: 'title: string', parents: ['Tabs'] },
+  },
+  sources: {
+    District: {
+      desc: 'districts',
+      label: '区市',
+      fields: { name: { type: 'string' as const }, gdp: { type: 'number' as const } },
+      params: 'where?: { name?: string }',
+    },
+  },
+}
+
+const DOC = `<script>
+const rows = useData('District')
+</script>
+
+## 合计 {rows.reduce((s, r) => s + r.gdp, 0)}
+
+<Panel title="明细">
+  {rows.map(r => <Stat key={r.name} label={r.name} value={r.gdp} />)}
+</Panel>
+`
+
+/** A writer that gives prepared answers, one per call, and remembers what it was asked. */
+function scripted(...answers: (string | Piece[] | Error)[]) {
+  const calls: { system: string; turns: { role: string; content: string }[] }[] = []
+  const write: Writer = async function* ({ system, turns }) {
+    calls.push({ system, turns: structuredClone(turns) })
+    const answer = answers.shift()
+    if (answer instanceof Error) throw answer
+    if (answer === undefined) throw new Error('No answer left')
+    if (Array.isArray(answer)) {
+      yield* answer
+      return
+    }
+    for (let i = 0; i < answer.length; i += 7) {
+      yield answer.slice(i, i + 7)
+      if (i % 70 === 0) await tick()
+    }
+  }
+  return { write, calls }
+}
+const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms))
+
+/** A screen: runs whatever the conversation sends and keeps the picture. */
+function screen(talk: Conversation) {
+  const store = new UiStore()
+  const events: ConversationEvent[] = []
+  const runtime = new Runtime({ catalog: defineCatalog(CATALOG), onUi: (ops) => store.apply(ops), defer: () => {} })
+  const leave = talk.join((e) => {
+    events.push(e)
+    if (e.t === 'program') e.fresh ? runtime.replace(e.ops) : runtime.apply(e.ops)
+    if (e.t === 'data') runtime.setData(`${e.source}?${JSON.stringify(e.params)}`, e.result)
+  })
+  return {
+    events,
+    leave,
+    kinds: () => events.map((e) => e.t).filter((t, i, all) => t !== all[i - 1]),
+    text() {
+      runtime.flush()
+      runtime.flush()
+      return store.text()
+    },
+    tree() {
+      runtime.flush()
+      runtime.flush()
+      return store.tree()
+    },
+  }
+}
+
+function conversation(options: Partial<ConversationOptions>) {
+  const errors: unknown[] = []
+  const talk = new Conversation({
+    catalog: CATALOG,
+    system: 'SYSTEM',
+    read: async (_s, p) => DISTRICTS.filter((d) => !(p as any).where?.name || d.name === (p as any).where.name),
+    onError: (e) => errors.push(e),
+    ...options,
+  })
+  return { talk, errors }
+}
+async function until(check: () => boolean, ms = 3000) {
+  const end = Date.now() + ms
+  while (!check()) {
+    if (Date.now() > end) throw new Error('Waited too long')
+    await tick(5)
+  }
+}
+const settled = (s: ReturnType<typeof screen>, n = 1) =>
+  until(() => s.events.filter((e) => e.t === 'finish' || e.t === 'fail').length >= n)
+
+test('an answer is compiled and read while it is written', async () => {
+  const { write, calls } = scripted(DOC)
+  const { talk } = conversation({ write })
+  const s = screen(talk)
+  talk.ask('看一下')
+  await settled(s)
+  await tick(10)
+  assert.equal(calls[0].system, 'SYSTEM')
+  assert.deepEqual(calls[0].turns, [{ role: 'user', content: '看一下' }])
+  assert.equal(s.events[0].t, 'hello')
+  assert.equal(s.events[1].t, 'begin')
+  const at = (t: string) => s.events.findIndex((e) => e.t === t)
+  assert.ok(at('data') < s.events.findLastIndex((e) => e.t === 'text'), 'data arrives before the last word')
+  assert.match(s.text(), /合计 3075/)
+  assert.match(s.text(), /合计/)
+  assert.equal(talk.steps.length, 1)
+  assert.equal(talk.steps[0].source, DOC)
+})
+
+test('a follow-up sends the document and the state, and changes only what it is about', async () => {
+  const edit = `<<<<<<< SEARCH\n<Panel title="明细">\n=======\n<Panel title="各区市">\n>>>>>>> REPLACE\n`
+  const { write, calls } = scripted(DOC, edit)
+  const { talk } = conversation({ write })
+  const s = screen(talk)
+  talk.ask('看一下')
+  await settled(s)
+  talk.ask('换个标题', { rate: 3 })
+  await settled(s, 2)
+  assert.ok(calls[1].turns[0].content.includes('<Panel title="明细">'))
+  assert.ok(calls[1].turns[0].content.includes('{"rate":3}'))
+  assert.equal(talk.steps.length, 2)
+  assert.ok(talk.steps[1].source.includes('各区市'))
+  assert.ok(JSON.stringify(s.tree()).includes('各区市'))
+  talk.undo()
+  assert.equal(talk.steps.length, 1)
+  assert.ok(JSON.stringify(s.tree()).includes('明细'))
+})
+
+test('what goes wrong is sent back once, with the reasons', async () => {
+  const broken = DOC.replace('r.gdp} />', 'r.gdp * ratio} />')
+  const fix = `<<<<<<< SEARCH\nr.gdp * ratio\n=======\nr.gdp\n>>>>>>> REPLACE\n`
+  const { write, calls } = scripted(broken, fix)
+  const { talk } = conversation({ write })
+  const s = screen(talk)
+  talk.ask('看一下')
+  await settled(s, 2)
+  assert.equal(calls.length, 2)
+  assert.equal(calls[1].turns.length, 3)
+  assert.match(calls[1].turns[2].content, /ratio/)
+  assert.equal(talk.steps.length, 1, 'a repaired answer is still one step')
+  assert.equal(talk.steps[0].source, DOC)
+  assert.ok(s.events.some((e) => e.t === 'note'))
+})
+
+test('a component in the wrong place is sent back like any other mistake', async () => {
+  const tabs = (name: string) =>
+    `<Tabs>\n  {useData('District').map(r => <${name} key={r.name} title={r.name}>{r.gdp}</${name}>)}\n</Tabs>\n`
+  const fix = `<<<<<<< SEARCH\n${tabs('Panel')}=======\n${tabs('Tab')}>>>>>>> REPLACE\n`
+  const { write, calls } = scripted(tabs('Panel'), fix)
+  const { talk } = conversation({ write })
+  const s = screen(talk)
+  talk.ask('看一下')
+  await settled(s, 2)
+  assert.equal(calls.length, 2)
+  assert.match(calls[1].turns[2].content, /^- Only <Tab> can stand directly in <Tabs>, not <Panel>$/m)
+  assert.equal(talk.steps.length, 1)
+  assert.equal(talk.steps[0].source, tabs('Tab'))
+})
+
+test('a second failure is shown as it is', async () => {
+  const broken = DOC.replace('r.gdp} />', 'r.gdp * ratio} />')
+  const { write, calls } = scripted(broken, `<<<<<<< SEARCH\nnot there\n=======\nx\n>>>>>>> REPLACE\n`)
+  const { talk } = conversation({ write })
+  const s = screen(talk)
+  talk.ask('看一下')
+  await settled(s, 2)
+  await tick(400)
+  assert.equal(calls.length, 2)
+  assert.equal(talk.steps.length, 1)
+})
+
+test('what a screen says late is about the program it was drawing, not about the next one', async () => {
+  const aborted = (signal: AbortSignal) => new Promise((r) => signal.addEventListener('abort', r))
+  let go = () => {}
+  const asked: string[] = []
+  const write: Writer = async function* ({ turns, signal }) {
+    asked.push(turns.at(-1)!.content)
+    if (asked.length === 1) {
+      yield '## 写到一半\n\n'
+      return void (await aborted(signal))
+    }
+    if (asked.length > 2) return yield '## 改好了\n'
+    yield '## 新的\n\n'
+    await new Promise<void>((r) => (go = r))
+    yield '写完了\n'
+  }
+  const { talk } = conversation({ write })
+  const versions: number[] = []
+  talk.join((e) => e.t === 'program' && e.fresh && versions.push(e.version))
+  talk.ask('第一个')
+  await until(() => versions.length === 1)
+  talk.ask('第二个')
+  talk.problems(['旧的有错'], versions[0]) // the screen has only now drawn what was cut off
+  await until(() => versions.length === 2)
+  talk.problems(['旧的又有错'], versions[0])
+  go()
+  await talk.settled()
+  assert.equal(asked.length, 2, 'nothing is wrong with the second one')
+
+  asked.pop()
+  talk.ask('第三个')
+  await until(() => versions.length === 3)
+  talk.problems(['新的有错'], versions[2])
+  go()
+  await talk.settled()
+  assert.match(asked[2], /^- 新的有错$/m)
+  assert.doesNotMatch(asked[2], /旧的/)
+})
+
+test('what was wrong for a moment between two changes is not held against the answer', async () => {
+  const change = (a: string, b: string) => `<<<<<<< SEARCH\n${a}\n=======\n${b}\n>>>>>>> REPLACE\n`
+  const { write, calls } = scripted(
+    '## 一\n\n二\n',
+    [change('## 一', '## 壹'), change('二', '贰')],
+    [change('## 壹', '## 叁'), change('贰', '肆')],
+    '## 改好了\n',
+  )
+  const { talk } = conversation({ write })
+  /** Which of the changes a screen has something to say about. */
+  let wrong = /壹.*二/
+  talk.join((e) => e.t === 'program' && wrong.test(JSON.stringify(e.ops)) && talk.problems(['不对'], e.version))
+  for (const ask of ['写', '改', '再改']) {
+    if (ask === '再改') wrong = /肆/
+    talk.ask(ask)
+    await talk.settled()
+  }
+  assert.equal(calls.length, 4)
+  assert.match(calls[3].turns.at(-1)!.content, /不对/, 'only what was wrong at the end')
+})
+
+test('what a repair has changed before it broke off is taken back', async () => {
+  const broken = DOC.replace('r.gdp} />', 'r.gdp * ratio} />')
+  for (const mode of ['screen', 'chat'] as const) {
+    let calls = 0
+    const write: Writer = async function* () {
+      if (calls++ === 0) return yield broken
+      yield '## 只写了一半'
+      throw new WriterError('断了')
+    }
+    const { talk } = conversation({ mode, write })
+    const s = screen(talk)
+    talk.ask('看一下')
+    await settled(s, 2)
+    assert.ok(s.events.some((e) => e.t === 'program' && JSON.stringify(e.ops).includes('只写了一半')))
+    assert.match(s.text(), /合计 3075/)
+    assert.equal(talk.steps[0].source, broken)
+    const end = s.events.findLast((e) => e.t === 'finish')
+    assert.equal(end?.failed, '断了')
+  }
+})
+
+test("a failing data source is not the model's fault", async () => {
+  const { write, calls } = scripted(DOC)
+  const { talk } = conversation({
+    write,
+    read: async () => {
+      throw new Error('平台没有响应')
+    },
+  })
+  const s = screen(talk)
+  talk.ask('看一下')
+  await settled(s)
+  await tick(300)
+  assert.equal(calls.length, 1)
+  assert.ok(s.events.some((e) => e.t === 'data' && 'error' in e.result && e.result.error === '平台没有响应'))
+})
+
+test('writers may send everything so far, and may start over', async () => {
+  const { write } = scripted([
+    { whole: '## 第一' },
+    { whole: '## 第一版' },
+    { whole: '## 重' },
+    { whole: '## 重新来过\n' },
+  ])
+  const { talk } = conversation({ write })
+  const s = screen(talk)
+  talk.ask('看一下')
+  await settled(s)
+  assert.equal(s.text(), '重新来过')
+  assert.equal(talk.steps[0].source, '## 重新来过\n')
+})
+
+test('stopping keeps what is there and counts as a step', async () => {
+  const slow: Writer = async function* ({ signal }) {
+    for (const part of ['## 第一块\n\n', '第二块\n\n', '第三块\n\n']) {
+      yield part
+      await tick(60)
+      if (signal.aborted) return
+    }
+  }
+  const { talk } = conversation({
+    write: slow,
+    prepared: [{ id: 'a', ask: '准备好的', answer: '## 准备好的\n' }],
+    pace: 0,
+  })
+  const s = screen(talk)
+  talk.ask('准备好的')
+  await settled(s)
+  talk.ask('慢慢写')
+  await until(() => s.text().includes('第二块'))
+  talk.stop()
+  assert.equal(talk.steps.length, 2)
+  assert.ok(!talk.steps[1].source.includes('第三块'))
+  await tick(100)
+  assert.ok(!s.text().includes('第三块'))
+  talk.undo()
+  assert.equal(s.text(), '准备好的')
+})
+
+test('stopping before the first word changes nothing', async () => {
+  const never: Writer = async function* ({ signal }) {
+    await new Promise((r) => signal.addEventListener('abort', r))
+  }
+  const { talk } = conversation({
+    write: never,
+    prepared: [{ id: 'a', ask: '准备好的', answer: '## 准备好的\n' }],
+    pace: 0,
+  })
+  const s = screen(talk)
+  talk.ask('准备好的')
+  await settled(s)
+  talk.ask('永远不回答')
+  await tick(5)
+  talk.stop()
+  await settled(s, 2)
+  assert.equal(talk.steps.length, 1)
+  assert.equal(s.text(), '准备好的')
+})
+
+test('a failure half-way goes back to the last whole picture', async () => {
+  const breaks: Writer = async function* () {
+    yield '## 写到一半'
+    throw new WriterError('用得有点频繁')
+  }
+  const { talk } = conversation({
+    write: breaks,
+    prepared: [{ id: 'a', ask: '准备好的', answer: '## 准备好的\n' }],
+    pace: 0,
+  })
+  const s = screen(talk)
+  talk.ask('准备好的')
+  await settled(s)
+  talk.ask('会断')
+  await settled(s, 2)
+  assert.equal(s.text(), '准备好的')
+  const end = s.events.at(-1)
+  assert.equal(end?.t === 'finish' && end.failed, '用得有点频繁')
+  assert.equal(talk.steps.length, 1)
+})
+
+test('someone who joins late sees the same picture, even in the middle of an answer', async () => {
+  let open = () => {}
+  const gate = new Promise<void>((r) => (open = r))
+  const slow: Writer = async function* () {
+    yield DOC.slice(0, 150)
+    await gate
+    yield DOC.slice(150)
+  }
+  const { talk } = conversation({ write: slow })
+  const first = screen(talk)
+  talk.ask('看一下')
+  await tick(20)
+  const second = screen(talk)
+  assert.deepEqual(second.kinds().slice(0, 4), ['hello', 'begin', 'program', 'text'])
+  open()
+  await settled(second)
+  const third = screen(talk)
+  await tick(10)
+  // Later screens ask for data themselves; hand it to them the same way here.
+  for (const s of [second, third]) assert.equal(s.events.filter((e) => e.t === 'program').length > 0, true)
+  assert.match(first.text(), /合计 3075/)
+})
+
+test('requests are checked before they reach the data source', async () => {
+  let reads = 0
+  const { talk } = conversation({ read: async () => (reads++, []) })
+  await assert.rejects(talk.query('Secrets', {}), /There is no data source called "Secrets"/)
+  await assert.rejects(
+    talk.query('District', { where: { name: 3, other: 1 } as never, sql: 'drop table' } as never),
+    /unknown parameter "sql"/,
+  )
+  assert.equal(reads, 0)
+  await talk.query('District', {})
+  await talk.query('District', {})
+  assert.equal(reads, 1, 'the same request in a short time is read once')
+})
+
+test('long results are cut, and people are told', async () => {
+  const { talk } = conversation({
+    read: async () => Array.from({ length: 50 }, (_, i) => ({ name: 'n' + i, gdp: i })),
+    maxRows: 20,
+  })
+  const s = screen(talk)
+  assert.equal(((await talk.query('District', {})) as unknown[]).length, 20)
+  assert.deepEqual(s.events.at(-1), { t: 'note', message: '「区市」有 50 行，只取了前 20 行。' })
+})
+
+test('history is written in order and read back', async () => {
+  const log: string[] = []
+  const kept: Step[] = []
+  const store: StepStore = {
+    load: async () => kept,
+    async add(n, step, about) {
+      await tick(n === 1 ? 20 : 0)
+      log.push(`add ${n} ${step.ask} ${about.data.map((d) => d.source).join()}`)
+    },
+    async undo(n) {
+      log.push(`undo ${n}`)
+    },
+  }
+  const { write } = scripted(DOC, '## 新的\n')
+  const { talk } = conversation({ write, store })
+  await talk.ready
+  const s = screen(talk)
+  talk.ask('一')
+  await settled(s)
+  talk.ask('二')
+  await settled(s, 2)
+  talk.undo()
+  await tick(60)
+  assert.deepEqual(log, ['add 1 一 District', 'add 2 二 ', 'undo 2'])
+
+  kept.push({ ask: '一', source: DOC, by: 'model' })
+  const again = conversation({ store }).talk
+  await again.ready
+  const s2 = screen(again)
+  await tick(10)
+  assert.equal(again.steps.length, 1)
+  assert.equal(s2.events[0].t === 'hello' && s2.events[0].open, false)
+  assert.ok(JSON.stringify(s2.tree()).includes('明细'))
+})
+
+test('a request that comes before the history is read is answered after it', async () => {
+  const added: number[] = []
+  const store: StepStore = {
+    load: async () => (await tick(30), [{ ask: '一', source: DOC, by: 'model' as const }]),
+    add: async (n) => void added.push(n),
+    undo: async () => {},
+  }
+  const { write, calls } = scripted('## 新的\n')
+  const { talk } = conversation({ write, store })
+  talk.ask('二')
+  assert.equal(calls.length, 0)
+  await talk.settled()
+  assert.equal(talk.steps.length, 2)
+  assert.match(calls[0].turns[0].content, /明细/)
+  await tick(5)
+  assert.deepEqual(added, [2])
+})
+
+test('a screen that comes before the history is read hears of nothing until then', async () => {
+  const load = async () => (await tick(20), [{ ask: '一', source: DOC, by: 'model' as const }])
+  const store: StepStore = { load, add: async () => {}, undo: async () => {} }
+  const { talk } = conversation({ store })
+  const s = screen(talk)
+  const gone: ConversationEvent[] = []
+  talk.join((e) => gone.push(e))()
+  assert.equal(s.events.length, 0)
+  await talk.ready
+  // Told that there was nothing yet, a page with an opening question would ask it once more.
+  assert.deepEqual(
+    s.events.filter((e) => e.t === 'hello').map((e) => e.steps.length),
+    [1],
+  )
+  assert.ok(JSON.stringify(s.tree()).includes('明细'))
+  assert.deepEqual(gone, [])
+
+  const failing = conversation({ store: { ...store, load: () => Promise.reject(new Error('no database')) } }).talk
+  const other = screen(failing)
+  await failing.ready
+  assert.equal(other.events[0].t, 'hello', 'without a history it starts anew')
+})
+
+test('a document can be checked away from any screen', async () => {
+  const catalog = defineCatalog(CATALOG)
+  const read = async () => DISTRICTS
+  const good = await checkDocument(DOC, { catalog, read })
+  assert.deepEqual(good.problems, [])
+  assert.match(good.store.text(), /合计 \d+/)
+  const bad = await checkDocument('<Stta label="x" />\n\n<Stat label="y" value={rows.length} />\n', { catalog, read })
+  assert.equal(bad.problems.length, 2)
+  assert.match(bad.problems.join(' '), /Stta/)
+  assert.match(bad.problems.join(' '), /rows/)
+  // The data being away is not a mistake in the document.
+  const away = await checkDocument(DOC, { catalog, read: () => Promise.reject(new Error('offline')) })
+  assert.deepEqual(away.problems, [])
+})
+
+test('the model can be changed while people are looking', async () => {
+  const first = scripted(DOC)
+  const second = scripted('## 换了一个\n')
+  const talk = new Conversation({ catalog: CATALOG, system: '', read: async () => DISTRICTS, app: { model: null } })
+  const s = screen(talk)
+  talk.ask('看一下')
+  assert.deepEqual(s.events.at(-1)?.t, 'fail')
+  talk.update({ write: first.write, app: { model: '一号' } })
+  assert.deepEqual(s.events.at(-1), { t: 'update', open: true, app: { model: '一号' } })
+  talk.ask('看一下')
+  talk.update({ write: second.write, app: { model: '二号' } }) // in the middle of an answer: that one is finished as it began
+  await talk.settled()
+  assert.match(s.text(), /合计/)
+  assert.equal(second.calls.length, 0)
+  talk.ask('换一个')
+  await talk.settled()
+  assert.match(s.text(), /换了一个/)
+  assert.equal(talk.steps.length, 2)
+  assert.deepEqual(screen(talk).events[0], {
+    t: 'hello',
+    mode: 'screen',
+    open: true,
+    steps: talk.steps,
+    hints: [],
+    app: { model: '二号' },
+  })
+  talk.update({ write: undefined })
+  assert.deepEqual(s.events.at(-1), { t: 'update', open: false, app: { model: '二号' } })
+})
+
+test('without a model, only prepared requests are answered', async () => {
+  const { talk } = conversation({
+    prepared: [
+      { id: 'a', ask: '准备好的', answer: '## 好\n' },
+      { id: 'b', base: 'a', ask: '再改', answer: '<<<<<<< SEARCH\n## 好\n=======\n## 更好\n>>>>>>> REPLACE\n' },
+    ],
+    pace: 0,
+  })
+  const s = screen(talk)
+  assert.deepEqual(s.events[0].t === 'hello' && s.events[0].hints, [{ ask: '准备好的' }])
+  talk.ask('别的')
+  assert.equal(s.events.at(-1)?.t, 'fail')
+  talk.ask('准备好的')
+  await settled(s, 2)
+  const finish = s.events.at(-1)
+  assert.deepEqual(finish?.t === 'finish' && finish.hints, [{ ask: '再改' }])
+  talk.ask('再改')
+  await settled(s, 3)
+  assert.equal(s.text(), '更好')
+})

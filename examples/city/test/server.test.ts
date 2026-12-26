@@ -1,0 +1,578 @@
+import assert from 'node:assert/strict'
+import { type ChildProcess, spawn } from 'node:child_process'
+import { mkdir, stat, writeFile } from 'node:fs/promises'
+import { createServer, request } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import type { Writer } from '@openagentui/core'
+import { CITY_SOURCES, fingerprint, isCurrent, MARKER } from '../server/built.ts'
+import type { Config } from '../server/config.ts'
+import { openModel, openSearch } from '../server/model.ts'
+import { connectOntology } from '../server/ontology-mcp.ts'
+import { POLICY } from '../server/pages.ts'
+import { sampleCity } from '../shared/sample/data.ts'
+import { chatExamples } from '../shared/sample/examples.ts'
+import { call, cleanup, folder, NONE, settings, start, tick, unique, until, visit } from './serve.ts'
+
+const { ontology } = sampleCity('en')
+const [SHORT, FASTEST] = chatExamples('en')
+
+test('a question goes through MCP, the compiler and the database, and is there after a restart', async () => {
+  const dir = await folder()
+  const name = `${unique}-a`
+  const city = await start(settings(dir))
+  const chat = visit(city, name)
+  chat.port.ask(FASTEST.ask)
+  await chat.finished()
+  const hello = chat.events[0]
+  assert.equal(hello.t === 'hello' && (hello.app as any).ontology.types.length, ontology.types.length)
+  const trend = await until(() => chat.events.find((e) => e.t === 'data' && e.source === 'DistrictTrend'))
+  assert.equal(
+    trend?.t === 'data' && 'value' in trend.result && (trend.result.value as any[])[0].district,
+    'Harbourside',
+  )
+  await city.close()
+
+  const back = visit(await start(settings(dir)), name)
+  await until(() => back.events.length > 0)
+  assert.deepEqual(back.steps(), chat.steps())
+  assert.match(back.steps()[0].source, /<Chart type="line"/)
+})
+
+test('a model answer that breaks is repaired once and stored as repaired', async () => {
+  const good = `<script>\nconst rows = useData('District')\n</script>\n\n<Stat label="GDP" value={rows.reduce((s, d) => s + d.gdp, 0)} unit="$m" />\n`
+  const answers = [
+    good.replace('d.gdp', 'd.gdp * factor'),
+    `<<<<<<< SEARCH\nd.gdp * factor\n=======\nd.gdp\n>>>>>>> REPLACE\n`,
+  ]
+  const asked: string[] = []
+  const write: Writer = async function* ({ system, turns }) {
+    asked.push(turns.at(-1)!.content)
+    assert.match(system, /CityMap/)
+    assert.match(system, /gdp: number \(GDP, in \$m\)/)
+    yield answers.shift()!
+  }
+  const dir = await folder()
+  const name = `${unique}-b`
+  const city = await start(settings(dir), { write })
+  const chat = visit(city, name)
+  chat.port.ask('How large is the GDP?')
+  await chat.finished(2)
+  assert.match(asked[1], /factor/)
+  assert.deepEqual(
+    chat.steps().map((x) => x.source),
+    [good],
+  )
+  await city.close()
+  const back = visit(await start(settings(dir)), name)
+  await until(() => back.events.length > 0)
+  assert.deepEqual(back.steps(), chat.steps())
+})
+
+test('chats are separate, and names are checked', async () => {
+  const city = await start(settings(await folder()))
+  const a = visit(city, `${unique}-c`)
+  const b = visit(city, `${unique}-d`)
+  a.port.ask(SHORT.ask)
+  await a.finished()
+  assert.equal(
+    b.events.some((e) => e.t === 'program'),
+    false,
+  )
+  const status = (query: string) =>
+    new Promise((done) => {
+      const c = new WebSocket(`ws://127.0.0.1:${city.port}/ws?${query}`)
+      c.onopen = () => done('open')
+      c.onerror = () => done('refused')
+    })
+  assert.equal(await status(`chat=${encodeURIComponent("x'; drop table talk")}`), 'refused')
+  assert.equal(await status('screen=main'), 'refused', 'there are only chats here')
+  assert.equal((await call(city, '/api/screens')).status, 404)
+})
+
+test('chats are listed by their first question, in their language, and can be deleted', async () => {
+  const dir = await folder()
+  const city = await start(settings(dir))
+  const name = `${unique}-chat`
+  const chat = visit(city, name)
+  chat.port.ask(SHORT.ask)
+  await chat.finished()
+  chat.port.ask(FASTEST.ask)
+  await chat.finished(2)
+  assert.deepEqual(
+    chat.steps().map((x) => x.ask),
+    [SHORT.ask, FASTEST.ask],
+  )
+  const chinese = visit(city, name, { lang: 'zh-CN' })
+  await until(() => chinese.events.length > 0)
+  assert.equal((chinese.events[0] as any).app.ontology.name, '望海市')
+  assert.equal(chinese.steps().length, 0) // the same name in another language is another chat
+  chinese.port.ask(chatExamples('zh-CN')[0].ask)
+  await chinese.finished()
+
+  const list = async (lang: string) =>
+    (await call(city, `/api/chats?lang=${lang}`)).body.chats.filter((c: any) => c.id === name).map((c: any) => c.title)
+  await until(async () => (await list('en')).length === 1 && (await list('zh-CN')).length === 1)
+  assert.deepEqual(await list('en'), [SHORT.ask])
+  assert.deepEqual(await list('zh-CN'), [chatExamples('zh-CN')[0].ask])
+
+  // Another first question gives it another name.
+  chat.port.edit(1, FASTEST.ask)
+  await chat.finished(3)
+  await until(async () => (await list('en'))[0] === FASTEST.ask)
+  assert.equal(chat.steps().length, 1)
+
+  const at = `/api/chats/${name}?lang=en`
+  assert.equal((await call(city, at, undefined, { method: 'DELETE', origin: 'https://evil.example' })).status, 403)
+  assert.equal((await call(city, at, undefined, { method: 'DELETE' })).status, 403) // from no page at all
+  assert.equal((await list('en')).length, 1)
+  const home = `http://127.0.0.1:${city.port}`
+  assert.equal((await call(city, at, undefined, { method: 'DELETE', origin: home })).status, 200)
+  assert.deepEqual(await list('en'), [])
+  assert.equal((await list('zh-CN')).length, 1)
+  const later = visit(city, name)
+  await until(() => later.events.length > 0)
+  assert.equal(later.steps().length, 0)
+})
+
+test('a chat model reads what was said before', async () => {
+  const seen: { system: string; turns: string[] }[] = []
+  const write: Writer = async function* ({ system, turns }) {
+    seen.push({ system, turns: turns.map((t) => t.role) })
+    yield `Answer ${seen.length}`
+  }
+  const city = await start(settings(await folder()), { write })
+  const chat = visit(city, `${unique}-talk`)
+  chat.port.ask('First')
+  await chat.finished()
+  chat.port.ask('Second')
+  await chat.finished(2)
+  assert.match(seen[0].system, /You answer in a chat/)
+  assert.deepEqual(
+    seen.map((s) => s.turns),
+    [['user'], ['user', 'assistant', 'user']],
+  )
+})
+
+test('a chat waits for the first question', async () => {
+  const city = await start(settings(await folder(), { opening: undefined }))
+  const chat = visit(city, `${unique}-wait`)
+  await until(() => chat.events.length > 0)
+  await tick(100)
+  assert.deepEqual(
+    chat.events.map((e) => e.t),
+    ['hello'],
+  )
+})
+
+// --- The ontology platform, over HTTP ----------------------------------------------------
+
+function mockPlatform(port: number): Promise<ChildProcess> {
+  const child = spawn(process.execPath, [join(import.meta.dirname, '../server/mock-mcp.ts')], {
+    env: { ...process.env, MOCK_MCP_PORT: String(port) },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  })
+  cleanup.push(() => child.kill())
+  return new Promise((done, fail) => {
+    child.stdout!.once('data', () => done(child))
+    child.once('exit', (code) => fail(new Error(`mock platform ended with ${code}`)))
+  })
+}
+const freePort = () =>
+  new Promise<number>((done) => {
+    const s = createServer().listen(0, '127.0.0.1', () => {
+      const { port } = s.address() as AddressInfo
+      s.close(() => done(port))
+    })
+  })
+const TOOLS = { describeTool: 'describe_ontology', queryTool: 'query_objects' }
+
+test('over HTTP, and again after the platform was restarted', async () => {
+  const port = await freePort()
+  const first = await mockPlatform(port)
+  const platform = await connectOntology({ url: `http://127.0.0.1:${port}/mcp`, ...TOOLS })
+  cleanup.push(() => platform.close())
+  assert.deepEqual(await platform.describe(), ontology)
+  const rows = await platform.query('Enterprise', { where: { district: ['Eastbay'] }, sort: '-revenue', limit: 2 })
+  assert.deepEqual(
+    rows.map((r) => r.name),
+    ['Eastpoint Offshore', 'Whale Isle Foods'],
+  )
+  await assert.rejects(platform.query('Nothing', {}), /no object type called/)
+
+  first.removeAllListeners('exit')
+  first.kill()
+  await until(() => first.exitCode !== null || first.signalCode !== null)
+  await assert.rejects(platform.query('Project', {}), /cannot be reached/)
+  await mockPlatform(port)
+  assert.equal((await platform.query('Project', {})).length, 6)
+})
+
+test('an older platform that only has the event-stream transport', async () => {
+  let stream: import('node:http').ServerResponse | null = null
+  let auth: string | undefined
+  const legacy = createServer(async (request, response) => {
+    if (request.method === 'GET' && request.url === '/sse') {
+      auth = request.headers.authorization
+      stream = response
+      response.writeHead(200, { 'content-type': 'text/event-stream' })
+      return void response.write('event: endpoint\ndata: /messages?id=1\n\n')
+    }
+    if (request.method === 'POST' && request.url?.startsWith('/messages')) {
+      let raw = ''
+      for await (const part of request) raw += part
+      const m = JSON.parse(raw)
+      response.writeHead(202).end()
+      const answer = (result: unknown) =>
+        stream!.write(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: m.id, result })}\n\n`)
+      if (m.method === 'initialize')
+        answer({
+          protocolVersion: '2024-11-05',
+          capabilities: { tools: {} },
+          serverInfo: { name: 'old', version: '1' },
+        })
+      // Results as text only, and rows under another name, the way older platforms do it.
+      if (m.method === 'tools/call')
+        answer({
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify(
+                m.params.name === 'get_schema'
+                  ? { types: [{ name: 'Shop', label: 'Shops', properties: { sales: { type: 'number' } } }] }
+                  : { items: [{ sales: 3, asked: m.params.arguments }] },
+              ),
+            },
+          ],
+        })
+      return
+    }
+    response.writeHead(405).end()
+  })
+  await new Promise<void>((r) => legacy.listen(0, '127.0.0.1', r))
+  cleanup.push(() => (legacy.closeAllConnections(), legacy.close()))
+  const platform = await connectOntology({
+    url: `http://127.0.0.1:${(legacy.address() as AddressInfo).port}/sse`,
+    token: 'secret',
+    describeTool: 'get_schema',
+    queryTool: 'find',
+  })
+  cleanup.push(() => platform.close())
+  assert.equal(auth, 'Bearer secret')
+  assert.deepEqual(await platform.describe(), {
+    name: 'Ontology',
+    types: [{ name: 'Shop', label: 'Shops', desc: '', properties: { sales: { type: 'number' } } }],
+  })
+  assert.deepEqual(await platform.query('Shop', { sort: '-sales' }), [
+    { sales: 3, asked: { type: 'Shop', sort: '-sales' } },
+  ])
+})
+
+test('a page that was built from other code is built again', async () => {
+  const repo = await folder()
+  const dist = join(repo, 'dist')
+  for (const dir of ['packages/core/src', 'packages/react/src', 'examples/city/shared', 'examples/city/src', 'dist'])
+    await mkdir(join(repo, dir), { recursive: true })
+  for (const file of [
+    'package-lock.json',
+    'packages/core/src/a.ts',
+    'examples/city/index.html',
+    'examples/city/vite.config.ts',
+    'examples/city/src/App.tsx',
+  ])
+    await writeFile(join(repo, file), file)
+  assert.equal(isCurrent(dist, CITY_SOURCES, repo), false) // as the versions before this check left it
+  await writeFile(join(dist, MARKER), fingerprint(CITY_SOURCES, repo))
+  assert.equal(isCurrent(dist, CITY_SOURCES, repo), true)
+  await writeFile(join(repo, 'examples/city/src/.DS_Store'), 'x')
+  assert.equal(isCurrent(dist, CITY_SOURCES, repo), true)
+  await writeFile(join(repo, 'packages/core/src/a.ts'), 'changed')
+  assert.equal(isCurrent(dist, CITY_SOURCES, repo), false)
+})
+
+test('the policy of the page lets the sandbox start, and no other code', () => {
+  assert.equal(/script-src ([^;]*)/.exec(POLICY)![1], "'self' 'wasm-unsafe-eval'")
+})
+
+test('the model goes by what is set up, DeepSeek first', () => {
+  const name = (m: Partial<Config['model']>) => openModel({ ...NONE, ...m }, 'en')?.name
+  assert.equal(name({}), undefined)
+  assert.equal(name({ deepseek: { key: 'd' } }), 'deepseek-flash')
+  assert.equal(name({ deepseek: { key: 'd', model: 'deepseek-v4-pro' } }), 'deepseek-v4-pro')
+  assert.equal(name({ claude: { key: 'c' } }), 'claude-sonnet-5-6')
+  assert.equal(name({ other: { baseURL: 'http://127.0.0.1:11434/v1', model: 'at-home' } }), 'at-home') // no key needed
+  assert.equal(name({ other: { baseURL: 'http://127.0.0.1:11434/v1' } }), undefined)
+  const both = { deepseek: { key: 'd' }, claude: { key: 'c' } }
+  assert.equal(name(both), 'deepseek-flash')
+  assert.equal(name({ ...both, use: 'claude' }), 'claude-sonnet-5-6')
+  assert.equal(name({ use: 'deepseek' }), undefined)
+})
+
+// --- Setting up a model on screen ------------------------------------------------------------
+
+/** A model service that knows one key. Remembers what it was sent. */
+async function service(key: string, says = '## Hello\n') {
+  const seen: { key?: string; body: any }[] = []
+  const server = createServer(async (request, response) => {
+    let raw = ''
+    for await (const part of request) raw += part
+    const got = request.headers.authorization?.replace('Bearer ', '')
+    seen.push({ key: got, body: JSON.parse(raw) })
+    if (got !== key) return response.writeHead(401).end(`{"error":{"message":"your key ${got} is wrong"}}`)
+    response.writeHead(200, { 'content-type': 'text/event-stream' })
+    response.end(
+      `data: ${JSON.stringify({ choices: [{ delta: { content: says }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`,
+    )
+  })
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+  cleanup.push(() => new Promise((r) => server.close(r)))
+  return { baseURL: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, seen }
+}
+
+test('a model can be set up on screen, and is used at once and after a restart', async () => {
+  const dir = await folder()
+  const api = await service('a-very-secret-key-1234')
+  const city = await start(settings(dir))
+  const { events, port } = visit(city, 'main')
+  await until(() => events.length > 0)
+  assert.equal(events[0].t === 'hello' && events[0].open, false)
+  assert.equal((events[0] as any).app.settings, true)
+  port.ask('Anything')
+  await until(() => events.some((e) => e.t === 'fail'))
+
+  const form = { use: 'other', baseURL: api.baseURL, model: 'm', key: 'a-very-secret-key-1234' }
+  const wrong = await call(city, '/api/settings/test', { ...form, key: 'another-secret-key-5678' })
+  assert.deepEqual([wrong.status, wrong.body.ok], [200, false])
+  assert.match(wrong.body.message, /does not accept the key/)
+  assert.match(wrong.body.reason, /your key … is wrong/) // the reason, without the key in it
+  const right = await call(city, '/api/settings/test', form)
+  assert.equal(right.body.ok, true)
+  assert.equal((await call(city, '/api/settings')).body.model, null) // trying is not saving
+
+  const saved = await call(city, '/api/settings', form)
+  assert.deepEqual([saved.status, saved.body.use, saved.body.model], [200, 'other', 'm'])
+  assert.deepEqual(saved.body.providers.other.key, { end: '1234', from: 'saved' })
+  assert.doesNotMatch(JSON.stringify(saved.body), /secret/)
+  // Windows has no such modes. There, the folder of the user decides.
+  if (process.platform !== 'win32')
+    assert.equal(((await stat(join(dir, 'settings.json'))).mode & 0o777).toString(8), '600')
+  await until(() => events.some((e) => e.t === 'update' && e.open && (e.app as any).model === 'm'))
+  port.ask('Anything')
+  await until(() => events.some((e) => e.t === 'finish' && e.last?.source === '## Hello\n'))
+
+  // Another name, same key: it does not have to be typed again.
+  assert.equal((await call(city, '/api/settings', { use: 'other', baseURL: api.baseURL, model: 'n' })).body.model, 'n')
+  assert.equal(
+    api.seen.every((s) => /secret/.test(s.key!)),
+    true,
+  )
+  port.close()
+  await city.close()
+
+  const again = await start(settings(dir))
+  assert.equal((await call(again, '/api/settings')).body.model, 'n')
+  assert.equal(
+    (await call(again, '/api/settings', { use: 'other', baseURL: api.baseURL, model: 'n', forget: true })).body
+      .providers.other.key,
+    null,
+  )
+})
+
+test('a saved key never goes to another address', async () => {
+  const dir = await folder()
+  const mine = await service('a-very-secret-key-1234')
+  const theirs = await service('whatever')
+  const city = await start(
+    settings(dir, {
+      model: { ...NONE, other: { key: 'key-from-the-environment', baseURL: mine.baseURL, model: 'm' } },
+    }),
+  )
+  assert.deepEqual((await call(city, '/api/settings')).body.providers.other.key, { end: 'ment', from: 'env' })
+  await call(city, '/api/settings/test', { use: 'other', baseURL: theirs.baseURL, model: 'm' })
+  await call(city, '/api/settings', { use: 'other', baseURL: mine.baseURL, model: 'm', key: 'a-very-secret-key-1234' })
+  await call(city, '/api/settings/test', { use: 'other', baseURL: theirs.baseURL, model: 'm' })
+  await call(city, '/api/settings', { use: 'other', baseURL: theirs.baseURL, model: 'm' })
+  await call(city, '/api/settings/test', { use: 'other', baseURL: theirs.baseURL, model: 'm' })
+  assert.equal(theirs.seen.length, 3)
+  assert.deepEqual(
+    theirs.seen.map((s) => s.key),
+    [undefined, undefined, undefined],
+  )
+  await city.close()
+  const again = await start(
+    settings(dir, {
+      model: { ...NONE, other: { key: 'key-from-the-environment', baseURL: mine.baseURL, model: 'm' } },
+    }),
+  )
+  assert.equal((await call(again, '/api/settings')).body.providers.other.key, null)
+})
+
+/** DeepSeek as a whole: a model that searches before it writes, and the search. */
+async function deepseek(key: string, answers: Record<string, string>) {
+  const seen: { path: string; body: any }[] = []
+  const server = createServer(async (request, response) => {
+    let raw = ''
+    for await (const part of request) raw += part
+    const body = JSON.parse(raw)
+    seen.push({ path: request.url!, body })
+    if (request.headers.authorization !== `Bearer ${key}`)
+      return response.writeHead(401).end('{"error":{"message":"no"}}')
+    if (request.url === '/v1/tools/search') {
+      const result = {
+        rerank_score: 2,
+        title: '甲市前三季度旅游',
+        url: 'https://a.example/1',
+        snippet: '接待游客',
+        summary: '甲市接待游客 5,200 万人次',
+        content: '',
+        site_name: '甲市日报',
+        site_icon: null,
+        date: '2026-10-28T12:00:00Z',
+        authority: 3,
+      }
+      return response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ results: [result] }))
+    }
+    const ask = body.messages[1].content
+    const delta =
+      ask === '在吗？'
+        ? { content: '好' }
+        : body.tools && body.messages.at(-1).role !== 'tool'
+          ? {
+              tool_calls: [
+                {
+                  index: 0,
+                  id: 'c1',
+                  type: 'function',
+                  function: { name: 'web_search', arguments: '{"query":"甲市 旅游"}' },
+                },
+              ],
+            }
+          : { content: Object.entries(answers).find(([k]) => ask.endsWith(k))?.[1] ?? '## 没有\n' }
+    response.writeHead(200, { 'content-type': 'text/event-stream' })
+    response.end(`data: ${JSON.stringify({ choices: [{ delta, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`)
+  })
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+  cleanup.push(() => new Promise((r) => server.close(r)))
+  return { baseURL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, seen }
+}
+
+test('with a DeepSeek key the model searches the web, and what it found is there after a restart', async () => {
+  const dir = await folder()
+  const api = await deepseek('the-deepseek-key-1234', { 甲市的旅游: '## 甲市接待 5,200 万人次[^1]\n' })
+  const own = { model: { ...NONE, deepseek: { baseURL: api.baseURL } }, search: 'on' as const }
+  const city = await start(settings(dir, own))
+  assert.equal((await call(city, '/api/settings')).body.search, 'needs-key')
+  const form = { use: 'deepseek', key: 'the-deepseek-key-1234' }
+  const tried = await call(city, '/api/settings/test?lang=zh-CN', form)
+  assert.deepEqual([tried.body.ok, tried.body.search], [true, 'ok'])
+  assert.equal((await call(city, '/api/settings', form)).body.search, 'ready')
+
+  const { events, port, steps } = visit(city, unique, { lang: 'zh-CN' })
+  await until(() => events.length > 0)
+  assert.equal((events[0] as any).app.search, true)
+  port.ask('甲市的旅游', {})
+  await until(() => events.some((e) => e.t === 'finish' && e.count === 1))
+  assert.deepEqual(
+    events.filter((e) => e.t === 'doing'),
+    [
+      { t: 'doing', what: '搜索「甲市 旅游」' },
+      { t: 'doing', what: null },
+    ],
+  )
+  const page = {
+    n: 1,
+    url: 'https://a.example/1',
+    title: '甲市前三季度旅游',
+    site: '甲市日报',
+    date: '2026-10-28',
+    text: '甲市接待游客 5,200 万人次',
+  }
+  assert.deepEqual(
+    steps()[0].pages?.map((p) => ({ ...p, text: p.text!.split('\n').at(-1) })),
+    [page],
+  )
+  assert.deepEqual(
+    api.seen.filter((s) => s.path === '/v1/tools/search').map((s) => s.body),
+    [
+      { query: '今天的新闻', count: 8 },
+      { query: '甲市 旅游', count: 8 },
+    ],
+  )
+
+  port.ask('甲市的旅游', {}, { search: false })
+  await until(() => events.some((e) => e.t === 'finish' && e.count === 2))
+  assert.equal(api.seen.at(-1)!.body.tools, undefined)
+  port.close()
+  await tick(100)
+  await city.close()
+
+  const again = visit(await start(settings(dir, own)), unique, { lang: 'zh-CN' })
+  await until(() => again.events.length > 0)
+  assert.deepEqual(
+    again.steps().map((s) => s.pages?.map((p) => p.site)),
+    [['甲市日报'], ['甲市日报']], // the second one was written without a search, and quotes the first
+  )
+})
+
+test('the DeepSeek key is not taken to a search it does not belong to', () => {
+  const key = 'k'
+  const find = (deepseek: object, mode?: 'on' | 'off') => Boolean(openSearch({ ...NONE, deepseek }, mode, 'en'))
+  assert.equal(find({ key }), true)
+  assert.equal(find({ key, baseURL: 'https://api.deepseek.com/beta' }), true)
+  assert.equal(find({ key }, 'off'), false)
+  assert.equal(find({}, 'on'), false)
+  assert.equal(find({ key, baseURL: 'http://gpu-1:8000/v1' }), false)
+  assert.equal(find({ key, baseURL: 'https://api.deepseek.com.evil.example' }), false)
+  assert.equal(find({ key, baseURL: 'http://gpu-1:8000/v1' }, 'on'), true)
+})
+
+test('only someone at this computer can change the settings', async () => {
+  const dir = await folder()
+  const city = await start(settings(dir))
+  const form = { use: 'deepseek', key: 'k' }
+  const status = async (headers: Record<string, string>, body: unknown = form) =>
+    (await call(city, '/api/settings', body, headers)).status
+  assert.equal(await status({ origin: 'https://evil.example' }), 403)
+  assert.equal(await status({ 'content-type': 'text/plain' }), 403) // what a form on another page could send without asking
+  assert.equal(await status({ 'x-forwarded-for': '203.0.113.7' }), 403) // came through a proxy
+  assert.equal(await status({ host: 'evil.example', origin: 'http://evil.example' }), 403) // a name that points here
+  assert.equal((await call(city, '/api/settings', undefined, { 'sec-fetch-site': 'cross-site' })).status, 403)
+  assert.equal((await call(city, '/api/health', undefined, { host: 'evil.example' })).status, 403)
+  assert.equal((await call(city, '/api/health', undefined, { host: `localhost:${city.port}` })).status, 200)
+  assert.equal((await call(city, '/api/settings')).body.model, null)
+  for (const bad of [
+    { use: 'gpt' },
+    { use: 'other', baseURL: 'file:///etc/passwd' },
+    { use: 'deepseek', key: '有中文' },
+    'x',
+  ])
+    assert.equal(await status({}, bad), 400)
+  assert.equal(await status({}), 200)
+
+  const socket = (origin: string, host: string) =>
+    new Promise<number>((done, fail) => {
+      const r = request({
+        host: '127.0.0.1',
+        port: city.port,
+        path: '/ws?chat=main',
+        headers: {
+          host,
+          origin,
+          connection: 'Upgrade',
+          upgrade: 'websocket',
+          'sec-websocket-version': '13',
+          'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==',
+        },
+      })
+      r.on('response', (response) => done(response.statusCode!))
+      r.on('upgrade', (_r, s) => (s.destroy(), done(101)))
+      r.on('error', fail)
+      r.end()
+    })
+  assert.equal(await socket(`http://127.0.0.1:${city.port}`, `127.0.0.1:${city.port}`), 101)
+  assert.equal(await socket(`http://evil.example:${city.port}`, `evil.example:${city.port}`), 403)
+
+  const fixed = await start(settings(await folder(), { settingsFile: undefined }))
+  assert.equal((await call(fixed, '/api/settings')).status, 404)
+})

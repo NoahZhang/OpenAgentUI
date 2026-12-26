@@ -1,0 +1,16 @@
+# Changelog
+
+What changes for people who use the packages. The three of them always have the same version. Before 1.0, a new minor version may break something, and says so here.
+
+## Unreleased
+
+The first public version.
+
+- A format of Markdown with formulas in LaTeX, components and script, compiled to JavaScript while it arrives and run in QuickJS, with limits on time, memory and size.
+- Conversations for one interface that every request changes, and for chats with a thread of answers: editing, trying again, stopping, undoing, one repair, history.
+- 32 standard components for React 19, among them charts and heat maps, relation graphs that arrange themselves, tables that can be sorted, timelines and controls. SVG drawings with events. HTML pages in a closed frame, when allowed.
+- Origins of numbers: from data, calculated, estimated, from a web page, or made up.
+- Connections to DeepSeek, Claude and services with the OpenAI chat format. Web search with DeepSeek, pictures with Openverse, tools of your own.
+- English and Chinese.
+- An app for big screens, in `apps/screen`: a scene as large as the screen, panels around it, and a tour while nobody is there.
+- Examples: a chat about a city, a playground, and a minimal chat.

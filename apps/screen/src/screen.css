@@ -1,0 +1,669 @@
+/* One screen, seen from metres away. All sizes are in rem, and a rem goes with the size of the
+   screen, so the same picture comes out on a laptop and on a wall of 4K panels.
+   Amber: things the operator presses. Blue: data. */
+html {
+  font-size: max(11px, min(1.75vh, 0.985vw));
+}
+body {
+  margin: 0;
+  background: var(--color-background-body, #080a0d);
+}
+html:lang(en) .screen {
+  --font-family-body: "IBM Plex Sans", system-ui, sans-serif;
+  --font-family-heading: var(--font-family-body);
+}
+.screen {
+  /* Between things, and to the edge of the screen */
+  --edge: 1rem;
+  --side: 24.5vw;
+  --head: 4.75rem;
+  --foot: 7rem;
+  --oaui-num: "IBM Plex Sans", var(--font-family-body);
+  --oaui-up: #4cc38a;
+  --oaui-down: #ff8a6b;
+  position: relative;
+  height: 100dvh;
+  overflow: hidden;
+  isolation: isolate;
+  color: var(--color-text-primary);
+  background: var(--color-background-body);
+  font-family: var(--font-family-body);
+  font-size: 0.9375rem;
+  line-height: 1.6;
+  color-scheme: dark;
+}
+.screen :is(button, input, a):where(:not(.oaui *)):focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* --- What a model fills. The scene lies behind everything, and the rest has its place in a grid. */
+.screen > .oaui {
+  position: relative;
+  box-sizing: border-box;
+  height: 100%;
+  padding: 0 var(--edge) var(--edge);
+  display: grid;
+  gap: 0 var(--edge);
+  /* The rows without a name are for what stands in none of the four places. It should not, but it must not be lost. */
+  grid-template:
+    [head] var(--head) [body] auto [scene] minmax(0, 1fr) repeat(3, auto) [foot] calc(var(--foot) - var(--edge)) [end] /
+    var(--side) minmax(0, 1fr) var(--side);
+}
+.screen > .oaui > * {
+  grid-column: 2;
+  align-self: end;
+  z-index: 1;
+  /* Only fades in. The frame measures what covers the scene, and something on its way is not where it will be. */
+  animation-name: screen-in;
+}
+@keyframes screen-in {
+  from {
+    opacity: 0;
+  }
+}
+.screen > .oaui > .screen-scene {
+  position: absolute;
+  inset: 0;
+  /* Or it would only get the part of the grid it stands in, and only as much of that as it needs. */
+  grid-area: auto;
+  align-self: stretch;
+  z-index: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  animation: none;
+  /* It is the largest thing there is, and so are the letters in it. */
+  --font-size-sm: 1rem;
+  --oaui-text: 1em;
+  font-size: 1.15rem;
+}
+/* The scene fades out towards what stands above and below it, or nobody could read the letters there. */
+.screen-scene::before,
+.screen-scene::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+  height: calc(var(--covered-top) + 2.5rem);
+  background: linear-gradient(var(--color-background-body) calc(100% - 5.5rem), transparent);
+  pointer-events: none;
+}
+.screen-scene::after {
+  inset: auto 0 0;
+  height: calc(var(--covered-bottom) + 1.5rem);
+  background: linear-gradient(transparent, var(--color-background-body) 5.5rem);
+}
+.screen-whole {
+  position: absolute;
+  inset: 0;
+  isolation: isolate; /* a map has layers of its own */
+  display: flex;
+}
+.screen-whole > * {
+  flex: 1;
+  min-width: 0;
+}
+/* Buttons at the edge of the map would be below a panel. A wheel and two fingers do the same. */
+.screen-whole .maplibregl-ctrl-top-right {
+  display: none;
+}
+.screen-scene > :is(.oaui-chart, .oaui-drawing) {
+  flex: 1 1 0;
+  min-height: 0;
+  box-sizing: border-box;
+  padding: var(--edge) calc(var(--edge) * 2);
+  z-index: 2;
+}
+.screen-scene .oaui-chart-body {
+  flex: 1 1 0;
+  min-height: 0;
+}
+.screen-scene > .oaui-graph {
+  justify-content: center;
+}
+.screen-scene > .oaui-drawing {
+  width: 100%;
+  max-width: none;
+  max-height: none;
+}
+
+/* The heading of the document says what it all comes to, between the name and the time. */
+.screen > .oaui > :is(.oaui-h1, .oaui-h2) {
+  grid-row: head;
+  align-self: center;
+  margin: 0;
+  text-align: center;
+  font-size: 1.85rem;
+  line-height: 1.2;
+  pointer-events: none;
+}
+.screen > .oaui > .screen-top {
+  grid-row: body;
+  align-self: start;
+  --covers: top;
+  --font-size-sm: 0.95rem;
+  display: flex;
+  justify-content: space-evenly;
+  gap: var(--edge);
+  padding-block: 0.35rem 0.6rem;
+  text-align: center;
+  pointer-events: none;
+}
+.screen-top :is(a, button, [title]) {
+  pointer-events: auto;
+}
+.screen-top :is(.oaui-stat-label, .oaui-delta) {
+  justify-content: center;
+}
+.screen-top .oaui-stat-value {
+  font-size: 2.4rem;
+}
+
+/* --- Left and right. A panel is as tall as what is in it, and charts share what is left. */
+.screen > .oaui > .screen-side {
+  grid-row: body / end;
+  align-self: stretch;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--edge);
+  overflow: hidden auto;
+  scrollbar-width: none;
+}
+.screen > .oaui > .screen-left {
+  grid-column: 1;
+  --covers: left;
+}
+.screen > .oaui > .screen-right {
+  grid-column: 3;
+  --covers: right;
+}
+/* What cannot get smaller keeps its size. */
+.screen-side > * {
+  flex: none;
+  background: color-mix(in srgb, var(--color-background-card) 91%, transparent);
+}
+.screen-side > :not(.oaui-panel) {
+  padding: var(--spacing-3) var(--spacing-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-container);
+}
+.screen-side .oaui-panel-body {
+  min-height: 0;
+}
+.screen-side > .oaui-panel:has(.oaui-panel-body > .oaui-scroll) {
+  flex: 0 1 auto;
+  min-height: 9rem;
+}
+.screen-side > .oaui-panel:has(.oaui-panel-body > :is(.oaui-chart, .oaui-part, .oaui-drawing)) {
+  flex: 1 1 14rem;
+  min-height: 12rem;
+  max-height: 24rem;
+}
+.screen-side .oaui-panel-body > .oaui-scroll {
+  flex: 0 1 auto;
+}
+.screen-side .oaui-panel-body > .oaui-chart,
+.screen-side .oaui-panel-body > .oaui-chart .oaui-chart-body {
+  flex: 1 1 0;
+  min-height: 0;
+}
+.screen-side .oaui-panel-head h3::before {
+  content: "";
+  display: inline-block;
+  width: 0.22rem;
+  height: 0.95em;
+  margin-inline-end: 0.55rem;
+  vertical-align: -0.1em;
+  border-radius: 1px;
+  background: var(--color-data-categorical-blue);
+}
+
+.screen-empty {
+  grid-row: scene;
+  margin: auto;
+  color: var(--color-text-secondary);
+  font-size: 1.3rem;
+}
+
+/* --- The name and the time */
+.screen-head {
+  --covers: top;
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 2;
+  box-sizing: border-box;
+  height: var(--head);
+  padding-inline: calc(var(--edge) + 0.25rem);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  pointer-events: none;
+}
+.screen-head > * {
+  max-width: var(--side);
+}
+.screen-head :is(h1, p) {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.screen-head h1 {
+  color: var(--color-text-primary);
+  font-size: 1.3rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+.screen-head > :last-child {
+  text-align: end;
+}
+.screen-head .screen-time {
+  color: var(--color-text-primary);
+  font: 600 1.45rem / 1.3 var(--oaui-num);
+  font-variant-numeric: tabular-nums;
+}
+.screen-head span {
+  margin-inline-start: 0.9em;
+}
+.screen-head [data-stale] {
+  color: var(--color-text-warning);
+}
+
+/* --- What to say. The room for it stays free, so that the scene does not move when it comes and goes. */
+.screen-foot {
+  --covers: bottom;
+  position: absolute;
+  inset: auto calc(var(--side) + var(--edge) * 2) 0;
+  z-index: 3;
+  height: var(--foot);
+  pointer-events: none;
+}
+.dock {
+  position: absolute;
+  inset: auto 0 var(--edge);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  pointer-events: auto;
+  transition: opacity 0.35s;
+}
+.dock-status {
+  justify-self: center;
+  max-width: 100%;
+  margin: 0;
+  padding: 0.15rem 0.9rem;
+  box-sizing: border-box;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text-accent);
+  background: color-mix(in srgb, var(--color-background-card) 90%, transparent);
+  border-radius: 99px;
+}
+.dock-status:empty {
+  display: none;
+}
+.dock form {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.25rem 0.3rem 0.25rem 0.9rem;
+  border: 1.5px solid var(--color-accent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--color-background-card) 96%, transparent);
+}
+.dock form:has(.dock-mic) {
+  padding-left: 0.3rem;
+}
+.dock form:focus-within {
+  box-shadow: 0 0 0 3px rgba(255, 176, 32, 0.2);
+}
+.dock input {
+  flex: 1;
+  min-width: 0;
+  height: 2.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: 500 1.0625rem var(--font-family-body);
+}
+/* The frame around all of it says so already. */
+.dock form input:focus-visible {
+  outline: none;
+}
+.dock input::placeholder {
+  color: #7c8797;
+}
+.dock-mic {
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-background-muted);
+  color: var(--color-text-accent);
+  cursor: pointer;
+}
+.dock-mic .icon {
+  width: 1.3rem;
+}
+.dock-mic[aria-pressed="true"] {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  animation: listen 1.2s ease-in-out infinite alternate;
+}
+@keyframes listen {
+  to {
+    box-shadow: 0 0 0 6px rgba(255, 176, 32, 0.25);
+  }
+}
+.dock-online {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 2.1rem;
+  padding: 0 0.85rem 0 0.7rem;
+  border: 1px solid var(--color-border-emphasized);
+  border-radius: 99px;
+  background: none;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+.dock-online .icon {
+  width: 1.05rem;
+}
+.dock-online[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  color: var(--color-text-accent);
+}
+.screen .dock-go {
+  flex: none;
+  min-width: 4.5rem;
+  height: 2.5rem;
+  padding: 0 1.1rem;
+  border: 0;
+  border-radius: 5px;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+.screen .dock-go:disabled {
+  background: var(--color-background-muted);
+  color: var(--color-text-secondary);
+  cursor: default;
+}
+.dock-row {
+  display: flex;
+  gap: 0.75rem;
+}
+.dock-hints {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+  /* There is more to the right. */
+  mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+  padding-inline-end: 2.5rem;
+}
+.dock-row button {
+  flex: none;
+  height: 2.1rem;
+  border: 1px solid var(--color-border-emphasized);
+  background: color-mix(in srgb, var(--color-background-card) 90%, transparent);
+  color: var(--color-text-primary);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dock-row button:hover:not(:disabled) {
+  border-color: var(--color-accent);
+}
+.dock-row button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.dock-hints button {
+  padding: 0 0.95rem;
+  border-radius: 99px;
+}
+/* This row scrolls and would cut off a frame around them. */
+.dock-hints button:focus-visible {
+  outline-offset: -2px;
+}
+.dock-tools {
+  display: flex;
+  gap: 0.35rem;
+}
+.dock-tools button {
+  min-width: 2.1rem;
+  padding: 0 0.45rem;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+}
+.dock-tools :is([aria-pressed="true"], [data-call]) {
+  border-color: var(--color-accent);
+  color: var(--color-text-accent);
+}
+
+/* Nobody is there: only what the screen is about. The next key still gets into the input. */
+.screen[data-away],
+.screen[data-away] * {
+  cursor: none !important;
+}
+.screen[data-away] .dock {
+  opacity: 0;
+  pointer-events: none;
+}
+.tour {
+  position: absolute;
+  inset: auto 0 calc(var(--edge) * 1.5);
+  margin: 0;
+  padding: 0;
+  display: flex;
+  justify-content: center;
+  gap: 0.4rem 1.6rem;
+  list-style: none;
+  color: var(--color-text-secondary);
+  font-size: 1rem;
+  white-space: nowrap;
+  animation: screen-in 0.6s 0.3s both;
+}
+.tour li {
+  padding-bottom: 0.3rem;
+  border-bottom: 2px solid transparent;
+  transition: color 0.4s;
+}
+.tour [data-on] {
+  color: var(--color-text-primary);
+  border-color: var(--color-data-categorical-blue);
+}
+
+/* How it is made lies on top of the right column. */
+.screen > .making {
+  position: absolute;
+  z-index: 4;
+  inset: var(--head) var(--edge) var(--edge) auto;
+  width: max(var(--side), 24rem);
+  border: 1px solid var(--color-border-emphasized);
+  border-radius: var(--radius-container);
+  box-shadow: 0 0 40px rgba(0, 0, 0, 0.6);
+}
+.screen > .making pre {
+  scrollbar-width: thin;
+  scrollbar-color: #37424f transparent;
+}
+
+/* --- Two screens side by side: each side has two columns, and the first panel is the tall one if one is left over. */
+@media (min-aspect-ratio: 5 / 2) {
+  .screen {
+    --side: 28.5vw;
+  }
+  .screen > .oaui > .screen-side {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-auto-rows: minmax(0, 1fr);
+  }
+  .screen-side > :first-child:nth-last-child(odd) {
+    grid-row: span 2;
+  }
+  .screen-side > :only-child {
+    grid-column: span 2;
+  }
+  .screen-side > * {
+    align-self: start;
+    max-height: 100%;
+  }
+  .screen-side > .oaui-panel:has(.oaui-panel-body > :is(.oaui-chart, .oaui-part, .oaui-drawing)) {
+    align-self: stretch;
+    max-height: min(100%, 28rem); /* four bars over the whole height would be beams */
+  }
+  .screen > .oaui > .screen-top {
+    --font-size-sm: 1.05rem;
+  }
+  .screen-top .oaui-stat-value {
+    font-size: 2.8rem;
+  }
+}
+
+/* --- Upright: the same things, with left and right below the scene. */
+@media (max-aspect-ratio: 1 / 1) {
+  html {
+    font-size: max(11px, min(1.05vh, 1.8vw));
+  }
+  .screen {
+    --head: 8.2rem;
+  }
+  .screen > .oaui {
+    grid-template:
+      [head] var(--head) [body] auto [scene] minmax(0, 1fr) repeat(3, auto) [sides] minmax(0, 1.1fr) [foot] var(--foot) [end] /
+      minmax(0, 1fr) minmax(0, 1fr);
+    padding-bottom: 0;
+  }
+  .screen > .oaui > * {
+    grid-column: 1 / -1;
+  }
+  .screen > .oaui > :is(.oaui-h1, .oaui-h2) {
+    align-self: end;
+    padding-bottom: 0.5rem;
+  }
+  .screen-head {
+    height: calc(var(--head) - 3.6rem);
+  }
+  .screen-head > * {
+    max-width: 48%;
+  }
+  .screen > .oaui > .screen-side {
+    grid-row: sides;
+    --covers: bottom;
+  }
+  .screen > .oaui > .screen-left {
+    grid-column: 1;
+  }
+  .screen > .oaui > .screen-right {
+    grid-column: 2;
+  }
+  .screen-foot {
+    inset-inline: var(--edge);
+  }
+  .screen > .making {
+    top: auto;
+    left: var(--edge);
+    width: auto;
+    height: 45%;
+    bottom: var(--foot);
+  }
+}
+
+/* --- A phone, or a small window: one below the other, and it scrolls. */
+@media (max-width: 760px) {
+  html {
+    font-size: 15px;
+  }
+  .screen {
+    --head: 4rem;
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+  .screen > .oaui {
+    display: flex;
+    flex-direction: column;
+    gap: var(--edge);
+    height: auto;
+    padding: 0 var(--edge) calc(var(--foot) + var(--edge));
+  }
+  .screen > .oaui > :is(.oaui-h1, .oaui-h2) {
+    order: -2;
+    align-self: stretch;
+    padding: calc(var(--head) + 0.5rem) 0 0;
+    font-size: 1.4rem;
+  }
+  .screen > .oaui > .screen-scene {
+    position: relative;
+    order: -1;
+    inset: auto;
+    flex: none;
+    height: 60vh;
+    margin-inline: calc(-1 * var(--edge));
+    padding: 0 !important;
+  }
+  .screen-scene::before,
+  .screen-scene::after {
+    display: none;
+  }
+  .screen > .oaui > .screen-top {
+    flex-wrap: wrap;
+    align-self: stretch;
+  }
+  .screen > .oaui > .screen-side {
+    align-self: stretch;
+    overflow: visible;
+  }
+  .screen-side > .oaui-panel:has(.oaui-panel-body > *) {
+    flex: none;
+    max-height: none;
+  }
+  .screen-side .oaui-panel-body > .oaui-chart .oaui-chart-body {
+    flex-basis: 14rem;
+  }
+  .screen > .oaui > :is(.screen-top, .screen-side),
+  .screen-head,
+  .screen-foot {
+    --covers: none;
+  }
+  .screen-head {
+    height: var(--head);
+  }
+  .screen-foot {
+    position: fixed;
+    inset: auto 0 0;
+    background: linear-gradient(transparent, var(--color-background-body) 30%);
+  }
+  .dock {
+    inset-inline: var(--edge);
+  }
+  .screen > .making {
+    position: fixed;
+    height: 60%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .screen *,
+  .screen *::before {
+    animation: none !important;
+    transition: none !important;
+  }
+}

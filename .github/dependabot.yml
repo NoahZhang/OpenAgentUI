@@ -1,0 +1,20 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      small:
+        update-types: [minor, patch]
+    ignore:
+      # These versions are fixed, because charts and controls have to be looked at after a change.
+      - dependency-name: "@astryxdesign/*"
+      - dependency-name: "@antv/gpt-vis"
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

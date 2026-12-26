@@ -1,0 +1,12 @@
+node_modules/
+dist/
+dist-*/
+release/
+data/
+.vite/
+.env
+.env.local
+*.log
+*.tsbuildinfo
+.DS_Store
+.idea/

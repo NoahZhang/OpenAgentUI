@@ -1,0 +1,52 @@
+{
+  "name": "@openagentui/react",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Draws the interfaces of @openagentui/core with React, with a standard set of components: charts, tables, graphs, controls, drawings.",
+  "keywords": [
+    "generative-ui",
+    "agent-ui",
+    "react",
+    "llm",
+    "ai",
+    "streaming",
+    "chat",
+    "dashboard",
+    "charts",
+    "components"
+  ],
+  "license": "MIT",
+  "author": "OpenAgentUI contributors",
+  "homepage": "https://github.com/NoahZhang/OpenAgentUI#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/NoahZhang/OpenAgentUI.git",
+    "directory": "packages/react"
+  },
+  "bugs": "https://github.com/NoahZhang/OpenAgentUI/issues",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./catalog": "./src/catalog.ts",
+    "./style.css": "./src/style.css"
+  },
+  "sideEffects": [
+    "*.css",
+    "./src/worker.ts"
+  ],
+  "dependencies": {
+    "@antv/g2": "^5.4.8",
+    "@antv/gpt-vis": "1.6.0",
+    "@astryxdesign/core": "0.7.32",
+    "@openagentui/core": "0.1.0",
+    "@stylexjs/stylex": "^0.19.0",
+    "katex": "^0.19.2"
+  },
+  "peerDependencies": {
+    "react": ">=19",
+    "react-dom": ">=19"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -1,0 +1,137 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { addsUp, type Item, makeOneWhole, sayHow, together } from '../src/chart-together.ts'
+import { componentWords } from '../src/words/index.ts'
+
+type Row = Record<string, unknown>
+type Slice = Item & { category: string }
+
+const SALES = [
+  { store: 'River', day: '1 March', sales: 320 },
+  { store: 'Bay', day: '1 March', sales: 280 },
+  { store: 'River', day: '2 March', sales: 350 },
+]
+
+/** The way the chart hands its rows over. */
+const slices = (rows: Row[], adds = true, x = 'store', y = 'sales') =>
+  together(
+    rows.map((r, $row): Slice => ({ category: String(r[x]), value: r[y] as number, $row })),
+    rows,
+    (d) => d.category,
+    () => y,
+    () => adds,
+  )
+
+test('rates, shares and averages make no total', () => {
+  for (const unit of ['%', '‰', '°C', '元/杯', 'km/h', '倍', '岁', 'yen per cup', 'dB', 'bpm'])
+    assert.ok(!addsUp(unit, ['value']), unit)
+  for (const unit of ['元', 't', '万人', 'people', 'persons', undefined]) assert.ok(addsUp(unit, ['value']), unit)
+  for (const name of [
+    ...[
+      '客单价',
+      '成交价',
+      '房价（万元）',
+      '价格',
+      '入住率',
+      '人均消费',
+      '中位数',
+      '百分比',
+      '占比',
+      '同比增长',
+      '男女比',
+    ],
+    ...['涨跌幅', '风速', '最高气温', '温度(℃)', '满意度', '完成进度', '年龄', '城市排名'],
+    ...['avgPrice', 'unit_price', 'growth_rate', 'Share of sales', 'temp', 'roomOccupancy', 'AQI', 'CTR', 'Age'],
+  ])
+    assert.ok(!addsUp(undefined, ['value', name]), name)
+  // Only whole words count, and only where they say what the number is.
+  for (const name of [
+    ...['销售额', '客流', '总价', '评价', '评价数', '降价次数', '价值', '活跃用户', '季度收入', '信用额度', '总长度'],
+    ...['温室气体', '高温天数', '温度计销量', '对比组人数', '高速公路里程'],
+    ...['sales', 'cost', 'totalPrice', 'total_price', 'Shared bikes', 'separate', 'attempts', 'usage', 'graph'],
+  ])
+    assert.ok(addsUp('', [name]), name)
+})
+
+test('rows with one place are one item, and all others stay as they are', () => {
+  const { items, made, how } = slices(SALES)
+  assert.equal(how, 'sum')
+  assert.deepEqual(items, [
+    { category: 'River', value: 670, $row: 3, how: 'sum', of: 2 },
+    { category: 'Bay', value: 280, $row: 1 },
+  ])
+  // A press on it picks what both rows say, with the number that people see. Which day would be a guess.
+  assert.deepEqual(made, [{ store: 'River', sales: 670 }])
+  assert.deepEqual([...SALES, ...made][items[0].$row], made[0])
+
+  const single = slices(SALES.slice(0, 2))
+  assert.deepEqual([single.items.map((d) => d.$row), single.made, single.how], [[0, 1], [], undefined])
+  assert.deepEqual(slices([]).items, [])
+})
+
+test('what makes no total is averaged, and written the usual way', () => {
+  const rates = (...values: number[]) =>
+    slices(
+      values.map((sales) => ({ store: 'River', sales })),
+      false,
+    )
+  const { items, made } = rates(80, 90, 85.1)
+  assert.deepEqual(items, [{ category: 'River', value: 85.03, $row: 3, how: 'mean', of: 3 }])
+  assert.deepEqual(made, [{ store: 'River', sales: 85.03 }])
+  assert.equal(rates(0.001, 0.002).items[0].value, 0.0015)
+  assert.equal(rates(1200, 1301).items[0].value, 1251)
+  assert.equal(slices([0.1, 0.2].map((sales) => ({ store: 'River', sales }))).items[0].value, 0.3)
+})
+
+test('what the rows have in common is compared the way that people read it', () => {
+  const { made } = slices([
+    { store: 2024, sales: 1, where: { city: 'A' }, by: { id: 1 }, tags: ['x'], note: null },
+    { store: '2024', sales: 2, where: { city: 'A' }, by: { id: 2 }, tags: ['y'], note: null, more: 1 },
+  ])
+  assert.deepEqual(made, [{ store: 2024, sales: 3, where: { city: 'A' }, note: null }])
+})
+
+test('shares are parts of one whole, unless they are more than that', () => {
+  const shares = (...of: [string, number][]) => of.map(([category, value], $row): Slice => ({ category, value, $row }))
+  assert.ok(makeOneWhole(shares(['farms', 12], ['farms', 8], ['shops', 80]), '%'))
+  assert.ok(makeOneWhole(shares(['farms', 33.4], ['shops', 33.4], ['trade', 33.4]), '%'), 'rounded')
+  const years = shares(['farms', 40], ['shops', 60], ['farms', 38], ['shops', 62])
+  assert.ok(!makeOneWhole(years, '%'))
+  assert.ok(makeOneWhole(years, 'yuan'))
+  assert.ok(makeOneWhole(years))
+  // Trade is a tenth of both years together, but its only row says 20%.
+  assert.ok(makeOneWhole(shares(['farms', 40], ['shops', 60], ['farms', 38], ['shops', 42], ['trade', 20]), '%'))
+})
+
+test('the box at the mouse says how many rows a number is about', () => {
+  const lines = (options: any, d: object) => options.tooltip.items.map((item: any) => item(d))
+  const box = () => ({
+    items: [
+      (d: any) => ({ name: d.category, value: d.value }),
+      (d: any) => ({ name: 'Rate', value: d.rate }),
+      { channel: 'y' },
+    ].slice(0, 2),
+  })
+  const [several, one] = slices(SALES).items
+  for (const [language, said] of [
+    ['en', 'River · Total of 2 rows'],
+    ['zh-CN', 'River · 2 行合计'],
+  ]) {
+    // A single mark holds its own box, and a view has marks in `children`. Some have none.
+    const single: any = { tooltip: box() }
+    const view: any = { children: [{ tooltip: box() }, { tooltip: false }, { tooltip: { items: [{ channel: 'y' }] } }] }
+    for (const options of [single, view]) sayHow(options, componentWords(language).together)
+    for (const mark of [single, view.children[0]]) {
+      assert.deepEqual(lines(mark, { ...several, rate: '40%' }), [
+        { name: said, value: 670 },
+        { name: 'Rate', value: '40%' },
+      ])
+      assert.deepEqual(lines(mark, one)[0], { name: 'Bay', value: 280 })
+    }
+    assert.deepEqual(view.children.slice(1), [{ tooltip: false }, { tooltip: { items: [{ channel: 'y' }] } }])
+  }
+  // Where the number has no name of its own, that is its name.
+  const cell: any = { tooltip: { items: [() => ({ name: '', value: 1 })] } }
+  sayHow(cell, componentWords('zh-CN').together)
+  assert.equal(lines(cell, { how: 'mean', of: 7 })[0].name, '7 行平均')
+})

@@ -1,0 +1,813 @@
+import { Chart as G2Chart, selectPlotArea } from '@antv/g2'
+import { GPTVis } from '@antv/gpt-vis'
+import type { FieldSpec } from '@openagentui/core'
+import { useEffect, useMemo, useRef } from 'react'
+import { numbersApart, type Pen } from '../chart-columns.ts'
+import { axesOf, type Cell, colorsOf, digitsIn, gridOf, nameIn, num, roomInGrid, rowsIn, text } from '../chart-grid.ts'
+import { type Bottom, type Names, namesBelow } from '../chart-names.ts'
+import { notesApart } from '../chart-notes.ts'
+import { growBeside, localNumbers, notes, numbersBeside, numbersOnPale } from '../chart-numbers.ts'
+import { itemsOf, partsOf } from '../chart-parts.ts'
+import { type Bar, drawPiles, notesOnPiles, type Piles, pilesOf } from '../chart-piles.ts'
+import { boxInPlace, boxOnColumns, type Drawn, type Press, pressedRow } from '../chart-press.ts'
+import { type Box, funnelRoom, LINE, type Ruler, radarRoom, type TileName, TO_NAMES, tileName } from '../chart-room.ts'
+import { addsUp, sayHow } from '../chart-together.ts'
+import { type PartExtras, useFormat, useSurface, useWords } from '../context.ts'
+import type { Format } from '../format.ts'
+import { onThemeChange } from '../theme-change.ts'
+import { cancelIdle, whenIdle } from '../when-idle.ts'
+import type { Words } from '../words/index.ts'
+import { useField } from './origin.tsx'
+
+export interface ChartProps extends PartExtras {
+  type: 'column' | 'bar' | 'line' | 'area' | 'pie' | 'radar' | 'scatter' | 'heatmap' | 'funnel' | 'treemap' | 'sankey'
+  data: Record<string, unknown>[]
+  x?: string
+  y?: string | string[]
+  names?: string[]
+  group?: string
+  size?: string
+  stack?: boolean
+  title?: string
+  unit?: string
+  mark?: 'mean' | 'max' | 'min' | 'last'
+  height?: 'sm' | 'md' | 'lg'
+  onPick?: (row: Record<string, unknown>) => void
+}
+
+type Row = Record<string, unknown>
+
+/** Rows with the author's own field names in, the chart library's fixed names out. */
+export function toConfig(
+  p: ChartProps,
+  field: (key: string) => FieldSpec<string> | undefined,
+  words: Pick<Words, 'titled' | 'note'>,
+  format: Format,
+): Record<string, unknown> {
+  const rows = rowsIn(p.data)
+  const { x, ys } = axesOf(p)
+  const nameOf = nameIn(p, field)
+  const unitOf = (y: string) => field(y)?.unit
+  const usable = (label: string) => itemsOf(p, label, nameOf).filter((r) => Number.isFinite(r.value))
+  const grouped = ys.length > 1 || Boolean(p.group)
+
+  switch (p.type) {
+    case 'column':
+    case 'bar': {
+      const data = usable('category')
+      if (!grouped) {
+        const [y] = ys
+        const adds = p.stack || addsUp(p.unit ?? unitOf(y), [y, nameOf(y, 0)])
+        const piles = pilesOf(data as unknown as Bar[], rows, [x, y], adds)
+        if (piles) return { type: p.type, ...piles, annotations: notesOnPiles(p.mark, piles, words, format) }
+      }
+      return {
+        type: p.type,
+        data,
+        ...(grouped ? (p.stack ? { stack: true } : { group: true }) : {}),
+        annotations: notes(p.mark, data, words, format),
+      }
+    }
+    case 'line':
+    case 'area': {
+      const data = usable('time')
+      return {
+        type: p.type,
+        data,
+        ...(p.stack ? { stack: true } : {}),
+        annotations: notes(p.mark, data, words, format),
+      }
+    }
+    case 'pie':
+    case 'funnel': {
+      const { parts, made } = partsOf(p, nameOf, unitOf)
+      return { type: p.type, data: parts, made, ...(p.type === 'pie' ? { innerRadius: 0.62 } : {}) }
+    }
+    case 'radar': {
+      const data = usable('name')
+      // One scale for all axes, so distances can be compared, unless the numbers are worlds apart.
+      const tops = rows
+        .map((_, at) => Math.max(...data.filter((d) => d.$row === at).map((d) => Math.abs(d.value as number)), 0))
+        .filter(Boolean)
+      return { type: 'radar', data, align: Math.max(...tops) / Math.min(...tops) < 8 }
+    }
+    case 'treemap':
+      return { type: 'treemap', data: usable('name') }
+    case 'heatmap': {
+      const { cells, columns, rows, value, made } = gridOf(p, nameOf, unitOf)
+      return { type: 'heatmap', data: cells, columns, rows, value, made }
+    }
+    case 'scatter':
+      return {
+        type: 'scatter',
+        data: rows
+          .map((r, at) => ({
+            $row: at,
+            x: num(r[x]),
+            y: num(r[ys[0]]),
+            ...(p.group ? { group: text(r[p.group]) } : {}),
+            ...(p.size ? { size: num(r[p.size]) } : {}),
+          }))
+          .filter((r) => Number.isFinite(r.x) && Number.isFinite(r.y)),
+        axisXTitle: words.titled(field(x)?.label ?? x, field(x)?.unit),
+        axisYTitle: words.titled(nameOf(ys[0], 0), p.unit ?? unitOf(ys[0])),
+      }
+    case 'sankey':
+      return {
+        type: 'sankey',
+        data: rows.map((r) => ({
+          source: text(r.source),
+          target: text(r.target),
+          value: Number.isFinite(num(r.value)) ? num(r.value) : 1,
+        })),
+      }
+  }
+}
+
+/**
+ * GPT-Vis keeps the G2 chart it makes to itself, but draws it synchronously. Catching it at
+ * that moment is enough to give numbers the local format and to hear clicks.
+ */
+function whileDrawing(prepare: (chart: G2Chart) => void, draw: () => void) {
+  const proto = G2Chart.prototype as unknown as Record<string, unknown>
+  const had = Object.hasOwn(proto, 'render')
+  const original = proto.render as (...a: unknown[]) => unknown
+  proto.render = function (this: G2Chart, ...a: unknown[]) {
+    prepare(this)
+    return original.apply(this, a)
+  }
+  try {
+    draw()
+  } finally {
+    if (had) proto.render = original
+    else delete proto.render
+  }
+}
+
+/** How wide words will be in a chart. A canvas outside of the page does not know its language, and takes other Chinese letters. */
+function ruler(look: Look, weight = 400): Ruler {
+  const pen = new OffscreenCanvas(1, 1).getContext('2d')!
+  pen.font = `${weight} ${look.fontSize}px ${look.fontFamily}`
+  return (line) => pen.measureText(line).width
+}
+
+function penFor(look: Look): Pen {
+  const pen = new OffscreenCanvas(1, 1).getContext('2d')!
+  return (text, letter) => {
+    pen.font = `400 ${letter}px ${look.fontFamily}`
+    pen.textBaseline = 'middle'
+    // The tail of a comma may hang over what is below.
+    const { actualBoundingBoxAscent: up, actualBoundingBoxDescent: down } = pen.measureText(text.replaceAll(',', ''))
+    return { wide: pen.measureText(text).width, up, down }
+  }
+}
+
+/**
+ * Names sit around a ring. The library makes the ring as large as its box and then pushes the names
+ * back over their own lines, so measure them first and leave them the room. Where there is none, use a legend.
+ */
+function roomForNames(options: any, ring: any, look: Look, size: Box) {
+  const theirs = ring.labels?.[0]?.text
+  if (typeof theirs !== 'function' || !Array.isArray(ring.data)) return
+  const say = (d: Row) => String(theirs(d)).replace(': ', ' ')
+  const names = new Map<string, string>(ring.data.map((d: Row) => [String(d.category), say(d)]))
+  const line = { connectorLength: 8, connectorLength2: 8, connectorDistance: 4 }
+  const side = Math.ceil(Math.max(...[...names.values()].map(ruler(look)))) + 26
+  const above = Math.ceil(look.fontSize * 1.8)
+  if (Math.min(size.width - 2 * side, size.height - 2 * above) >= Math.min(size.width, size.height) * 0.5) {
+    // In two columns the names step aside for each other. Around the ring, the ones that touch are left out.
+    Object.assign(ring.labels[0], line, { text: say, position: 'spider', transform: [] })
+    // The engine keeps a fifth of the radius free for names. They have their own room now.
+    ring.coordinate = { ...ring.coordinate, outerRadius: 0.98 }
+    Object.assign(options, {
+      marginLeft: 0,
+      marginRight: 0,
+      marginTop: 0,
+      marginBottom: 0,
+      paddingLeft: side,
+      paddingRight: side,
+      paddingTop: above,
+      paddingBottom: above,
+    })
+    return
+  }
+  ring.labels = []
+  const legend = {
+    color: {
+      position: 'bottom',
+      itemMarker: 'square',
+      layout: { justifyContent: 'center' },
+      labelFormatter: (name: string) => names.get(name) ?? name,
+    },
+  }
+  for (const part of [options, ring]) part.legend = legend
+  Object.assign(options, { marginTop: 4, marginBottom: 0, marginLeft: 0, marginRight: 0 })
+}
+
+/** What stays free along the edges of a radar and of a funnel: letters and lines are a little wider than their measure. */
+const EDGE = 2
+const within = (size: Box): Box => ({ width: size.width - 2 * EDGE, height: size.height - 2 * EDGE })
+
+/** As large a radar as its names leave room for, beside its legend or below it. */
+function aroundRadar(options: any, look: Look, size: Box, format: Format) {
+  const mark = options.children?.[0]
+  const names: string[] = mark?.encode?.position ?? []
+  if (!names.length || !mark.axis) return
+  const legend = { width: 0, height: 0 }
+  if (mark.legend?.color) {
+    const wide = ruler(look)
+    const k = Math.max(1, look.fontSize / LETTERS)
+    const rows = [0]
+    for (const name of new Set<string>(mark.data.map((d: Row) => String(d.group)))) {
+      const item = 10 * k + 10 + wide(name) // with its marker
+      const at = rows[rows.length - 1] && rows[rows.length - 1] + 22 * k
+      if (at && at + item > size.width) rows.push(item)
+      else rows[rows.length - 1] = at + item
+    }
+    legend.width = Math.max(...rows)
+    legend.height = Math.min(rows.length, 3) * look.fontSize * 1.9
+    mark.legend = { ...mark.legend, color: { ...mark.legend.color, size: legend.height, crossPadding: 0 } }
+  }
+  const room = radarRoom(names, legend, size, look.fontSize, ruler(look, 500))
+  Object.assign(options, {
+    margin: EDGE,
+    padding: 0,
+    paddingTop: legend.height,
+    insetTop: room.top - legend.height,
+    insetBottom: room.bottom,
+    insetLeft: room.side,
+    insetRight: room.side,
+  })
+  mark.axis = Object.fromEntries(
+    names.map((_, i) => {
+      const key = `position${i || ''}`
+      return [
+        key,
+        {
+          ...mark.axis[key],
+          title: room.names[i],
+          important: { titleSpacing: room.gaps[i] }, // a theme would win otherwise
+          // The outermost number would sit on top of the axis name, and nobody needs the zero in the middle.
+          // In a small radar the others would sit on top of each other.
+          labelFormatter: (v: unknown, at: number, all: unknown[]) => {
+            const each = Math.ceil((look.fontSize * 1.1 * (all.length - 1)) / room.radius)
+            return at > 0 && at < all.length - 1 && at % each === 0 ? format.compact(v) : ''
+          },
+        },
+      ]
+    }),
+  )
+}
+
+/** The library writes the overall rate across the funnel, and all names on two lines and into their stage, whether they fit or not. */
+function besideFunnel(options: any, look: Look, size: Box, format: Format) {
+  const funnel = options.children?.find((part: any) => part.type === 'interval')
+  const theirs = funnel?.labels?.[0]
+  const rates = funnel?.labels?.at(-1)
+  const data: Row[] = funnel?.data ?? []
+  if (!data.length || typeof rates?.text !== 'function') return
+  // Between two stages there is one rate, and it is the overall one.
+  const connector = options.children.find((part: any) => part.type === 'connector')
+  const overall = data.length > 2 ? String(connector?.labels?.[0]?.text ?? '') : ''
+  const stages = data.map((d, i) => ({
+    value: Math.max(0, Number(d.value) || 0),
+    name: String(d.category),
+    number: format.compact(d.value),
+    rate: String(rates.text(d, i, data)),
+  }))
+  const room = funnelRoom(stages, overall, size, look.fontSize, ruler(look, 500))
+  const grows = stages[0].value < stages[stages.length - 1].value
+  const letters = {
+    fontFamily: look.fontFamily,
+    fontSize: look.fontSize,
+    fontWeight: 500,
+    lineHeight: look.fontSize * LINE,
+    fillOpacity: 1,
+  }
+  const right = { textAlign: 'left', dx: room.gap, ...letters }
+  funnel.labels = [
+    { ...theirs, ...letters, text: (_: unknown, i: number) => (room.inside[i] ? room.said[i] : '') },
+    {
+      text: (_: unknown, i: number) => (room.inside[i] ? '' : room.said[i]),
+      position: 'left',
+      textAlign: 'right',
+      dx: -room.gap,
+      ...letters,
+      fill: look.colorText,
+    },
+    // On the narrower side of the line between two stages. On the other one it would run into the stage.
+    {
+      ...rates,
+      ...right,
+      text: (_: unknown, i: number) => room.rates[i],
+      style: undefined,
+      textBaseline: grows ? 'bottom' : 'top',
+      fontWeight: 400,
+      fill: look.colorTextSecondary,
+    },
+    {
+      text: (_: unknown, i: number) => (i === (grows ? 0 : data.length - 1) ? room.overall : ''),
+      position: grows ? 'top-right' : 'bottom-right',
+      ...right,
+      fill: look.colorText,
+    },
+  ]
+  funnel.style = { ...funnel.style, stroke: look.colorBackground }
+  options.children = [funnel]
+  Object.assign(options, { margin: EDGE, padding: 0, paddingLeft: room.left, paddingRight: room.right })
+}
+
+/** The library writes all names of a treemap in letters of ten pixels, and cuts them off where they do not fit: 片区23 became 片区2. */
+function onTiles(options: any, look: Look) {
+  const wide = ruler(look)
+  const known = new Map<unknown, TileName>()
+  const name = (d: any) => {
+    let n = known.get(d)
+    if (!n) {
+      const tile = { width: d.x1 - d.x0, height: d.y1 - d.y0 }
+      known.set(d, (n = tileName(String(d.path.at(-1)), tile, look.fontSize, wide)))
+    }
+    return n
+  }
+  options.style = {
+    ...options.style,
+    labelText: (d: unknown) => name(d).said,
+    labelFontSize: (d: unknown) => name(d).letter,
+    labelLineHeight: (d: unknown) => name(d).letter * LINE,
+    labelFontFamily: look.fontFamily,
+    labelWordWrap: false,
+    labelPointerEvents: 'none', // or there is no box at the mouse where it stands on a name
+  }
+  // As in a pie, one line says all. Above it, the library would write the way to the tile: "root.片区23".
+  options.tooltip = { ...options.tooltip, title: false }
+}
+
+/**
+ * The library puts the names in the order in which they come first, gives a third of the box to a legend with handles, and
+ * writes only those numbers that happen to fit. The colours are explained under the title instead.
+ */
+function onGrid(
+  options: any,
+  { data, columns, rows, value }: { data: Cell[]; columns: string[]; rows: string[]; value?: string },
+  look: Look,
+  size: Box,
+  words: { series?: string; unit?: string },
+  format: Format,
+) {
+  const mark = [options, ...(options.children ?? [])].find((part) => part.type === 'cell')
+  if (!mark || !data.length) return
+  // Numbers of one kind have the same digits. Without a common field, every row is a kind of its own.
+  const kind = (c: Cell) => (value ? '' : c.row)
+  const digits = new Map<string, number>()
+  for (const c of data) digits.set(kind(c), Math.max(digits.get(kind(c)) ?? 0, digitsIn(c)))
+  const number = (c: Cell) => format.compact(c.value, digits.get(kind(c)))
+  const room = roomInGrid({ columns, rows }, data.map(number), size, look.fontSize, ruler(look))
+  const { domain, range, inkOn } = colorsOf(
+    data.map((c) => c.shade),
+    { above: look.category10[0], below: look.category10[1], paper: look.colorBackground, ink: look.colorText },
+  )
+  const names = { title: false, line: false, tick: false, labelTextOverflow: '…', labelFill: look.colorText }
+  Object.assign(options, {
+    margin: 0,
+    marginTop: 0,
+    padding: 0,
+    paddingLeft: room.left,
+    paddingBottom: room.bottom,
+  })
+  Object.assign(mark, {
+    encode: { ...mark.encode, color: 'shade' },
+    legend: false,
+    scale: {
+      x: { ...mark.scale.x, domain: columns },
+      y: { ...mark.scale.y, domain: rows },
+      color: { type: 'linear', domain, range, nice: false },
+    },
+    axis: {
+      x: {
+        ...mark.axis.x,
+        ...names,
+        labelSpacing: look.fontSize * 0.4,
+        labelWordWrap: !!room.wrap,
+        labelWordWrapWidth: room.wrap,
+        labelMaxLines: 2,
+        tickFilter: (_: unknown, i: number) => room.named.has(i),
+        transform: [],
+      },
+      y: { ...mark.axis.y, ...names, labelSpacing: room.space, labelWordWrapWidth: room.left - room.space },
+    },
+    labels: room.letter
+      ? [
+          {
+            text: number,
+            position: 'inside',
+            fontFamily: look.fontFamily,
+            fontSize: room.letter,
+            fill: (c: Cell) => inkOn(c.shade),
+            fillOpacity: 1,
+            pointerEvents: 'none',
+          },
+        ]
+      : [],
+    style: {
+      ...mark.style,
+      insetLeft: room.gaps.across,
+      insetRight: room.gaps.across,
+      insetTop: room.gaps.down,
+      insetBottom: room.gaps.down,
+      radius: room.radius,
+      // Else the ground shines through, and the ink was chosen for another colour.
+      fillOpacity: 1,
+    },
+    tooltip: {
+      title: (c: Cell) => `${c.row} · ${c.column}`,
+      items: [(c: Cell) => ({ name: words.series ?? '', value: format.unit(c.value, c.unit ?? words.unit) })],
+    },
+    interaction: { ...mark.interaction, legendFilter: false },
+  })
+}
+
+/**
+ * How much room the names below a chart have, depends on the numbers beside it. The engine measures those first, so by the
+ * time that it asks for the names, it has asked for all numbers.
+ */
+function alongBottom(axes: any[], bottom: Omit<Bottom, 'left'>, look: Look) {
+  const wide = ruler(look)
+  let numbers = 0
+  let known: (Names & { all: readonly unknown[]; numbers: number }) | undefined
+  const place = (all: readonly unknown[]) => {
+    // It asks for one name after the other, and does so several times with lists of its own.
+    const same =
+      known && (known.all === all || (known.all.length === all.length && all.every((v, i) => v === known?.all[i])))
+    if (known && same && known.numbers === numbers) {
+      known.all = all
+      return known
+    }
+    const room = { ...bottom, left: numbers && numbers + TO_NAMES }
+    const found = namesBelow(all.map(String), room, look.fontSize, wide)
+    // The engine draws a single line a little lower than the first one of several. So all have several, or none.
+    const several = !found.upright && found.said.some((name) => name.includes('\n'))
+    const said = found.said.map((name) => (several && name && !name.includes('\n') ? `${name}\n` : name))
+    known = { ...found, said, all, numbers }
+    return known
+  }
+  for (const axis of axes) {
+    const { x, y } = axis
+    if (y && typeof y === 'object') {
+      const say = y.labelFormatter
+      axis.y = {
+        ...y,
+        labelFormatter: (v: unknown, i: number, all: unknown[]) => {
+          const said = String(say(v, i, all))
+          numbers = Math.max(numbers, wide(said))
+          return said
+        },
+      }
+    }
+    if (x && typeof x === 'object')
+      axis.x = {
+        ...x,
+        labelFormatter: (_: unknown, i: number, all: unknown[]) => place(all).said[i],
+        labelFontSize: () => known?.letter ?? look.fontSize,
+        labelTransform: () => (known?.upright ? 'rotate(90)' : 'rotate(0)'),
+        labelWordWrap: false,
+        transform: [],
+      }
+  }
+}
+
+/** Small corrections to how the library lays charts out. A single mark sits in `children`, a view holds its own axes. */
+function tighten(options: any, type: ChartProps['type'], look: Look, size: Box, format: Format) {
+  const parts: any[] = [options, ...(options.children ?? [])]
+  const axes = parts.map((part) => part.axis).filter((axis) => axis && typeof axis === 'object')
+  // The marker for a line is a thin stroke, too small to tell colours apart.
+  if (['line', 'area', 'radar'].includes(type))
+    for (const part of parts)
+      if (part.legend?.color) part.legend = { ...part.legend, color: { ...part.legend.color, itemMarker: 'square' } }
+  if (type === 'radar') aroundRadar(options, look, within(size), format)
+  if (type === 'funnel') besideFunnel(options, look, within(size), format)
+  if (type === 'treemap') for (const part of parts) if (part.type === 'treemap') onTiles(part, look)
+  if (type === 'sankey') {
+    // Flows in the data colour, light enough to follow where they cross.
+    for (const part of parts)
+      if (part.type === 'sankey')
+        part.style = {
+          ...part.style,
+          nodeFillOpacity: 1,
+          linkFill: look.colorDefault,
+          linkFillOpacity: 0.26,
+          labelFill: look.colorText,
+          labelSpacing: 6,
+        }
+  }
+  // Slices carry their names. A legend would say them again, and get in the way of the top one.
+  if (type === 'pie')
+    for (const part of parts) {
+      part.legend = false
+      if (part.style?.stroke) part.style = { ...part.style, stroke: look.colorBackground }
+      if (part.labels) roomForNames(options, part, look, size)
+    }
+  if (type === 'column' || type === 'bar') {
+    boxOnColumns(options)
+    numbersOnPale(options, look.colorText)
+    const said = numbersApart(
+      options,
+      type === 'bar',
+      size,
+      { letter: look.fontSize, ink: look.colorText, behind: look.colorBackground },
+      penFor(look),
+    )
+    notesApart(options, size, look.fontSize, said)
+  }
+  if (!['column', 'bar', 'line', 'area', 'scatter'].includes(type)) return
+  // The box around the chart already leaves room; the library would add its own on top.
+  Object.assign(options, {
+    marginTop: Math.max(8, look.fontSize / 2), // half of the highest number along the axis stands above it
+    marginRight: options.marginRight ?? 8,
+    marginBottom: type === 'scatter' ? 8 : 0,
+    marginLeft: type === 'scatter' ? 12 : 0,
+  })
+  if (type === 'bar')
+    for (const axis of axes) {
+      // Numbers along the bottom run into each other in a narrow box. Rather fewer of them.
+      if (axis.y && typeof axis.y === 'object')
+        axis.y = { ...axis.y, transform: [{ type: 'hide', margin: [0, 6, 0, 6] }] }
+      // Half a name says little. The library stops at 120 pixels, which is four letters when they are large.
+      if (axis.x && typeof axis.x === 'object')
+        axis.x = { ...axis.x, labelWordWrapWidth: Math.max(24, Math.min(look.fontSize * 11, size.width * 0.4)) }
+    }
+  if (type !== 'column' && type !== 'line' && type !== 'area') return
+  options.marginRight = 8
+  const columns = type === 'column'
+  const legend = parts.some((part) => part.legend?.color) ? look.fontSize * 2 : 0
+  const thick = parts.find((part) => part.type === 'interval')?.style?.columnWidthRatio ?? 0.9
+  const bottom = {
+    columns,
+    right: size.width - options.marginRight,
+    beside: columns ? 1 - thick / 2 : type === 'line' ? 0.5 : 0,
+    width: size.width,
+    height: size.height - legend,
+  }
+  alongBottom(axes, bottom, look)
+  if (columns) return
+  // An area runs from edge to edge, so its first and last label have to lean inwards.
+  const align =
+    type === 'area'
+      ? (_: unknown, i: number, { length }: unknown[]) =>
+          length < 2 ? 'center' : i === 0 ? 'left' : i === length - 1 ? 'right' : 'center'
+      : 'center'
+  for (const axis of axes) if (axis.x && typeof axis.x === 'object') axis.x = { ...axis.x, labelTextAlign: align }
+}
+
+const SERIES = ['blue', 'orange', 'teal', 'brown', 'pink', 'green', 'purple', 'red']
+/** The size of letters that the library's own measures are made for, in pixels. */
+const LETTERS = 13
+
+/** Whether a computed colour is a light one. `color-scheme` only says what a page could be. */
+const light = (color: string) => {
+  const [r, g, b] = (color.match(/[\d.]+/g) ?? []).map(Number)
+  return (r * 299 + g * 587 + b * 114) / 1000 > 128
+}
+
+/** Charts wear the page's theme. Canvas cannot read CSS variables, so resolve them here. */
+function themeFrom(el: HTMLElement) {
+  const css = getComputedStyle(el)
+  const probe = document.createElement('span')
+  probe.style.display = 'none'
+  el.append(probe)
+  const token = (name: string) => {
+    probe.style.color = `var(${name})`
+    return getComputedStyle(probe).color
+  }
+  const palette = SERIES.map((c) => token(`--color-data-categorical-${c}`))
+  const fontSize = Math.round(parseFloat(css.fontSize) * 0.86)
+  // The library grows its letters, but not what goes with them. On a wall, lines were hairs and legends cut in half.
+  const k = Math.max(1, fontSize / LETTERS)
+  const theme = {
+    id: 'openagentui',
+    label: 'openagentui',
+    baseTheme: light(token('--color-text-primary')) ? 'dark' : 'default',
+    tokens: {
+      colorDefault: palette[0],
+      colorBackground: token('--color-background-card'), // the gaps between slices
+      colorSurface: token('--color-background-popover'),
+      colorText: token('--color-text-primary'),
+      colorTextSecondary: token('--color-text-secondary'),
+      colorStroke: token('--color-border-emphasized'),
+      category10: palette,
+      category20: palette,
+      fontFamily: css.fontFamily,
+      fontSize,
+      radius: 3 * k,
+      ...(k > 1 ? { lineHeight: Math.round(fontSize * 1.3) } : {}),
+    },
+    style: {
+      backgroundColor: 'transparent',
+      ...(k > 1
+        ? {
+            legend: { itemMarkerSize: 10 * k, colPadding: 22 * k },
+            mark: { line: { lineWidth: 2.5 * k }, point: { size: 3.5 * k } },
+          }
+        : {}),
+    },
+  }
+  probe.remove()
+  return theme
+}
+
+type Look = ReturnType<typeof themeFrom>['tokens']
+
+/** Charts are drawn before they come into sight, at least this far from it, in the page and in boxes that scroll. */
+const AHEAD = '300px'
+
+export default function ChartBody(props: ChartProps) {
+  const box = useRef<HTMLDivElement>(null)
+  const field = useField(props.$meta?.data)
+  const format = useFormat()
+  const say = useWords()
+  const { language } = useSurface()
+  const config = useMemo(() => toConfig(props, field, say, format), [props, field, say, format])
+  const current = useRef(config)
+  const pick = useRef<(at: unknown) => void>(() => {})
+  pick.current = (at) => {
+    const rows = [...rowsIn(props.data), ...((config.made as Row[] | undefined) ?? [])]
+    const row = typeof at === 'number' ? rows[at] : undefined
+    if (row) props.onPick?.(row)
+  }
+  const redraw = useRef<(delay: number) => void>(() => {})
+  const print = JSON.stringify(config)
+  const words = useRef<{ series?: string; unit?: string }>({})
+  const y =
+    props.type === 'heatmap'
+      ? (config.value as string | undefined)
+      : Array.isArray(props.y) && props.y.length > 1
+        ? undefined
+        : [props.y].flat()[0]
+  words.current = {
+    unit: props.unit ?? (y ? field(y)?.unit : undefined),
+    series:
+      y && ['column', 'bar', 'line', 'area', 'heatmap'].includes(props.type)
+        ? (props.names?.[0] ?? field(y)?.label)
+        : undefined,
+  }
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the language of a surface never changes
+  useEffect(() => {
+    const el = box.current!
+    let chart: GPTVis | null = null
+    let look: ReturnType<typeof themeFrom> | null = null
+    let timer: ReturnType<typeof setTimeout> | undefined
+    /** Whether somebody may be looking, once the browser has said so. */
+    let near: boolean | undefined
+    /** Whether the picture is behind, or not there yet. */
+    let stale = true
+    let size: string | undefined
+    const draw = () => {
+      clearTimeout(timer)
+      timer = undefined
+      cancelIdle(draw)
+      stale = false
+      const { clientWidth: width, clientHeight: height } = el
+      const now = `${width}x${height}`
+      if (width < 40 || height < 40) {
+        size ??= now
+        return
+      }
+      if (!chart || now !== size) {
+        chart?.destroy()
+        el.replaceChildren()
+        look = themeFrom(el)
+        chart = new GPTVis({
+          container: el,
+          width,
+          height,
+          theme: look as never,
+          locale: /^zh/i.test(language) ? 'zh-CN' : 'en-US',
+        })
+        size = now
+      }
+      try {
+        const vis = chart
+        const data = current.current.data as Row[]
+        whileDrawing(
+          (g2) => {
+            const options = g2.options() as any
+            localNumbers(options, words.current, format)
+            const mouse: { row?: number } = {}
+            const piles = current.current.several ? (current.current as unknown as Piles) : undefined
+            if (piles) {
+              const said = { ...words.current, total: say.total }
+              const lying = current.current.type === 'bar'
+              drawPiles(options, piles, lying, look!.tokens, { width, height }, said, format, mouse)
+            }
+            tighten(options, current.current.type as ChartProps['type'], look!.tokens, { width, height }, format)
+            if (current.current.type === 'heatmap')
+              onGrid(options, current.current as never, look!.tokens, { width, height }, words.current, format)
+            if ((current.current.made as Row[] | undefined)?.length) sayHow(options, say.together)
+            g2.options(options)
+            g2.on('afterpaint', () => g2.getContext().views?.forEach((view) => numbersBeside(view.scale.y, format)))
+            const placed = new WeakSet()
+            g2.on('tooltip:show', () => boxInPlace((g2.getContainer() as any).tooltipElement, placed))
+            const k = look!.tokens.fontSize / LETTERS
+            if (k > 1) {
+              const grown = new WeakSet()
+              const grow = () => {
+                const plot = selectPlotArea(g2.getContext().canvas!.getRoot())
+                growBeside(plot?.parentNode?.childNodes ?? [], k, { width, height }, grown)
+              }
+              // The library listens to the same two, and does so first.
+              for (const event of ['tooltip:show', 'plot:pointermove']) g2.on(event, grow)
+            }
+            const corners = options.children?.[0]?.encode?.position
+            const rowAt = (e: Press) => {
+              const { document } = g2.getContext().canvas!
+              const [shapes, letters] = ['element', 'label'].map((c) => document.getElementsByClassName(c) as Drawn[])
+              return pressedRow(e, { data, corners, shapes, letters })
+            }
+            // Every press arrives here, whatever it hit.
+            g2.on('plot:click', (e: Press) => pick.current(rowAt(e)))
+            const find = (e: unknown) => {
+              mouse.row = rowAt(e as Press)
+            }
+            if (piles)
+              g2.once('afterpaint', () => {
+                // On the way down to what was hit, and so before the library fills the box at the mouse.
+                for (const event of ['pointermove', 'pointerdown'])
+                  g2.getContext().canvas!.addEventListener(event, find, true)
+              })
+          },
+          () => vis.render(current.current),
+        )
+      } catch (err) {
+        console.error('[openagentui] chart', err)
+        chart = null
+        el.textContent = say.broken
+      }
+    }
+    // While a slider is dragged, redraw at a steady pace instead of on every step. Out of sight, wait until it is over.
+    redraw.current = (delay) => {
+      stale = true
+      if (near) timer ??= setTimeout(draw, delay)
+      else if (near === false) {
+        clearTimeout(timer)
+        timer = setTimeout(() => whenIdle(draw), 600)
+      }
+    }
+    // The charts in sight come first, so that a long chat opens at once. The others follow when there is time.
+    const sight = new IntersectionObserver(
+      (list) => {
+        const first = near === undefined
+        near = list.at(-1)!.isIntersecting
+        if (near && stale) draw()
+        else if (first) whenIdle(draw)
+      },
+      { rootMargin: AHEAD, scrollMargin: AHEAD },
+    )
+    sight.observe(el)
+    const watch = new ResizeObserver(() => {
+      if (size !== undefined && `${el.clientWidth}x${el.clientHeight}` !== size) redraw.current(120)
+    })
+    watch.observe(el)
+    const forget = onThemeChange(() => {
+      size = '' // its colours are in the picture, so it has to be drawn from the start
+      redraw.current(50)
+    })
+    return () => {
+      sight.disconnect()
+      watch.disconnect()
+      forget()
+      clearTimeout(timer)
+      cancelIdle(draw)
+      chart?.destroy()
+    }
+  }, [])
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `print` says whether the chart would look different
+  useEffect(() => {
+    if (current.current === config) return
+    current.current = config
+    redraw.current(80)
+  }, [print])
+
+  // The library restyles its container, so it gets one of its own inside a box of fixed size.
+  return (
+    <div
+      className="oaui-canvas"
+      role="img"
+      aria-label={describe(props, config, say)}
+      data-pick={props.onPick ? true : undefined}>
+      <div ref={box} />
+    </div>
+  )
+}
+
+/** The chart in words, for people who cannot see it. */
+function describe(p: ChartProps, config: Record<string, unknown>, words: Words): string {
+  const { several } = config
+  const data = (several === 'piled' ? config.totals : config.data) as Row[]
+  const items = data
+    .slice(0, 12)
+    .map((d) =>
+      `${(several ? d.part : (d.group ?? d.row)) ?? ''} ${d.category ?? d.time ?? d.name ?? d.column ?? d.source ?? d.x} ${d.value ?? d.target ?? d.y}`.trim(),
+    )
+  return words.chart(p.title, items, data.length)
+}

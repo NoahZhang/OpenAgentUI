@@ -1,0 +1,18 @@
+{
+  "name": "minimal",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "start": "node server.ts"
+  },
+  "dependencies": {
+    "@astryxdesign/core": "0.7.32",
+    "@astryxdesign/theme-neutral": "0.7.32",
+    "@openagentui/core": "0.1.0",
+    "@openagentui/react": "0.1.0",
+    "@openagentui/server": "0.1.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
+  }
+}

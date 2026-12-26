@@ -1,0 +1,287 @@
+/**
+ * Where the notes stand in a chart of columns: "Highest 3,100" on a piece of paper, with a line to its column. The library
+ * looks for a place between the axes only, and to it a number is worth no more than the column around it. So in a small
+ * chart its notes lie on numbers and on each other. Those get the nearest free place in the whole picture. Without one
+ * they are left out, because the number is in the column too.
+ */
+import { type Area, areaOf, between, cornerOf, larger, lettersOf, meet, type Point, seen, span } from './chart-areas.ts'
+import type { Said } from './chart-columns.ts'
+import type { Box } from './chart-room.ts'
+
+/** Something a note could lie on, and how much further away is still better than that. */
+interface Taken extends Area {
+  price: number
+}
+
+export interface Note {
+  paper: Area
+  /** What it is about: the end of a column, or of the line of a mean. */
+  at: Point
+  /** The line of a mean. Its note belongs right beside it. */
+  line?: readonly [Point, Point]
+  /** From there to the note. */
+  way: readonly Point[]
+  /** Where its number would stand, if that is hidden because the note says it. */
+  number?: Area
+}
+
+/** What else is in the picture. */
+export interface Around {
+  /** Where notes may be. */
+  room: Area
+  numbers: readonly Area[]
+  /** Along the axes, and in the legend. */
+  names: readonly Area[]
+  columns: readonly (Area & { pale: boolean })[]
+}
+
+/** Whether a straight line runs through an area. */
+function crosses(from: Point, to: Point, area: Area): boolean {
+  if (!meet(span(from, to), area)) return false
+  // A slanted line may still pass by. Then all corners are on the same side of it.
+  const side = (x: number, y: number) => (to[0] - from[0]) * (y - from[1]) > (to[1] - from[1]) * (x - from[0])
+  const { left, right, top, bottom } = area
+  const first = side(left, top)
+  return side(right, top) !== first || side(left, bottom) !== first || side(right, bottom) !== first
+}
+
+const runsThrough = (way: readonly Point[], area: Area) => way.some((to, i) => i > 0 && crosses(way[i - 1], to, area))
+
+/** Whether two places are the same end of a column. */
+const same = (a: Point, b: Point) => meet(span(a, a), span(b, b), 1)
+
+/** Everything here is measured in letters: one of them is so many pixels. */
+export function arrange(
+  notes: readonly Note[],
+  { room, numbers, names, columns }: Around,
+  letter: number,
+): (Pick<Note, 'paper' | 'way'> | undefined)[] {
+  const GAP = letter / 4
+  /** From a note to what it is about. */
+  const NEAR = 0.4 * letter
+  /** Nobody follows a line that is longer than this. */
+  const FAR = 20 * letter
+  const words = [...numbers, ...names]
+  const papers: (Area | undefined)[] = notes.map(() => undefined)
+  const others = (i: number) => papers.flatMap((p, j) => (p && j !== i ? [p] : []))
+  /** What the other notes are about. */
+  const ends = (i: number) => notes.flatMap(({ at }, j) => (j === i ? [] : [span(at, at)]))
+  const priced = (areas: readonly Area[], price: number): Taken[] => areas.map((a) => ({ ...a, price }))
+
+  /** The marked ones. A line may run along their edge, as that is where it begins. */
+  const marked = columns.filter((c) => !c.pale).map((c) => larger(c, -0.5))
+  /** What the line of a note should not run through. */
+  const inTheWay = (i: number) => [...priced(others(i), 15 * letter), ...priced([...words, ...marked], 5 * letter)]
+
+  /** The best line from a point to a note, and its price: its length, and more for each corner and for all that it runs through. */
+  function wayTo(note: Area, at: Point, taken: readonly Taken[], most = Infinity): { way: Point[]; price: number } {
+    // To one of its sides, but not to a corner of it.
+    const [x, y] = at
+    const middle = larger(note, -letter / 2)
+    const [nextX, nextY] = [between(middle.left, middle.right, x), between(middle.top, middle.bottom, y)]
+    let best = { way: [at], price: most }
+    const look = (...corners: Point[]) => {
+      const way = corners.filter((p, i) => !i || p[0] !== corners[i - 1][0] || p[1] !== corners[i - 1][1])
+      const parts = way.slice(1).map((to, i) => span(way[i], to))
+      let price = parts.reduce((sum, p) => sum + p.right - p.left + p.bottom - p.top, (way.length * letter) / 4)
+      for (const t of taken) {
+        if (price >= best.price) return
+        if (parts.some((p) => meet(p, t))) price += t.price
+      }
+      // Of two that are equally long, the first. If rounding decided that, lines would jump from side to side.
+      if (price < best.price - 0.01) best = { way, price }
+    }
+    const near = taken.filter((t) => meet(t, span(at, [nextX, nextY]), letter))
+    // Up or down beside a word, or along above or below it.
+    for (const lane of new Set([nextX, ...near.flatMap((t) => [t.left - GAP, t.right + GAP])])) {
+      const side = between(note.left, note.right, lane)
+      const end: Point = [side, side === lane ? between(note.top, note.bottom, y) : nextY]
+      look(at, [lane, y], [lane, end[1]], end)
+    }
+    for (const lane of new Set([nextY, ...near.flatMap((t) => [t.top - GAP, t.bottom + GAP])])) {
+      const side = between(note.top, note.bottom, lane)
+      const end: Point = [side === lane ? between(note.left, note.right, x) : nextX, side]
+      look(at, [x, lane], [end[0], lane], end)
+    }
+    return best
+  }
+
+  function placeFor(i: number, gap: number): Area | undefined {
+    const { paper, at, line } = notes[i]
+    const [width, height] = [paper.right - paper.left, paper.bottom - paper.top]
+    const obstacles = inTheWay(i)
+    let best: { place?: Area; price: number } = { price: line ? Infinity : FAR }
+
+    /** Tries places in the order of their distance. In the best one, something keeps the note from being any nearer. */
+    function search(
+      lefts: number[],
+      tops: number[],
+      [x, y]: Point,
+      taken: Taken[],
+      more = (_: Area, _most: number) => 0,
+    ) {
+      const sorted = (from: number[], price: (from: number) => number) =>
+        [...new Set(from)].map((f) => [f, price(f)]).sort((a, b) => a[1] - b[1])
+      const away = (from: number, long: number, to: number) => Math.max(from - to, to - from - long, 0)
+      // In the middle above it, if there is nothing against it.
+      const across = sorted(lefts, (f) => away(f, width, x) + Math.abs(f + width / 2 - x) / 20)
+      const down = sorted(tops, (f) => away(f, height, y) + (f > y ? 1 : 0))
+      for (const [left, aside] of across) {
+        if (left < room.left || left + width > room.right) continue
+        for (const [top, below] of down) {
+          let price = aside + below
+          if (price >= best.price) break
+          if (top < room.top || top + height > room.bottom) continue
+          const place = { left, right: left + width, top, bottom: top + height }
+          for (const t of taken) {
+            if (meet(place, t, gap - 0.01)) price += t.price
+            if (price >= best.price) break
+          }
+          if (price < best.price) price += more(place, best.price - price)
+          if (price < best.price) best = { place, price }
+        }
+      }
+    }
+    const stops = (taken: Taken[]): [number[], number[]] => [
+      [
+        at[0] - width / 2,
+        room.left,
+        room.right - width,
+        ...taken.flatMap((t) => [t.left - gap - width, t.right + gap]),
+      ],
+      [
+        at[1] - height / 2,
+        room.top,
+        room.bottom - height,
+        ...taken.flatMap((t) => [t.top - gap - height, t.bottom + gap]),
+      ],
+    ]
+    const never = priced([...others(i), ...names, ...ends(i)], Infinity)
+    if (line) {
+      // Right beside its line it may lie on columns.
+      const taken = [...never, ...priced(numbers, Infinity)]
+      const [lefts, tops] = stops(taken)
+      const [x, y] = at
+      if (line[0][1] === line[1][1]) search(lefts, [y - NEAR - height, y + NEAR], [x - width / 2, y], taken)
+      else search([x + NEAR, x - NEAR - width], tops, [x, y + height / 2], taken)
+    }
+    const itself = larger(span(...(line ?? [at, at])), NEAR)
+    const taken = [
+      ...never,
+      ...priced([itself], Infinity),
+      ...priced(numbers, line ? 10 * letter : Infinity),
+      ...columns.map((c) => ({ ...c, price: (c.pale ? 0.7 : 2.5) * letter })),
+    ]
+    search(...stops(taken), at, taken, (place, most) => {
+      const [x, y] = [between(place.left, place.right, at[0]), between(place.top, place.bottom, at[1])]
+      const away = Math.abs(x - at[0]) + Math.abs(y - at[1])
+      return wayTo(place, at, obstacles, most + away).price - away
+    })
+    return best.place
+  }
+
+  // First those whose number is hidden. The others still have theirs in the column.
+  const later = (i: number) => Number(!notes[i].number)
+  const order = notes.map((_, i) => i).sort((a, b) => later(a) - later(b))
+  // The ones that lie on nothing stay where they are.
+  for (const i of order) {
+    const { paper } = notes[i]
+    if (![...words, ...others(i), ...ends(i)].some((t) => meet(paper, t))) papers[i] = paper
+  }
+  // Close to something is better than nowhere. What the mean is, only its note says, so it stays in any case.
+  for (const i of order) papers[i] ??= placeFor(i, GAP) ?? placeFor(i, 0.5) ?? (notes[i].line && notes[i].paper)
+  // What no note says, the number has to. Then the others keep away from it.
+  const lost = notes.findIndex((n) => n.number && !notes.some(({ at }, i) => papers[i] && same(at, n.at)))
+  const back = notes[lost]?.number
+  if (back) {
+    const rest = notes.filter((_, i) => i !== lost)
+    const places = arrange(rest, { room, numbers: [...numbers, back], names, columns }, letter)
+    return [...places.slice(0, lost), undefined, ...places.slice(lost)]
+  }
+  return notes.map((note, i) => {
+    const paper = papers[i]
+    if (!paper) return undefined
+    const { at, line, way } = note
+    if (paper === note.paper && ![...words, ...others(i)].some((t) => runsThrough(way, t))) return note
+    return { paper, way: line && meet(paper, span(...line), letter / 2) ? [] : wayTo(paper, at, inTheWay(i)).way }
+  })
+}
+
+/**
+ * Puts this around the step of the library that places its notes. Half a number is a wrong one, so what is still covered is
+ * left out, until the numbers get their places the next time. The ones in `said` are hidden because a note says them.
+ */
+export function notesApart(options: any, size: Box, letter: number, said: readonly Said[] = []): void {
+  if (!options.children?.some((part: any) => typeof part.type === 'function')) return
+  const gone = new Set<any>()
+  // The letters, the paper and the line of a label each have their own.
+  const show = (label: any, visibility: 'visible' | 'hidden') =>
+    label.attr({ visibility, backgroundVisibility: visibility, connectorVisibility: visibility })
+  const again = () => (labels: any[]) => {
+    for (const label of gone) show(label, 'visible')
+    gone.clear()
+    return labels
+  }
+  const step =
+    () =>
+    (labels: any[], { canvas, coordinate }: any) => {
+      const drawn = labels.filter((l) => seen(l) && l.attributes.text)
+      const notes = drawn.filter((l) => l.attributes.annotationLabel)
+      if (!notes.length && !said.length) return labels
+      const numbers = drawn.filter((l) => !l.attributes.annotationLabel)
+      const coverOf = (number: any) => lettersOf(number.getElementById('text'))
+      const all = (name: string): any[] => canvas.document.getElementsByClassName(name).filter(seen)
+      const [left, top] = cornerOf(labels[0])
+      const papers = notes.map((n) => areaOf(n.getElementById('background')))
+      const found = notes.map((note, i): Note => {
+        const { x, y, x0, y0, annotationPath, connector } = note.attributes
+        const line = annotationPath?.map(([px, py]: Point) => [px + left, py + top])
+        const way = connector ? note.getElementById('connector').getAttribute('d') : []
+        const at: Point = line
+          ? [Math.max(line[0][0], line[1][0]), Math.min(line[0][1], line[1][1])]
+          : [x0 + left, y0 + top]
+        const hidden = said.find((s) => same(s.at, at))?.number
+        return {
+          paper: papers[i],
+          at,
+          line,
+          way: way.map(([, px, py]: [string, number, number]) => [px + x + left, py + y + top]),
+          number: hidden && coverOf(hidden),
+        }
+      })
+      const bottom = top + coordinate.getSize()[1]
+      const around: Around = {
+        room: { left: left - letter / 4, right: size.width - 1, top: 1, bottom: bottom + letter / 4 },
+        numbers: numbers.map(coverOf),
+        // The arrows are in a legend with more than one page.
+        names: [
+          ...all('g2-axis-label-item').map(lettersOf),
+          ...['g2-legend-item', 'navigator-controller'].flatMap(all).map(areaOf),
+        ],
+        columns: all('element')
+          .filter((e) => e.markType === 'interval')
+          .map((column) => ({ ...areaOf(column), pale: column.attributes.opacity < 1 })),
+      }
+      const places = arrange(found, around, letter)
+      notes.forEach((note, i) => {
+        const place = places[i]
+        if (place === found[i]) return
+        if (!place) {
+          gone.add(note)
+          return show(note, 'hidden')
+        }
+        const x = note.attributes.x + place.paper.left - papers[i].left
+        const y = note.attributes.y + place.paper.top - papers[i].top
+        const way = place.way.map(([px, py], j) => [j ? 'L' : 'M', px - left - x, py - top - y])
+        const end = way.at(-1)?.slice(1) ?? [0, 0]
+        note.attr({ x, y, connector: way.length > 0, connectorPoints: [end, end] })
+        note.getElementById('connector').setAttribute('d', way) // the engine would draw it straight
+      })
+      const back = said.filter(({ at }) => !found.some((f, i) => places[i] && same(f.at, at)))
+      for (const { number } of back) show(number, 'visible')
+      for (const number of [...numbers, ...back.map((b) => b.number)])
+        if (places.some((p) => p && meet(p.paper, coverOf(number)))) show(number, 'hidden')
+      return labels
+    }
+  options.labelTransform = [{ type: again }, ...(options.labelTransform ?? []), { type: step }]
+}

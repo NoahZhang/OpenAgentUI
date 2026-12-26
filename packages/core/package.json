@@ -1,0 +1,47 @@
+{
+  "name": "@openagentui/core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Lets a language model write interactive interfaces: a streaming compiler and a sandboxed runtime. No DOM, no framework.",
+  "keywords": [
+    "generative-ui",
+    "agent-ui",
+    "llm",
+    "ai",
+    "streaming",
+    "sandbox",
+    "quickjs",
+    "jsx",
+    "markdown",
+    "chat"
+  ],
+  "license": "MIT",
+  "author": "OpenAgentUI contributors",
+  "homepage": "https://github.com/NoahZhang/OpenAgentUI#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/NoahZhang/OpenAgentUI.git",
+    "directory": "packages/core"
+  },
+  "bugs": "https://github.com/NoahZhang/OpenAgentUI/issues",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./layout": "./src/layout.ts",
+    "./compiler": "./src/compiler.ts",
+    "./runtime": "./src/runtime.ts"
+  },
+  "sideEffects": false,
+  "dependencies": {
+    "@dagrejs/dagre": "^3.1.5",
+    "@jitl/quickjs-singlefile-browser-release-sync": "^0.32.0",
+    "acorn": "^8.15.0",
+    "acorn-jsx": "^5.3.2",
+    "d3-force": "^3.0.1",
+    "d3-hierarchy": "^3.1.3",
+    "quickjs-emscripten-core": "^0.32.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -1,0 +1,191 @@
+# 大屏
+
+[English](../big-screen.md)
+
+墙上的大屏、仪表盘、柜台上的平板，都只有一个界面，每句话都在改它。这就是 `mode: 'screen'`，也是默认的模式。模型只写不同的部分，用户做过的都会保留：滑块、选中的项目、手动转过的地图。
+
+```tsx
+import { type ConversationPort } from '@openagentui/core'
+import { LiveSurface, useConversation, useRefresh } from '@openagentui/react'
+import { catalog } from './catalog.ts'
+
+export function Wall({ connection }: { connection: ConversationPort }) {
+  const screen = useConversation(connection, { catalog })
+  const { at, stale } = useRefresh(screen.surface, 60)
+  return (
+    <main style={{ height: '100dvh' }}>
+      {screen.surface ? <LiveSurface surface={screen.surface} fill /> : null}
+      <p role="status">
+        {screen.doing ?? screen.notice}
+        {at ? ` ${new Date(at).toLocaleTimeString()}` : ''}
+        {stale ? '（没能更新）' : ''}
+      </p>
+      <button type="button" onClick={screen.undo} disabled={screen.steps.length < 2}>
+        撤销
+      </button>
+    </main>
+  )
+}
+```
+
+- `fill` 让界面撑满父元素的高度。图表、地图和列表分配现有的空间，列表只显示放得下的完整条目。
+- `useRefresh(surface, 60)` 每 60 秒把屏上的数据重新读一遍，数字原地更新。读不到时保留上一次的，由你来提示。
+- 连到同一个对话的几块屏幕，内容一样，滑块和选中的项目各自独立。
+- 所有东西都跟着页面的字号变大，换更大的屏幕只要一条样式：`html { font-size: 155% }`。
+
+下面讲一个把这些都用上的应用，以及它背后的服务端。
+
+## 大屏应用
+
+地图铺满整块屏幕，其他内容都浮在上面；没有人的时候，它会自己巡视。这个应用在 [`apps/screen`](../../apps/screen)，建立在几个包之上，包本身不管大屏上东西怎么摆。
+
+![大屏上是一座虚构的城市：三维地图铺满屏幕，上面是关键数字，两边是对比、新闻和项目](../images/screen.zh-CN.png)
+
+```bash
+npm run screen           # http://localhost:8090
+npm run dev -w screen    # 开发时用，改了代码页面会跟着变
+```
+
+第一次启动要先构建页面，等几秒。城市、企业和所有数字都是虚构的。没接模型时，只能用准备好的几句。点「过程」可以看到模型写了什么、编译成了什么 JavaScript，以及每一步用了多久。
+
+东西放在哪里、多大、怎么动，由应用决定。模型只决定四个位置各放什么：
+
+| 位置      | 放什么                                               |
+| --------- | ---------------------------------------------------- |
+| `<Scene>` | 主景，铺满屏幕的一样东西：地图、关系图、图表或示意图 |
+| `<Top>`   | 3 到 5 个关键数字                                    |
+| `<Left>`  | 两三块面板：现在是什么情况                           |
+| `<Right>` | 两三块面板：有什么需要留意                           |
+
+```jsx
+<script>
+const districts = useData('District', { sort: '-gdp' })
+const [picked, setPicked] = useState(null)
+const here = districts.filter(d => !picked || d.name === picked)
+</script>
+
+## {districts[0].name}的经济总量最大
+
+<Scene>
+  <CityMap regions={districts} height="gdp" focus={picked} onPick={hit => setPicked(hit.name)} />
+</Scene>
+
+<Top>
+  <Stat label={`${picked ?? '全市'} GDP`} value={here.reduce((s, d) => s + d.gdp, 0)} unit="亿元" size="lg" />
+</Top>
+
+<Left>
+  <Panel title="各区对比">
+    <Chart type="bar" data={districts} x="name" y="gdp" />
+  </Panel>
+</Left>
+```
+
+- **主景一直在。** 新画面的主景写出来之前，屏上还是上一个画面；换过去之后也还是同一张地图，只有镜头在动。连接断了，画面也不会清空。
+- **重要的内容不会被挡住。** 应用告诉主景每一边被面板占了多少，镜头把重要的内容放在露出的部分。
+- **没有人时自己巡视。** 一分钟没有人操作，就依次显示全市、一个区、全市、下一个区。如果企业都在同一个区，就改为逐个看其中最大的几家。每到一处，文档收到的和有人点击时一样，所以两边的面板会跟着变。有人动了鼠标、碰了屏幕或按了键，马上停在当前的位置。`?tour=30` 是 30 秒后开始，`?tour=0` 关掉巡视。
+- **适应各种形状的屏幕。** 文字、线条和图表随屏幕的高度变大。两块屏并排时，每边排成两列；竖着的屏幕，面板在主景下方；手机上可以滚动。
+- **放错位置会自动修正。** 没有主景、有两个主景，或者四个位置之外写了正文，会让模型改一次。
+
+### 换成别的内容
+
+这块大屏讲什么，都写在 [`apps/screen/city`](../../apps/screen/city) 里，数据来自你接的平台。应用的其他部分和这些内容无关，所以只要替换这个文件夹：
+
+| 文件            | 内容                                                  |
+| --------------- | ----------------------------------------------------- |
+| `kind.ts`       | 哪些组件可以当主景，以及给模型的说明                  |
+| `scenes.tsx`    | 它们铺满屏幕时怎么画                                  |
+| `stops.ts`      | 没有人时去哪些地方                                    |
+| `examples.*.ts` | 准备好的回答，写了 `teach: true` 的会作为范例给模型看 |
+
+当主景的组件会得到整块屏幕。`useScene()` 告诉它哪一部分看得见，`useTour()` 告诉它没有人时该看哪里。三维的厂区或园区也可以这样接进来，不过还没有人实际试过。
+
+## 模型、数据和地图
+
+这个应用用的是城市示例的服务端，`npm start` 打开的[聊天](chat.md)也是。下面说的对两边都适用。
+
+### 选一个模型
+
+点「配置」，选 DeepSeek、Claude 或其他兼容 OpenAI 格式的服务，填上密钥，点「测试并保存」。测试会让模型说一个字，密钥、地址或名称填错了马上就能看到。保存后，所有正在看的人都用新模型继续，已有的内容不受影响。
+
+- 密钥存在运行服务的那台电脑上，在 `examples/city/data/settings.json` 里，只有那个用户能读。它不会进数据库和日志，页面只能看到末四位。
+- 只有在那台电脑上，用 `localhost` 或 `127.0.0.1` 打开，才能改配置。
+- 保存过的密钥不会发往别的地址。改了地址就要重新填密钥。
+- 选好的模型对大屏和聊天都有效。如果两个都开着，另一个要到下次启动才会用上。
+- `SETTINGS=off` 会去掉这个按钮，以环境变量为准。
+
+其他设置都写在应用文件夹里的 `.env`。[`apps/screen/.env.example`](../../apps/screen/.env.example) 列出大屏单独的设置，其余的在 [`examples/city/.env.example`](../../examples/city/.env.example) 里，两边都能用。http://localhost:8090/api/health 会显示正在用哪个数据库、哪个平台和哪个模型。
+
+### 接自己的数据
+
+服务端通过 MCP 从本体平台读数据。本体平台知道有哪些对象类型、各有什么属性、彼此有什么关系。它需要提供两个工具，名字可以在 `.env` 里改。
+
+**一个列出类型**（`describe_ontology`）。没有参数，返回：
+
+```json
+{
+  "name": "望海市",
+  "types": [
+    {
+      "name": "Enterprise",
+      "label": "企业",
+      "desc": "对全市最重要的企业",
+      "properties": {
+        "name": { "type": "string", "label": "企业名称" },
+        "district": { "type": "string", "label": "所在区", "values": ["临港区", "东湾区"] },
+        "revenue": { "type": "number", "label": "营收", "unit": "亿元" }
+      }
+    }
+  ]
+}
+```
+
+`desc`、`label`、`unit` 和 `values` 写得越清楚，回答就越好。
+
+**一个查询对象**（`query_objects`）。参数是 `{ type, where?, sort?, limit? }`，返回 `{ "rows": [ … ] }`。`where` 只支持相等，可以写一个或多个值：`{ "district": ["临港区", "东湾区"] }`。`sort` 写属性名，前面加 `-` 表示从大到小。
+
+你的平台格式不一样，只需要改 [`server/ontology-mcp.ts`](../../examples/city/server/ontology-mcp.ts) 里的 `toOntology`、`toRows` 和 `query`。
+
+建议按这个顺序来：
+
+1. 运行 `npm run mock-ontology`，单独启动示例平台，对照看看它的两个工具和你的有什么不同。
+2. 设置 `ONTOLOGY_MCP_URL`，启动后打开 `/api/health` 看有没有连上。
+3. 本体很大时，用 `ONTOLOGY_TYPES` 选出需要的类型。每多一种类型，给模型的说明就更长，回答也更慢、更贵。
+4. 运行 `npm run try-model -w screen -- "你们平时会问的话"`。去掉 `-w screen`，测的就是聊天。
+
+接了真实的平台，准备好的几句就不再出现，因为它们说的是示例数据。对模型最有帮助的，是用自己的数据写的范例。大屏的写在 [`apps/screen/city`](../../apps/screen/city) 里，聊天的写在 [`shared/sample`](../../examples/city/shared/sample) 里，都要加上 `teach: true`。
+
+### 地图
+
+| 属性      | 需要的字段                                                              |
+| --------- | ----------------------------------------------------------------------- |
+| `regions` | `name`，以及 `height` 指定的那个数字字段                                |
+| `points`  | `name`、`lng`、`lat`；`district` 表示在哪个区，`revenue` 决定柱子有多高 |
+| `links`   | `source` 和 `target`，写点的名字；`value` 决定线有多粗                  |
+
+换成自己的城市，准备一份各区边界的 GeoJSON，然后运行：
+
+```bash
+node examples/city/scripts/make-regions.mjs city.geojson --name 存放名称的属性
+```
+
+名称要和平台里用的一致。地面默认是纯色，不需要联网。`VITE_TILES` 可以加上地图瓦片，改了要重新启动。很多国家对公开展示地图有规定。在中国大陆公开展示，边界和瓦片都要有审图号。
+
+### 数据库
+
+没有设置 `DATABASE_URL` 时，用内嵌的 PostgreSQL，文件放在应用文件夹的 `data` 里，只适合试用。大屏和聊天可以共用一个真正的 PostgreSQL，各自只看到自己的。表会在启动时自动建好：
+
+- `talk`：每块大屏、每个聊天一行。
+- `talk_step`：每句话一行，包括说了什么、完整的文档、引用的网页、哪个模型写的、什么时候撤销的，还有一份 `outline`。
+
+`outline` 是不用运行就能从文档里读出来的内容：组件、标题、数据、控件、动作。所以大屏本身也可以查询，例如找出所有用到企业数据的：`GET /api/screens?uses=Enterprise`。
+
+要多块不同的大屏，换个名字就行：`/?screen=lobby`。
+
+## 正式使用
+
+- **没有登录。** 能打开页面的人就能提问，花的是你的钱，也能读到数据平台提供的所有内容。默认只有本机能打开。请放在单位已有的登录后面，不要直接把 `HOST` 改成 `0.0.0.0`。
+- 前面有反向代理时，要放行 `/ws` 的 WebSocket，并把用户看到的网址写进 `ALLOWED_ORIGINS`。
+- 换成真正的 PostgreSQL。
+- 应用只读数据。要加会改动东西的动作，在 `city/kind.ts` 里登记，并在 `onAction` 里让人逐个确认。
+- 先看[能防住什么，防不住什么](security.md)。

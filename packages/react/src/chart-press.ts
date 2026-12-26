@@ -1,0 +1,149 @@
+/**
+ * Which row of its data a press on a chart means. The engine says what was hit, and often that is no shape with
+ * a row of its own: letters lie on top of the shapes, names stand along an axis, and a line is one shape for all
+ * of its rows, with the crosshair of the tooltip on top of its dots.
+ */
+
+/** Pictures are trees of these. This is as much of them as is needed here. */
+export interface Drawn {
+  className?: string
+  markType?: unknown
+  parentNode?: Drawn | null
+  /** Letters know their row, and the shape that they are about. A total is about several rows, and `whole` says so. */
+  attributes?: {
+    datum?: unknown
+    pointerEvents?: unknown
+    visibility?: unknown
+    dependentElement?: Drawn
+    whole?: unknown
+  }
+  __data__?: any
+  /** Where its own coordinates begin. */
+  getPosition?(): ArrayLike<number>
+  getBounds?(): { min: ArrayLike<number>; max: ArrayLike<number> } | null
+  getElementById?(id: string): Drawn | null
+}
+
+export interface Press {
+  target?: Drawn | null
+  offsetX: number
+  offsetY: number
+}
+
+export interface Picture {
+  /** What was drawn. Every item knows the number of its row as `$row`. */
+  data: Record<string, any>[]
+  /** All of its shapes. */
+  shapes: readonly Drawn[]
+  /** All letters on top of them. */
+  letters?: readonly Drawn[]
+  /** The names around a radar, in the order of its corners. */
+  corners?: readonly string[]
+}
+
+/** A treemap keeps the row inside of a node of its tree. Flows lose it, but they are still counted in the same order. */
+const rowOf = (datum: any): number | undefined =>
+  datum?.$row ?? datum?.data?.$row ?? (datum?.source && datum.target ? datum.index : undefined)
+
+const within = (thing: Drawn | null | undefined, kind: string) => {
+  for (let at = thing; at; at = at.parentNode) if (at.className === kind) return at
+}
+
+/** Whether a place is on a word. The line from a note to its point belongs to the note, but not to its paper. */
+const covers = (word: Drawn, x: number, y: number) => {
+  const box = (word.getElementById?.('background') ?? word).getBounds?.()
+  return !!box && x >= box.min[0] && x <= box.max[0] && y >= box.min[1] && y <= box.max[1]
+}
+
+/** Undefined where nothing with a row was hit, such as a legend, the numbers of an axis or empty space. */
+export function pressedRow({ target, offsetX, offsetY }: Press, { data, shapes, letters = [], corners = [] }: Picture) {
+  // Some words let the mouse through, and then the engine does not say that they were hit. The last one lies on top.
+  // The note of a mean has no row. There, whatever is below it counts. What was left out for want of room is still in the list.
+  const through = ({ attributes: a }: Drawn) =>
+    a?.pointerEvents === 'none' && a.visibility !== 'hidden' && rowOf(a.datum) !== undefined
+  const word = letters.findLast((l) => through(l) && covers(l, offsetX, offsetY)) ?? within(target, 'label')
+  if (word) return word.attributes?.whole ? undefined : rowOf(word.attributes?.datum)
+
+  const shape = within(target, 'element')
+  const own = shape?.__data__
+  const row = own?.seriesIndex?.length > 1 ? undefined : rowOf(own?.data)
+  if (row !== undefined) return row
+
+  /** The scale of an axis or a legend. */
+  const scale = String(within(target, 'component')?.__data__?.scales?.[0]?.name ?? '')
+  if (scale === 'x') {
+    const name = target?.parentNode?.__data__?.label
+    const rows = new Set(data.filter((d) => name && (d.category ?? d.time) === name).map(rowOf))
+    // Several series may share a name. Then nobody can tell which row was meant.
+    return rows.size === 1 ? [...rows][0] : undefined
+  }
+
+  // Names around a radar belong to it. Beside a chart with lines there is nothing to hit.
+  const lines = shapes.filter((s) => s.markType === 'line' || s.markType === 'area')
+  if (!lines.length || !(within(target, 'plot') || scale.startsWith('position'))) return
+  const plot = within(lines[0], 'plot')!
+  const [left, top] = Array.from(plot.getPosition!())
+  const x = offsetX - left
+  const y = offsetY - top
+  /** Every point of a line: how far away it is along the axis and across. Around a radar, the axis runs in a circle. */
+  const points = ({ __data__: line }: Drawn): { along: number; across: number; row: number | undefined }[] => {
+    if (line.seriesIndex)
+      return line.seriesIndex.map((at: number, i: number) => ({
+        along: Math.abs(line.points[i][0] - x),
+        across: Math.abs(line.points[i][1] - y),
+        row: rowOf(data[at]),
+      }))
+    const [midX, midY] = within(plot, 'view')!.__data__.coordinate.getCenter()
+    const turn = (Math.atan2(x - midX, midY - y) / (2 * Math.PI) + 1) % 1
+    // It ends at the corner where it began.
+    return line.points.map(([px, py]: number[], i: number) => ({
+      along: Math.abs(i - turn * corners.length),
+      across: Math.abs(Math.hypot(px - midX, py - midY) - Math.hypot(x - midX, y - midY)),
+      row: rowOf(data.find((d) => d.name === corners[i % corners.length] && (d.group || '') === line.data.group)),
+    }))
+  }
+  // Whoever hits a line means that one. Elsewhere it is the nearest, first along the axis: that is how the tooltip finds it.
+  return (shape && lines.includes(shape) ? [shape] : lines)
+    .flatMap(points)
+    .sort((a, b) => a.along - b.along || a.across - b.across)[0]?.row
+}
+
+/**
+ * The library looks for a place for the box at the mouse before it writes into it for the first time. The next step of the
+ * mouse puts that right, but a finger that rests makes none: near the edge, half of the box was cut off.
+ */
+export function boxInPlace(box: any, placed: WeakSet<object>): void {
+  if (!box || placed.has(box)) return
+  placed.add(box)
+  box.timestamp = -1 // otherwise it waits, as it has just moved
+  box.closeTransition(() => box.updatePosition())
+}
+
+/**
+ * In columns, the box at the mouse is about the one that the mouse is over, wherever it is along them. Two things keep the
+ * engine from that. In a stack it goes from the shape right under the mouse up to a column, and from a number there is no
+ * way to one: so give it one. And a note is a shape to the engine. With one in the picture it only finds a column right
+ * under the mouse, as if it were no chart of columns. Some kinds of shapes do not count there, so notes pass for one of those.
+ */
+export function boxOnColumns(options: any): void {
+  const parts: any[] = [options, ...(options.children ?? [])]
+  const toColumns = () => (numbers: Drawn[]) => {
+    // What lies under a number may be another part of the stack. This name is an old one, and only read on that way.
+    for (const number of numbers)
+      Object.defineProperty(number, 'parent', { value: number.attributes?.dependentElement, configurable: true })
+    return numbers
+  }
+  for (const part of parts)
+    if (part.transform?.some((t: any) => t.type === 'stackY'))
+      for (const numbers of part.labels ?? []) numbers.transform = [...(numbers.transform ?? []), { type: toColumns }]
+  // The library makes its notes from functions. After every painting their shapes are here, and those of the columns.
+  if (!parts.some((part) => typeof part.type === 'function')) return
+  const asNotes = () => (words: Drawn[]) => {
+    for (const { attributes } of words) {
+      const shape = attributes?.dependentElement
+      if (typeof shape?.markType === 'function') shape.markType = 'connector'
+    }
+    return words
+  }
+  options.labelTransform = [...(options.labelTransform ?? []), { type: asNotes }]
+}

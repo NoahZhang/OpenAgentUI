@@ -1,0 +1,1414 @@
+/* Generic look. Colours, sizes and radii come from the active Astryx theme. */
+@import "katex/dist/katex.min.css";
+
+/* The size of what is read, which an app sets on the whole. It is a length, so it stays the same within larger letters. */
+@property --oaui-text {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 16px;
+}
+.oaui {
+  --oaui-text: 1em;
+  /* Longer lines are hard to read: 40 Chinese characters, or about 85 letters. Charts and tables may be wider. */
+  --oaui-measure: 40em;
+  --oaui-gap: var(--spacing-4);
+  --oaui-apart: var(--oaui-gap);
+  display: flex;
+  flex-direction: column;
+  gap: var(--oaui-apart);
+  color: var(--color-text-primary);
+  font-family: var(--font-family-body);
+  font-size: var(--text-body-size);
+  line-height: 1.6;
+  container-type: inline-size;
+}
+.oaui > * {
+  min-width: 0;
+  animation: oaui-in 0.32s ease-out both;
+}
+@keyframes oaui-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.oaui-num {
+  font-family: var(--oaui-num, inherit);
+  font-variant-numeric: tabular-nums;
+}
+.oaui-dim {
+  color: var(--color-text-secondary);
+  font-weight: 400;
+}
+.oaui-small {
+  font-size: var(--font-size-sm);
+}
+.oaui a,
+.oaui-link {
+  color: var(--color-text-accent);
+}
+.oaui a {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+/* Prose */
+.oaui-h1,
+.oaui-h2,
+.oaui-h3,
+.oaui-h4 {
+  margin: 0;
+  line-height: 1.3;
+  font-family: var(--font-family-heading);
+  font-weight: var(--font-weight-semibold);
+  text-wrap: balance;
+}
+/* The sizes of a theme are fixed. Above text that an app has made larger, a heading grows with it. */
+.oaui-h1 {
+  font-size: max(var(--font-size-3xl), 1.75 * var(--oaui-text));
+}
+.oaui-h2 {
+  font-size: max(var(--font-size-xl), 1.25 * var(--oaui-text));
+}
+.oaui-h3 {
+  font-size: max(var(--font-size-lg), 1.125 * var(--oaui-text));
+}
+/* As large as the text. Letters and space tell it apart. In a panel all of them are like that, as its own title is. */
+.oaui-h4,
+:is(.oaui-panel, .oaui-details) :is(.oaui-h1, .oaui-h2, .oaui-h3) {
+  font-size: var(--oaui-text);
+}
+/* A heading belongs to what comes after it, so it is closer to that than to what was before. */
+:where(.oaui, .oaui-col, .oaui-panel-body, .oaui-box:not([data-dir="row"]))
+  > :is(.oaui-h1, .oaui-h2, .oaui-h3, .oaui-h4):where(:not(:first-child)) {
+  margin-block-start: calc(0.75 * var(--oaui-apart));
+}
+:where(.oaui, .oaui-col, .oaui-panel-body, .oaui-box:not([data-dir="row"]))
+  > :is(.oaui-h1, .oaui-h2, .oaui-h3, .oaui-h4):where(:not(:last-child)) {
+  margin-block-end: calc(-0.5 * var(--oaui-apart));
+}
+:is(.oaui-h1, .oaui-h2, .oaui-h3) + :is(.oaui-h2, .oaui-h3, .oaui-h4) {
+  margin-block-start: 0;
+}
+:is(.oaui-p, .oaui-list, .oaui-quote, .oaui-text, .oaui-item-note) {
+  max-width: var(--oaui-measure);
+}
+.oaui-p {
+  margin: 0;
+  /* Themes give paragraphs a size of their own. Here they are as large as the lists around them. */
+  font-size: inherit;
+  line-height: inherit;
+  text-wrap: pretty;
+}
+.oaui-list {
+  margin: 0;
+  padding-inline-start: 1.4em;
+  display: grid;
+  gap: 0.25em;
+}
+.oaui-list .oaui-list {
+  margin-top: 0.25em;
+}
+ul.oaui-list {
+  list-style: disc;
+}
+ol.oaui-list {
+  list-style: decimal;
+}
+.oaui-code {
+  font-family: var(--font-family-code);
+  font-size: 0.92em;
+  padding: 0.1em 0.35em;
+  border-radius: var(--radius-inner);
+  background: var(--color-background-muted);
+}
+.oaui-pre {
+  margin: 0;
+  padding: var(--spacing-3);
+  overflow-x: auto;
+  font: 0.92em / 1.6 var(--font-family-code);
+  background: var(--color-background-muted);
+  border-radius: var(--radius-element);
+}
+/* Formulas */
+.oaui-math .katex {
+  font-size: 1.12em;
+}
+.oaui-math[data-block] {
+  display: block;
+  padding-block: 0.25em;
+  /* A long one is moved sideways instead of making the page wider. */
+  overflow: auto hidden;
+  scrollbar-width: thin;
+}
+.oaui-math .katex-display {
+  margin: 0;
+}
+/* LaTeX can shift things by any distance. Nothing gets out of its own formula. */
+.oaui-math .base {
+  overflow: clip;
+  overflow-clip-margin: 0.6em;
+}
+.oaui-math .cjk_fallback {
+  font-family: var(--font-family-body);
+}
+/* The copy for screen readers would be copied along with the visible one. */
+.oaui-math .katex-mathml {
+  user-select: none;
+}
+.oaui-quote {
+  display: grid;
+  gap: 0.5em;
+  margin: 0;
+  padding-inline-start: 1em;
+  color: var(--color-text-secondary);
+  border-inline-start: 2px solid var(--color-border-emphasized);
+}
+.oaui-hr {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--color-border);
+}
+/* The words of a note are as large below a title as they are without one, and never larger than the text around it. */
+.oaui .astryx-banner {
+  --oaui-note: min(var(--oaui-text), max(var(--font-size-base), 0.875 * var(--oaui-text)));
+}
+.oaui :is(.astryx-banner-title, .astryx-banner-description) {
+  font-size: var(--oaui-note);
+  line-height: 1.6;
+}
+.oaui :is(.astryx-banner-title, .astryx-banner-description) > * + * {
+  margin-block-start: 0.5em;
+}
+/* Only its title has the colour of the note, whatever else is in it. */
+.oaui .astryx-banner-description,
+.oaui .astryx-banner-title > :is(.oaui-p, .oaui-list) {
+  color: var(--color-text-primary);
+  font-weight: 400;
+}
+/* Its sign stands in the middle of the first line. */
+.oaui .astryx-banner-icon {
+  height: calc(1.6 * var(--oaui-note));
+  align-items: center;
+}
+.oaui-text[data-size="sm"] {
+  font-size: max(var(--font-size-sm), 0.8125 * var(--oaui-text));
+}
+.oaui-text[data-size="lg"] {
+  font-size: max(var(--font-size-lg), 1.125 * var(--oaui-text));
+}
+.oaui-text[data-size="xl"] {
+  font-size: max(var(--font-size-2xl), 1.5 * var(--oaui-text));
+  line-height: 1.3;
+}
+.oaui-text[data-size="hero"] {
+  font-size: max(var(--font-size-4xl), 2.2 * var(--oaui-text));
+  line-height: 1.15;
+}
+.oaui-text[data-strong] {
+  font-weight: var(--font-weight-semibold);
+}
+.oaui-text[data-tone="muted"] {
+  color: var(--color-text-secondary);
+}
+.oaui-text[data-tone="accent"] {
+  color: var(--color-text-accent);
+}
+.oaui-text[data-tone="good"] {
+  color: var(--color-text-success);
+}
+.oaui-text[data-tone="warn"] {
+  color: var(--color-text-warning);
+}
+.oaui-text[data-tone="bad"] {
+  color: var(--color-text-error);
+}
+
+/* Layout */
+.oaui-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--oaui-gap);
+  align-items: stretch;
+}
+.oaui-cell {
+  --oaui-need: 0rem;
+  min-width: min(100%, max(var(--oaui-least, 0rem), var(--oaui-need)));
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.oaui-cell:has(.oaui-table) {
+  --oaui-need: 24rem;
+}
+/* Beside controls with a label above them, those without one line up at the bottom. */
+.oaui-row:has(> .oaui-cell > .oaui-hug, > .oaui-cell label, > .oaui-cell .astryx-field-label) > .oaui-cell {
+  justify-content: flex-end;
+}
+.oaui-cell > * {
+  min-width: 0;
+}
+.oaui-cell:has(> .oaui-panel, > .oaui-col, > .oaui-chart, > .oaui-box, > .oaui-stat, > .oaui-part) {
+  justify-content: stretch;
+}
+.oaui-cell > .oaui-panel,
+.oaui-cell > .oaui-col,
+.oaui-cell > .oaui-chart,
+.oaui-cell > .oaui-box,
+.oaui-cell > .oaui-part {
+  flex: 1 1 auto;
+}
+.oaui-col {
+  --oaui-apart: var(--oaui-gap);
+  display: flex;
+  flex-direction: column;
+  gap: var(--oaui-apart);
+  min-width: 0;
+}
+.oaui-col > .oaui-chart,
+.oaui-col > .oaui-panel:has(.oaui-chart, .oaui-part),
+.oaui-col > .oaui-part {
+  flex: 1 1 auto;
+}
+.oaui-grid {
+  display: grid;
+  gap: var(--oaui-gap);
+  /* As many as fit, but never more than asked for. */
+  --oaui-each: max(var(--oaui-least), (100% - (var(--oaui-cols, 99) - 1) * var(--oaui-gap)) / var(--oaui-cols, 99));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--oaui-each)), 1fr));
+}
+.oaui-grid > * {
+  min-width: 0;
+}
+.oaui-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--color-background-card);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-container);
+}
+.oaui-panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--spacing-3);
+  padding: var(--spacing-3) var(--spacing-4) 0;
+}
+.oaui-panel-head h3 {
+  margin: 0;
+  font-size: var(--oaui-text);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.5;
+}
+.oaui-panel-head span {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+.oaui-panel-body {
+  --oaui-apart: var(--spacing-3);
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--oaui-apart);
+  padding: var(--spacing-3) var(--spacing-4) var(--spacing-4);
+  min-width: 0;
+}
+.oaui-panel-body > .oaui-chart,
+.oaui-panel-body > .oaui-part {
+  flex: 1 1 auto;
+}
+.oaui-panel .oaui-panel {
+  border: 0;
+  background: none;
+}
+.oaui-panel .oaui-panel > * {
+  padding-inline: 0;
+}
+.oaui-box {
+  --oaui-apart: var(--spacing-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--oaui-apart);
+  padding: var(--spacing-3) var(--spacing-4);
+  border-radius: var(--radius-element);
+  background: var(--color-background-muted);
+}
+.oaui-box {
+  min-width: 0;
+}
+.oaui-box[data-tone="none"] {
+  background: none;
+}
+.oaui-box[data-border] {
+  border: 1px solid var(--color-border);
+}
+.oaui-box[data-dir="row"] {
+  flex-flow: row wrap;
+  align-items: center;
+}
+.oaui-box[data-gap="none"] {
+  --oaui-apart: 0px;
+}
+.oaui-box[data-gap="md"] {
+  --oaui-apart: var(--spacing-3);
+}
+.oaui-box[data-gap="lg"] {
+  --oaui-apart: var(--spacing-5);
+}
+.oaui-box[data-pad="none"] {
+  padding: 0;
+}
+.oaui-box[data-pad="sm"] {
+  padding: var(--spacing-2) var(--spacing-3);
+}
+.oaui-box[data-pad="lg"] {
+  padding: var(--spacing-5);
+}
+.oaui-box[role="button"] {
+  cursor: pointer;
+}
+.oaui-box[role="button"]:hover {
+  background-image: linear-gradient(var(--color-overlay-hover), var(--color-overlay-hover));
+}
+.oaui-box[data-tone="accent"] {
+  background-color: var(--color-accent-muted);
+  /* It says what is chosen. In a theme without colours the tint alone is as grey as any other box. */
+  box-shadow: inset 0 0 0 1px var(--color-accent);
+}
+.oaui-box[data-border][data-tone="accent"] {
+  border-color: var(--color-accent);
+  box-shadow: none;
+}
+.oaui-box[data-tone="good"] {
+  background-color: var(--color-success-muted);
+}
+.oaui-box[data-tone="warn"] {
+  background-color: var(--color-warning-muted);
+}
+.oaui-box[data-tone="bad"] {
+  background-color: var(--color-error-muted);
+}
+
+.oaui-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+  min-width: 0;
+}
+
+/* Its title is no heading, as what it holds matters less than the text around it. */
+.oaui .oaui-details > button {
+  font-size: inherit;
+  font-weight: 500;
+  line-height: inherit;
+}
+/* The arrow itself, not the empty space around it, begins where the text around it does. */
+.oaui .oaui-details > button > .astryx-icon:first-child {
+  margin-inline-start: -0.3em;
+}
+.oaui .oaui-details > .astryx-collapsible-content {
+  font-size: inherit;
+  line-height: inherit;
+}
+/* As far in as the title, whose arrow does not grow with the text. */
+.oaui-details-body {
+  padding: 0.4rem 0 0 1.25rem;
+}
+
+/* A fixed screen: spare height goes to the rows that can use it */
+.oaui-fill {
+  min-height: 100%;
+}
+/* Long lists take what is left instead of pushing the page past the edge of the screen. */
+@container (min-width: 48rem) {
+  .oaui-fill .oaui-panel-body > .oaui-scroll {
+    flex: 1 1 11.6rem;
+    max-height: max-content;
+    overflow: hidden;
+  }
+  .oaui-fill .oaui-panel-body > .oaui-scroll[data-open] {
+    overflow: auto;
+    scrollbar-width: thin;
+  }
+  .oaui-fill .oaui-col > .oaui-panel:has(> .oaui-panel-body > .oaui-scroll) {
+    flex: 3 1 auto;
+  }
+}
+.oaui-fill .oaui-graph-box {
+  --oaui-most: 34;
+}
+.oaui-fill > .oaui-row:has(.oaui-chart, .oaui-part, .oaui-scroll, .oaui-drawing),
+.oaui-fill > .oaui-panel:has(.oaui-chart, .oaui-part, .oaui-drawing),
+.oaui-fill > :is(.oaui-chart, .oaui-part, .oaui-drawing) {
+  flex: 1 1 auto;
+}
+.oaui-fill .oaui-drawing {
+  max-width: calc(var(--oaui-units, 480) * 0.11rem);
+}
+
+/* Numbers */
+.oaui-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+.oaui-stat-label {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+.oaui-stat-value {
+  font-size: 1.75rem;
+  line-height: 1.25;
+  font-weight: var(--font-weight-semibold);
+}
+.oaui-stat-value .oaui-num {
+  letter-spacing: -0.02em;
+}
+.oaui-stat[data-size="lg"] .oaui-stat-value {
+  font-size: 2.4rem;
+}
+.oaui-stat[data-size="hero"] .oaui-stat-value {
+  font-size: clamp(2.6rem, 9cqi, 4.2rem);
+  line-height: 1.1;
+}
+.oaui-unit {
+  font-size: max(0.45em, 0.8rem);
+  font-weight: 400;
+  color: var(--color-text-secondary);
+}
+.oaui-unit:first-child {
+  margin-inline-end: 0.12em;
+}
+.oaui-delta {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35em;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+.oaui-delta[data-dir="up"] > :not(.oaui-dim) {
+  color: var(--oaui-up, var(--color-text-success));
+}
+.oaui-delta[data-dir="down"] > :not(.oaui-dim) {
+  color: var(--oaui-down, var(--color-text-error));
+}
+.oaui-delta [aria-hidden] {
+  font-size: 0.7em;
+}
+.oaui-mark {
+  flex: none;
+  padding: 0 0.45em;
+  font-size: var(--font-size-xs);
+  line-height: 1.6;
+  font-weight: 400;
+  color: var(--color-text-secondary);
+  border: 1px solid var(--color-border-emphasized);
+  border-radius: var(--radius-inner);
+  cursor: help;
+}
+.oaui-item-title .oaui-mark {
+  margin-inline-start: 0.4em;
+}
+.oaui-mark-inline {
+  display: inline-block;
+  vertical-align: middle;
+  letter-spacing: 0;
+}
+.oaui-mark[data-tone="warn"] {
+  color: var(--color-text-warning);
+  border-color: currentColor;
+}
+/* The website something was found on: small, after what it is about. */
+.oaui-web {
+  display: inline-flex;
+  flex: none;
+  margin-inline-start: 0.4em;
+  padding: 0 0.45em;
+  white-space: pre;
+  vertical-align: middle;
+  font-size: var(--font-size-xs);
+  line-height: 1.6;
+  font-weight: 400;
+  letter-spacing: 0;
+  background: var(--color-background-muted);
+  border-radius: var(--radius-inner);
+}
+.oaui .oaui-web {
+  color: var(--color-text-secondary);
+  text-decoration: none;
+}
+.oaui-web > span {
+  max-width: 9.3em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.oaui a.oaui-web:hover {
+  color: var(--color-text-accent);
+}
+.oaui .oaui-web[data-tone="warn"] {
+  color: var(--color-text-warning);
+}
+:is(.oaui-stat-label, .oaui-meter-head) .oaui-web {
+  margin-inline-start: 0;
+}
+.oaui .oaui-from {
+  color: inherit;
+  text-decoration: underline dotted var(--color-text-secondary);
+  text-underline-offset: 0.25em;
+}
+.oaui-estimate {
+  text-decoration: underline dotted var(--color-text-secondary);
+  text-underline-offset: 0.25em;
+}
+
+/* Charts */
+.oaui-chart {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+  min-width: 0;
+}
+.oaui-chart figcaption {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+.oaui-chart figcaption:empty {
+  display: none;
+}
+.oaui-chart figcaption :is(.oaui-mark, .oaui-web, .oaui-shades) {
+  margin-inline-start: auto;
+}
+.oaui-chart figcaption .oaui-shades ~ :is(.oaui-mark, .oaui-web) {
+  margin-inline-start: 0;
+}
+/* The colours of a heat map, from the least to the most. They are mixed as in `colorsOf`. */
+.oaui-shades {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  padding-inline-start: 0.6em;
+  white-space: nowrap;
+}
+.oaui-shades > i {
+  --above: var(--color-data-categorical-blue);
+  --below: var(--color-data-categorical-orange);
+  --deep: color-mix(in srgb, var(--color-text-primary) 38%, var(--above));
+  --deep-below: color-mix(in srgb, var(--color-text-primary) 38%, var(--below));
+  width: 5.5em;
+  height: 0.6em;
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    color-mix(in srgb, var(--above) 14%, var(--color-background-card)),
+    var(--above) 68%,
+    var(--deep)
+  );
+}
+.oaui-shades > i[data-side="below"] {
+  background: linear-gradient(
+    to left,
+    color-mix(in srgb, var(--below) 14%, var(--color-background-card)),
+    var(--below) 68%,
+    var(--deep-below)
+  );
+}
+.oaui-shades > i[data-side="both"] {
+  background: linear-gradient(
+    to right,
+    var(--deep-below),
+    var(--below) 16%,
+    color-mix(in srgb, var(--color-text-primary) 8%, var(--color-background-card)),
+    var(--above) 84%,
+    var(--deep)
+  );
+}
+/* A chart that opens a panel puts its unit on the panel's title line. Both sizes of letters stand on the same ground. */
+.oaui-panel:not(:has(> .oaui-panel-head > span))
+  > .oaui-panel-head
+  + .oaui-panel-body
+  > .oaui-chart:first-child
+  > figcaption {
+  --oaui-title-line: calc(0.78 * var(--oaui-text) + 0.72em);
+  align-self: flex-end;
+  height: var(--oaui-title-line);
+  margin-top: calc(-1 * (var(--spacing-3) + var(--oaui-title-line)));
+}
+.oaui-chart {
+  --oaui-tall: 15rem;
+}
+.oaui-chart[data-height="sm"] {
+  --oaui-tall: 8.5rem;
+}
+.oaui-chart[data-height="lg"] {
+  --oaui-tall: 24rem;
+}
+/* A heat map is as high as its rows need. */
+.oaui-chart[style*="--oaui-rows"] {
+  --oaui-line: 2rem;
+  --oaui-tall: clamp(6rem, var(--oaui-rows) * var(--oaui-line) + 1.75rem, 36rem);
+}
+.oaui-chart[style*="--oaui-rows"][data-height="sm"] {
+  --oaui-line: 1.4rem;
+}
+.oaui-chart[style*="--oaui-rows"][data-height="lg"] {
+  --oaui-line: 3rem;
+}
+.oaui-chart-body {
+  position: relative;
+  flex: 1 1 var(--oaui-tall);
+  min-height: var(--oaui-tall);
+}
+.oaui-canvas {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.oaui-canvas > div {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+.oaui-canvas[data-pick] {
+  cursor: pointer;
+}
+/* The box at the mouse. Near the edge it would break its words, as if there were no room on its other side. */
+.oaui-canvas .g2-tooltip {
+  width: max-content;
+  max-width: min(360px, 100%) !important;
+}
+/* Boxes of a flow are drawn at 200px wide and then shrunk to fit. Large letters survive that. */
+.oaui-canvas [data-node-key] {
+  font-size: 30px !important;
+  line-height: 1.25 !important;
+  padding: 4px !important;
+}
+
+/* Things and how they are connected */
+.oaui-graph-box {
+  position: relative;
+  overflow: hidden;
+  /* How tall it may become. It stays lower when that is enough. */
+  --oaui-most: 26;
+  min-height: 6rem;
+  border-radius: var(--radius-element);
+  cursor: grab;
+}
+.oaui-graph-box:active {
+  cursor: grabbing;
+}
+.oaui-graph-box[data-whole] {
+  cursor: auto;
+}
+.oaui-graph[data-height="sm"] .oaui-graph-box {
+  --oaui-most: 15;
+}
+.oaui-graph[data-height="lg"] .oaui-graph-box {
+  --oaui-most: 40;
+}
+.oaui-graph-box[data-moved] {
+  touch-action: none;
+}
+.oaui-graph-sheet {
+  position: absolute;
+  inset: 0 auto auto 0;
+  transform-origin: 0 0;
+  /* Before it is known where things go, they are only there to be measured. */
+  visibility: hidden;
+}
+.oaui-graph-sheet[data-ready] {
+  visibility: visible;
+}
+.oaui-graph-sheet > svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+.oaui-graph-sheet g {
+  color: var(--color-border-emphasized);
+  transition: opacity 0.15s;
+}
+.oaui-graph-sheet g > path:first-child {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: max(1.5px, 0.1em); /* seen next to letters of any size */
+}
+.oaui-graph-tip {
+  fill: currentColor;
+}
+.oaui-graph-sheet g[data-tone="accent"],
+.oaui-graph-sheet g[data-on] {
+  color: var(--color-text-accent);
+}
+.oaui-graph-sheet g[data-tone="good"] {
+  color: var(--color-text-success);
+}
+.oaui-graph-sheet g[data-tone="warn"] {
+  color: var(--color-text-warning);
+}
+.oaui-graph-sheet g[data-tone="bad"] {
+  color: var(--color-text-error);
+}
+.oaui-graph-sheet [data-off] {
+  opacity: 0.3;
+}
+.oaui-graph-node {
+  position: absolute;
+  translate: -50% -50%;
+  box-sizing: border-box;
+  display: grid;
+  justify-items: center;
+  gap: 0.1em;
+  width: max-content;
+  max-width: 13em;
+  padding: 0.45em 0.8em;
+  font: inherit;
+  line-height: 1.35;
+  text-align: center;
+  overflow-wrap: anywhere;
+  color: var(--color-text-primary);
+  background: var(--color-background-card);
+  border: 1px solid var(--color-border-emphasized);
+  border-radius: var(--radius-element);
+  transition: opacity 0.15s;
+}
+.oaui-graph-node b {
+  font-weight: var(--font-weight-semibold);
+}
+.oaui-graph-node small {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+.oaui-graph-node[data-tone="accent"] {
+  background: linear-gradient(var(--color-accent-muted), var(--color-accent-muted)) var(--color-background-card);
+}
+.oaui-graph-node[data-tone="good"] {
+  background: linear-gradient(var(--color-success-muted), var(--color-success-muted)) var(--color-background-card);
+  border-color: var(--color-text-success);
+}
+.oaui-graph-node[data-tone="warn"] {
+  background: linear-gradient(var(--color-warning-muted), var(--color-warning-muted)) var(--color-background-card);
+  border-color: var(--color-text-warning);
+}
+.oaui-graph-node[data-tone="bad"] {
+  background: linear-gradient(var(--color-error-muted), var(--color-error-muted)) var(--color-background-card);
+  border-color: var(--color-text-error);
+}
+.oaui-graph-node[data-picked] {
+  border-color: var(--color-text-accent);
+  box-shadow: 0 0 0 1px var(--color-text-accent);
+}
+button.oaui-graph-node {
+  cursor: pointer;
+}
+button.oaui-graph-node:hover {
+  border-color: var(--color-text-accent);
+}
+.oaui-graph :is(.oaui-graph-name, .oaui-graph-legend span) i {
+  display: inline-block;
+  width: 0.62em;
+  height: 0.62em;
+  margin-inline-end: 0.4em;
+  border-radius: 50%;
+}
+.oaui-graph-label {
+  position: absolute;
+  translate: -50% -50%;
+  padding: 0 0.35em;
+  white-space: nowrap;
+  font-size: var(--font-size-sm);
+  line-height: 1.4;
+  color: var(--color-text-secondary);
+  background: var(--oaui-behind, var(--color-background-body));
+  border-radius: var(--radius-inner);
+}
+.oaui-panel .oaui-graph-label {
+  --oaui-behind: var(--color-background-card);
+}
+.oaui-graph-tools {
+  position: absolute;
+  inset: auto 0 0 auto;
+  display: flex;
+  gap: 0.25rem;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.oaui-graph-box:is(:hover, :focus-within, [data-moved], :not([data-whole])) .oaui-graph-tools {
+  opacity: 1;
+}
+.oaui-graph-tools button {
+  min-width: 1.9rem;
+  height: 1.9rem;
+  padding: 0 0.5rem;
+  font: inherit;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-primary);
+  background: var(--color-background-card);
+  border: 1px solid var(--color-border-emphasized);
+  border-radius: var(--radius-inner);
+  cursor: pointer;
+}
+.oaui-graph-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+/* Pictures and pages */
+.oaui-image,
+.oaui-frame {
+  margin: 0;
+  display: grid;
+  gap: var(--spacing-2);
+  min-width: 0;
+}
+.oaui-image img {
+  display: block;
+  width: 100%;
+  max-width: 40rem;
+  height: auto;
+  max-height: 32rem;
+  object-fit: cover;
+  background: var(--color-background-muted);
+  border-radius: var(--radius-container);
+}
+.oaui-image > [role="status"] {
+  width: 100%;
+  max-width: 40rem;
+}
+:is(.oaui-image, .oaui-frame) figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.8em;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+.oaui-frame iframe {
+  width: 100%;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-container);
+  background: #fff;
+}
+.oaui-frame .oaui-problem {
+  background: var(--color-background-muted);
+  border-radius: var(--radius-container);
+}
+
+/* Drawings. Letters and lines have the colours of the text around them unless told otherwise.
+   As wide as there is room for, but never so large that its letters shout. */
+.oaui-drawing {
+  display: block;
+  width: 100%;
+  max-width: calc(var(--oaui-units, 480) * 0.08rem);
+  height: auto;
+  max-height: max(24rem, 70vh);
+  margin-inline: auto;
+  overflow: visible;
+  clip-path: inset(0 calc(-1 * var(--spacing-4)));
+  fill: currentColor;
+  font-family: inherit;
+  font-size: max(14px, calc(10px / var(--oaui-scale, 1)));
+  line-height: normal;
+}
+.oaui-drawing text {
+  user-select: none;
+}
+.oaui-drawing [role="button"] {
+  cursor: pointer;
+}
+.oaui-drawing [data-drag] {
+  cursor: grab;
+  touch-action: none;
+}
+.oaui-drawing [data-drag]:active {
+  cursor: grabbing;
+}
+.oaui-drawing :is([role="button"], [data-drag]):focus {
+  outline: none;
+}
+.oaui-drawing :is([role="button"], [data-drag]):focus-visible {
+  outline: 2px solid var(--color-text-accent);
+  outline-offset: 2px;
+}
+.oaui .oaui-drawing a {
+  fill: inherit;
+  color: inherit;
+}
+.oaui-drawing .oaui-label-mark {
+  fill: var(--color-text-secondary);
+}
+.oaui-drawing .oaui-label-mark[data-tone="warn"] {
+  fill: var(--color-text-warning);
+}
+:is(.oaui-panel-body, .oaui-col, .oaui-cell) > .oaui-drawing {
+  flex: 1 1 auto;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .oaui-drawing[data-smooth] *,
+  .oaui-drawing [data-smooth],
+  .oaui-drawing [data-smooth] * {
+    transition: all var(--oaui-smooth, 0.45s) cubic-bezier(0.3, 0, 0.2, 1);
+  }
+}
+
+/* Tables and lists */
+.oaui-scroll {
+  position: relative;
+  overflow-x: auto;
+}
+.oaui-scroll:focus:not(:focus-visible) {
+  outline: none;
+}
+/* How many entries are left, which shows them */
+.oaui-rest {
+  display: block;
+  height: 1.6rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  text-align: start;
+  cursor: pointer;
+}
+.oaui-rest::after {
+  content: " ▾" / "";
+}
+/* It stands on top of the entries that do not fit. */
+.oaui-rest[data-over] {
+  position: absolute;
+  inset: auto 0 auto;
+  background: var(--color-background-card);
+}
+.oaui-rest:hover {
+  color: var(--color-text-accent);
+}
+.oaui-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-body-size);
+}
+.oaui-table th {
+  text-align: start;
+  font-weight: 500;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+  /* Between words, not within a Chinese one. */
+  word-break: keep-all;
+}
+.oaui-table th,
+.oaui-table td {
+  padding: 0.45em 0.9em 0.45em 0;
+  border-bottom: 1px solid var(--color-border);
+  vertical-align: baseline;
+}
+.oaui-table thead th {
+  vertical-align: bottom;
+}
+/* Titles of columns can be pressed to sort by them. The arrow stands in the space between two columns, so nothing moves. */
+.oaui-sort {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  word-break: inherit;
+  cursor: pointer;
+}
+.oaui-sort:hover,
+th[aria-sort] > .oaui-sort {
+  color: var(--color-text-primary);
+}
+.oaui-sort::after {
+  content: "↓" / "";
+  position: absolute;
+  inset: auto auto 0 100%;
+  width: 1.1em;
+  text-align: center;
+  opacity: 0;
+}
+.oaui-sort:hover::after {
+  opacity: 0.45;
+}
+th[aria-sort] > .oaui-sort::after {
+  opacity: 1;
+}
+th[aria-sort="ascending"] > .oaui-sort::after,
+th:not([data-num], [aria-sort]) > .oaui-sort::after {
+  content: "↑" / "";
+}
+/* The last one has no such space behind it, but before it. */
+.oaui-table th[data-num]:last-child > .oaui-sort::after {
+  inset: auto 100% 0 auto;
+}
+.oaui-table th:last-child:not([data-num]):has(> .oaui-sort) {
+  padding-inline-end: 1.1em;
+}
+.oaui-table th > .oaui-sort + .oaui-mark {
+  margin-inline-start: 1.2em;
+}
+.oaui-table th:last-child,
+.oaui-table td:last-child {
+  padding-inline-end: 0;
+}
+.oaui-table tr:last-child td {
+  border-bottom: 0;
+}
+.oaui-table [data-num] {
+  text-align: end;
+}
+/* A number at the end of its column and a word at the beginning of the next would read as one. */
+.oaui-table [data-num] + :not([data-num]) {
+  padding-inline-start: 0.9em;
+}
+.oaui-table td:not([data-long]) {
+  white-space: nowrap;
+}
+.oaui-table tr[data-pick] {
+  cursor: pointer;
+}
+.oaui-table tr[data-pick]:hover {
+  background: var(--color-overlay-hover);
+}
+.oaui-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.oaui-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.oaui-items > li + li {
+  border-top: 1px solid var(--color-border);
+}
+.oaui-item {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacing-3);
+  padding: 0.45em 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+button.oaui-item {
+  cursor: pointer;
+}
+button.oaui-item:hover .oaui-item-title {
+  color: var(--color-text-accent);
+}
+.oaui-item-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.oaui-item-title {
+  font-weight: 500;
+  line-height: 1.5;
+}
+.oaui-item-note,
+.oaui-item-time {
+  color: var(--color-text-secondary);
+  font-size: max(var(--font-size-sm), 0.8125 * var(--oaui-text));
+  line-height: 1.5;
+}
+.oaui-item-time {
+  flex: none;
+}
+/* What happened when, and what to do one after the other */
+.oaui-line,
+.oaui-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+.oaui-line > li {
+  position: relative;
+  display: grid;
+  padding: 0 0 var(--spacing-3) 1.5rem;
+  --oaui-dot: var(--color-border-emphasized);
+}
+.oaui-line > li::before {
+  content: "";
+  position: absolute;
+  inset: 0.45em auto auto 0;
+  width: 0.65rem;
+  height: 0.65rem;
+  box-sizing: border-box;
+  border: 2px solid var(--oaui-dot);
+  border-radius: 50%;
+}
+.oaui-line > li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  inset: calc(0.45em + 0.9rem) auto -0.2em calc(0.325rem - 0.5px);
+  width: 1px;
+  background: var(--color-border-emphasized);
+}
+.oaui-line > li[data-tone="accent"] {
+  --oaui-dot: var(--color-text-accent);
+}
+.oaui-line > li[data-tone="good"] {
+  --oaui-dot: var(--color-text-success);
+}
+.oaui-line > li[data-tone="warn"] {
+  --oaui-dot: var(--color-text-warning);
+}
+.oaui-line > li[data-tone="bad"] {
+  --oaui-dot: var(--color-text-error);
+}
+.oaui-steps {
+  gap: var(--spacing-3);
+}
+.oaui-steps > li {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+.oaui-step-mark {
+  flex: none;
+  display: grid;
+  place-content: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  font-size: var(--font-size-sm);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+  border: 1px solid var(--color-border-emphasized);
+  border-radius: 50%;
+}
+.oaui-steps > li[data-status="done"] > .oaui-step-mark {
+  color: var(--color-text-success);
+  border-color: currentColor;
+}
+.oaui-steps > li[data-status="now"] > .oaui-step-mark {
+  color: var(--color-background-card);
+  background: var(--color-text-accent);
+  border-color: var(--color-text-accent);
+}
+.oaui-steps > li[data-status="failed"] > .oaui-step-mark {
+  color: var(--color-text-error);
+  border-color: currentColor;
+}
+.oaui-steps > li[data-status="todo"] .oaui-item-title {
+  color: var(--color-text-secondary);
+}
+.oaui-steps[data-dir="row"] {
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+@container (max-width: 34rem) {
+  .oaui-steps[data-dir="row"] {
+    grid-auto-flow: row;
+  }
+}
+
+/* Progress is data, not something to press: draw it in the data colour. */
+.oaui-meter {
+  display: grid;
+  gap: 0.35rem;
+  --color-accent: var(--color-data-categorical-blue);
+}
+.oaui-meter-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5em;
+}
+.oaui-meter-head > :last-child {
+  margin-inline-start: auto;
+}
+
+/* Controls */
+
+/*
+ * Fields line up from row to row, whatever is in them. Each takes a third of the line, or a quarter
+ * where many stand beside each other. A narrow line is shared by two, or filled by one.
+ */
+:is(.oaui, .oaui-row, .oaui-panel-body, .oaui-details) {
+  --oaui-narrow: 32rem;
+  --oaui-half: min((100% - var(--oaui-gap)) / 2, (var(--oaui-narrow) - 100%) * 999);
+  --oaui-whole: min(100%, (var(--oaui-narrow) - 100%) * 999);
+  --oaui-field: max((100% - 2 * var(--oaui-gap)) / 3, var(--oaui-whole));
+}
+.oaui-row[data-many] {
+  --oaui-narrow: 37rem;
+  --oaui-field: max((100% - 3 * var(--oaui-gap)) / 4, var(--oaui-whole));
+}
+.oaui-field {
+  width: var(--oaui-field);
+}
+:is(.oaui-cell, .oaui-grid) > .oaui-field {
+  width: 100%;
+}
+.oaui-row > .oaui-cell-field {
+  flex: 1 1 max(var(--oaui-least), var(--oaui-half));
+  max-width: var(--oaui-field);
+}
+/* Room for two days, and for two days with their years. The second of them says as much as the first. */
+.oaui-span,
+.oaui-cell-field:has(> .oaui-span) {
+  --oaui-need: 13rem;
+  min-width: min(100%, var(--oaui-need));
+}
+.oaui-long,
+.oaui-cell-field:has(> .oaui-long) {
+  --oaui-need: 19.5rem;
+}
+/* What is in a field begins at the same place in all of them. */
+.oaui-field :is(.astryx-text-input, .astryx-number-input, .astryx-date-input, .astryx-date-range-input) {
+  min-width: 0;
+  padding-inline-start: var(--spacing-3);
+}
+
+/* What a control is about says less than what it is set to. */
+.oaui-control-head,
+.oaui .astryx-field-label {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: 400;
+  line-height: 1.5;
+}
+/* What can be ticked says what it is about, so it reads like the text around it. */
+.oaui :is(.oaui-check, .astryx-multi-selector-option) :is(.astryx-field-label, .astryx-field-label span) {
+  color: var(--color-text-primary);
+  font-size: var(--font-size-base);
+}
+.oaui .astryx-multi-selector-option {
+  font-weight: 400;
+}
+.oaui-control-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75em;
+}
+.oaui-control-head > .oaui-num {
+  color: var(--color-text-primary);
+  font-size: var(--font-size-base);
+}
+
+.oaui-control {
+  width: 100%;
+}
+.oaui-control.oaui-hug {
+  width: auto;
+  display: grid;
+  gap: var(--spacing-1);
+  justify-items: start;
+}
+/* Beside a field, a switch stands in the middle of its height. */
+.oaui-row:has(> .oaui-cell > :is(.oaui-field, .oaui-hug)) > .oaui-cell > .oaui-check {
+  min-height: var(--size-element-md);
+  display: grid;
+  align-content: center;
+}
+
+/* These have fixed sizes in pixels. Here they fit the text beside them and grow with it on a big screen. */
+.oaui .astryx-switch {
+  width: 2rem;
+  height: 1.25rem;
+}
+.oaui .astryx-switch-thumb {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+.oaui .astryx-switch[data-checked="checked"] > .astryx-switch-thumb {
+  width: 1rem;
+  height: 1rem;
+}
+.oaui .astryx-checkbox-indicator {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+.oaui .astryx-segmented-control-item {
+  height: max(calc(var(--size-element-md) - 0.5rem), 1lh);
+}
+.oaui .astryx-slider-control {
+  height: 1.25rem;
+}
+/* The track, and what is filled of it */
+.oaui :is(.astryx-slider-track, .astryx-slider-track + div, .astryx-slider-track + div *) {
+  height: 0.25rem;
+}
+.oaui .astryx-slider-thumb {
+  width: 1rem;
+  height: 1rem;
+  margin: calc((20px - 1rem) / 2); /* so that its middle stays where a knob of 20 pixels has it */
+}
+
+/* Not there yet, or not there at all */
+.oaui-wait {
+  display: inline-block;
+  width: 3em;
+  height: 0.9em;
+  vertical-align: -0.05em;
+  border-radius: var(--radius-inner);
+  background: var(--color-skeleton);
+  opacity: 0.5;
+  animation: oaui-wait 1.1s ease-in-out infinite alternate;
+}
+@keyframes oaui-wait {
+  to {
+    opacity: 0.2;
+  }
+}
+.oaui-dash {
+  color: var(--color-text-secondary);
+  cursor: help;
+}
+.oaui-problem {
+  display: grid;
+  place-content: center;
+  min-height: 3rem;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  text-align: center;
+}
+.oaui-chart-body > .oaui-problem {
+  height: 100%;
+}
+
+/* In the lowest layer, as the controls show in their own way that they have the focus. */
+@layer reset {
+  .oaui :is(button, a, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
+/* Themes draw fields with pale lines. Whoever asks for more contrast gets clear ones. */
+@media (prefers-contrast: more) {
+  .oaui {
+    --color-border-control: var(--color-text-secondary);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .oaui *,
+  .oaui > * {
+    animation: none !important;
+  }
+}

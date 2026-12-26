@@ -1,0 +1,135 @@
+import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
+import { test } from 'node:test'
+import type { Writer } from '@openagentui/core'
+import { chatExamples } from '../../../examples/city/shared/sample/examples.ts'
+import { call, folder, settings, start, unique, until, visit } from '../../../examples/city/test/serve.ts'
+import { SCREEN } from '../city/kind.ts'
+import { screenOptions } from '../server/options.ts'
+import { SCREEN_SOURCES } from '../server/sources.ts'
+import { steady } from '../src/steady.ts'
+
+const EXAMPLES = SCREEN.examples('en')
+const OVERVIEW = EXAMPLES[0]
+const GOALS = EXAMPLES.find((e) => e.id === 'overview-goals')!
+const screen = { mode: 'screen' }
+
+test('it opens on something, and keeps to itself in a database that others use, too', async () => {
+  const dir = await folder()
+  const name = `${unique}-open`
+  const open = () => start(settings(dir, { opening: undefined }), screenOptions)
+  const wall = await open()
+  const first = visit(wall, name, screen)
+  await first.finished()
+  assert.equal(first.steps()[0].ask, OVERVIEW.ask)
+  assert.match(first.steps()[0].source, /<Scene>/)
+  assert.equal((await call(wall, '/api/health')).body.app, 'openagentui-screen')
+  await wall.close()
+
+  // A chat of the same name, about the same city, is something else.
+  const city = await start(settings(dir))
+  const chat = visit(city, name)
+  await until(() => chat.events.length > 0)
+  assert.equal(chat.steps().length, 0)
+  const { ask } = chatExamples('en')[0]
+  chat.port.ask(ask)
+  await chat.finished()
+  await city.close()
+
+  const again = visit(await open(), name, screen)
+  await until(() => again.events.length > 0)
+  assert.deepEqual(again.steps(), first.steps(), 'and it is still there')
+})
+
+test('a screen can be changed and taken back, and is found by the data it shows', async () => {
+  const dir = await folder()
+  const name = `${unique}-a`
+  const wall = await start(settings(dir), screenOptions)
+  const main = visit(wall, name, screen)
+  const using = async (type: string) =>
+    (await call(wall, `/api/screens?uses=${type}`)).body.screens.find((s: any) => s.screen === name)
+  main.port.ask(OVERVIEW.ask)
+  await main.finished()
+  const listed = await until(() => using('Enterprise'))
+  assert.equal(listed.ask, OVERVIEW.ask)
+  assert.deepEqual(
+    listed.outline.inputs.map((i: any) => i.name),
+    ['metric', 'picked'],
+  )
+  assert.equal(await using('Indicator'), undefined)
+
+  // Change it, take it back, change it again.
+  main.port.ask(GOALS.ask)
+  await main.finished(2)
+  await until(() => using('Indicator'))
+  main.port.undo()
+  await main.finished(3)
+  await until(async () => !(await using('Indicator')))
+  main.port.ask(GOALS.ask)
+  await main.finished(4)
+  await until(() => using('Indicator'))
+  await wall.close()
+
+  const back = visit(await start(settings(dir), screenOptions), name, screen)
+  await until(() => back.events.some((e) => e.t === 'program'))
+  assert.deepEqual(
+    back.steps().map((s) => s.ask),
+    [OVERVIEW.ask, GOALS.ask],
+  )
+  assert.match(back.steps()[1].source, /<Panel title="Quality of life"/)
+})
+
+test('the model hears what a screen has to say about the places, and only the repaired one is kept', async () => {
+  const good = `<script>\nconst rows = useData('District')\n</script>\n\n## Where it is made\n\n<Scene>\n  <CityMap regions={rows} height="gdp" />\n</Scene>\n`
+  const answers = [good.replace(/<\/?Scene>\n/g, ''), good]
+  const asked: string[] = []
+  const write: Writer = async function* ({ system, turns }) {
+    asked.push(turns.at(-1)!.content)
+    assert.match(system, /<Scene>/)
+    assert.match(system, /gdp: number \(GDP, in \$m\)/)
+    yield answers.shift()!
+  }
+  const name = `${unique}-b`
+  const wall = await start(settings(await folder()), { ...screenOptions, write })
+  const main = visit(wall, name, screen)
+  steady(main.port).join(() => {}) // what the page does
+  main.port.ask('Where is it made?')
+  await main.finished(2)
+  assert.match(asked[1], /Scene/)
+  assert.deepEqual(
+    main.steps().map((s) => s.source),
+    [good],
+  )
+  const row = await until(async () =>
+    (await call(wall, '/api/screens')).body.screens.find((s: any) => s.screen === name),
+  )
+  assert.deepEqual(
+    row.outline.data.map((d: any) => d.source),
+    ['District'],
+  )
+})
+
+test('screens are separate, names are checked, and there are no chats here', async () => {
+  const wall = await start(settings(await folder()), screenOptions)
+  const a = visit(wall, `${unique}-c`, screen)
+  const b = visit(wall, `${unique}-d`, screen)
+  a.port.ask(OVERVIEW.ask)
+  await a.finished()
+  assert.equal(
+    b.events.some((e) => e.t === 'program'),
+    false,
+  )
+  const status = (query: string) =>
+    new Promise((done) => {
+      const c = new WebSocket(`ws://127.0.0.1:${wall.port}/ws?${query}`)
+      c.onopen = () => done('open')
+      c.onerror = () => done('refused')
+    })
+  assert.equal(await status(`screen=${encodeURIComponent("x'; drop table talk")}`), 'refused')
+  assert.equal(await status('chat=main'), 'refused')
+  assert.equal((await call(wall, '/api/chats')).status, 404)
+})
+
+test('everything the page is built from is where it is looked for', () => {
+  for (const path of SCREEN_SOURCES) assert.ok(existsSync(path), path)
+})

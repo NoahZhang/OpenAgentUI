@@ -1,0 +1,146 @@
+/* What a model wrote, and what became of it */
+.making {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-background-card);
+}
+.making > header {
+  display: flex;
+  align-items: baseline;
+  gap: 0.7rem;
+  padding: 0.8rem 1rem 0.5rem;
+}
+.making header span {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.8125rem;
+  color: var(--color-text-secondary);
+}
+.making-views {
+  display: flex;
+  gap: 0.9rem;
+}
+.making-views button {
+  padding: 0.15rem 0;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--color-text-secondary);
+  font: 600 0.9375rem var(--font-family-body);
+  cursor: pointer;
+}
+.making-views button[aria-pressed="true"] {
+  color: var(--color-text-primary);
+  border-color: var(--color-accent);
+}
+.making-close {
+  align-self: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  margin: -0.5rem;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  background: none;
+  border: 0;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+.making pre {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0.4rem 1rem 1rem;
+  overflow: auto;
+  font: 0.8125rem / 1.7 var(--font-family-code);
+  color: #b6c0cd;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* What was looked up before writing, and what of it was used */
+.looked {
+  margin: 0;
+  padding: 0 1rem 0.6rem;
+  list-style: none;
+  font-size: 0.8125rem;
+  color: var(--color-text-accent);
+}
+.looked li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pages {
+  flex: 0 1 auto;
+  max-height: 40%;
+  overflow: auto;
+  padding: 0.7rem 1rem;
+  border-top: 1px solid var(--color-border);
+  font-size: 0.8125rem;
+  scrollbar-width: thin;
+}
+.pages h3 {
+  margin: 0 0 0.3rem;
+  font-size: 0.8125rem;
+  font-weight: 400;
+  color: var(--color-text-secondary);
+}
+.pages ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.45rem;
+}
+.pages a {
+  color: var(--color-text-primary);
+  text-decoration: underline;
+  text-decoration-color: var(--color-border-emphasized);
+  text-underline-offset: 0.25em;
+}
+.pages a:hover {
+  color: var(--color-text-accent);
+}
+.pages li span {
+  display: block;
+  color: var(--color-text-secondary);
+}
+.making dl {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.6rem 0.75rem;
+  border-top: 1px solid var(--color-border);
+}
+.making dt {
+  font-size: 0.8125rem;
+  color: var(--color-text-secondary);
+}
+.making dd {
+  margin: 0;
+  font-family: var(--font-family-code);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.making p {
+  margin: 0;
+  padding: 0 1rem 0.9rem;
+  font-size: 0.8125rem;
+  color: var(--color-text-secondary);
+}
+.caret {
+  display: inline-block;
+  width: 0.5em;
+  height: 1em;
+  margin-left: 1px;
+  vertical-align: -0.12em;
+  background: var(--color-accent);
+  animation: blink 0.9s steps(2) infinite;
+}
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}

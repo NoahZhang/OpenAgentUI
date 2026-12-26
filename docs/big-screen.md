@@ -1,0 +1,191 @@
+# Big screens
+
+[简体中文](zh-CN/big-screen.md)
+
+On a wall display, a dashboard or a tablet at a counter there is one interface, and every request changes it. That is `mode: 'screen'`, the default. The model writes only what is different, and everything people did stays: sliders, selections, a map somebody turned by hand.
+
+```tsx
+import { type ConversationPort } from '@openagentui/core'
+import { LiveSurface, useConversation, useRefresh } from '@openagentui/react'
+import { catalog } from './catalog.ts'
+
+export function Wall({ connection }: { connection: ConversationPort }) {
+  const screen = useConversation(connection, { catalog })
+  const { at, stale } = useRefresh(screen.surface, 60)
+  return (
+    <main style={{ height: '100dvh' }}>
+      {screen.surface ? <LiveSurface surface={screen.surface} fill /> : null}
+      <p role="status">
+        {screen.doing ?? screen.notice}
+        {at ? ` ${new Date(at).toLocaleTimeString()}` : ''}
+        {stale ? ' (could not be updated)' : ''}
+      </p>
+      <button type="button" onClick={screen.undo} disabled={screen.steps.length < 2}>
+        Undo
+      </button>
+    </main>
+  )
+}
+```
+
+- `fill` stretches the interface to the height of its parent. Charts, maps and lists share the room there is, and lists show only whole entries.
+- `useRefresh(surface, 60)` reads everything on screen again every 60 seconds. Numbers change in place. When that fails, the last ones stay, and you get to say so.
+- Screens that connect to the same conversation show the same thing. Each has its own sliders and selections.
+- Everything grows with the font size of the page, so a larger wall takes one rule: `html { font-size: 155% }`.
+
+The rest of this page is about an app that does all of it, and about the server behind it.
+
+## The big screen app
+
+A map fills the whole screen, everything else floats on it, and while nobody is there, it goes round by itself. The app is in [`apps/screen`](../apps/screen), on top of the packages, which have nothing to do with where things go on a wall.
+
+![A made-up city on a big screen: a map in three dimensions fills it, with key numbers above and comparisons, news and projects at the sides](images/screen.png)
+
+```bash
+npm run screen           # http://localhost:8090
+npm run dev -w screen    # the same for development: the page follows your changes
+```
+
+The first start builds the page, which takes a few seconds. The city, its companies and all numbers are made up. Without a model, only the prepared requests work. "Behind the scenes" shows what the model wrote, the JavaScript it became, and how long each step took.
+
+The app decides where things are, how large, and what moves. The model only decides what goes into four places:
+
+| Place     | What belongs there                                                             |
+| --------- | ------------------------------------------------------------------------------ |
+| `<Scene>` | One thing, as large as the screen: a map, a relation graph, a chart, a drawing |
+| `<Top>`   | Three to five key numbers                                                      |
+| `<Left>`  | Two or three panels: how things are                                            |
+| `<Right>` | Two or three panels: what needs attention                                      |
+
+```jsx
+<script>
+const districts = useData('District', { sort: '-gdp' })
+const [picked, setPicked] = useState(null)
+const here = districts.filter(d => !picked || d.name === picked)
+</script>
+
+## {districts[0].name} has the largest economy
+
+<Scene>
+  <CityMap regions={districts} height="gdp" focus={picked} onPick={hit => setPicked(hit.name)} />
+</Scene>
+
+<Top>
+  <Stat label={`GDP, ${picked ?? 'whole city'}`} value={here.reduce((s, d) => s + d.gdp, 0)} unit="$m" size="lg" />
+</Top>
+
+<Left>
+  <Panel title="Districts compared">
+    <Chart type="bar" data={districts} x="name" y="gdp" />
+  </Panel>
+</Left>
+```
+
+- **The scene stays.** The last picture is there until the new one has something in its scene. It is still the same map then, and only the camera moves. A lost connection does not clear the screen either.
+- **What matters is not covered.** The app tells the scene how much the panels take up at each edge, and the camera shows what matters in the rest.
+- **It goes round.** After a minute without anybody, it shows the whole city, a district, the whole city, the next district. If all the companies are in one district, it goes to the largest of them instead. The document hears of each stop as if somebody had clicked there, so the panels follow. As soon as somebody moves the mouse, touches the screen or presses a key, it stops where it is. `?tour=30` starts it after 30 seconds, and `?tour=0` turns it off.
+- **Every shape of screen.** Letters, lines and charts grow with its height. Two screens side by side get two columns at each side, an upright one has its panels below the scene, and a phone scrolls.
+- **What is in the wrong place gets repaired.** A document without a scene, with two of them, or with text outside of the four places goes back to the model once.
+
+### A screen about something else
+
+What the screen is about is in [`apps/screen/city`](../apps/screen/city), and the data comes from the platform you connect. Nothing else in the app knows about either, so this is the folder to replace:
+
+| File            | What it says                                                                        |
+| --------------- | ----------------------------------------------------------------------------------- |
+| `kind.ts`       | Which components can be the scene, and what the model is told                       |
+| `scenes.tsx`    | How they are drawn when they have the whole screen                                  |
+| `stops.ts`      | Where to go while nobody is there                                                   |
+| `examples.*.ts` | The prepared answers. Those with `teach: true` become worked examples for the model |
+
+A component in the scene gets the whole screen. `useScene()` tells it which part of that can be seen, and `useTour()` where to look while nobody is there. A factory or a campus in three dimensions goes in the same way, but nobody has tried that yet.
+
+## Models, data and the map
+
+The app uses the server of the sample city, and so does the [chat](chat.md) that `npm start` opens. What follows holds for both.
+
+### Choose a model
+
+Press "Settings", pick DeepSeek, Claude or another service that speaks the OpenAI format, enter the key, and press "Test and save". The test asks the model for one word, so a wrong key, address or name shows at once. Everybody who is looking goes on with the new model, and nothing starts over.
+
+- Keys are kept on the computer the server runs on, in `examples/city/data/settings.json`, readable only for that user. They are not in the database or in logs, and pages only get to see the last four characters.
+- Settings can only be changed on that same computer, at `localhost` or `127.0.0.1`.
+- A saved key is never sent to another address. If the address changes, the key has to be entered again.
+- What you choose counts for the big screen and for the chat. If both are running, the other one takes it over the next time it starts.
+- `SETTINGS=off` takes the button away. Then the environment decides.
+
+Everything else goes into a file `.env` in the folder of the app. [`apps/screen/.env.example`](../apps/screen/.env.example) lists what is special about the big screen, and [`examples/city/.env.example`](../examples/city/.env.example) the rest, which works for both. http://localhost:8090/api/health says which database, platform and model are in use.
+
+### Connect your own data
+
+The server reads its data from an ontology platform through MCP: a server that knows types of objects, their properties, and how they are related. It needs two tools. Their names can be changed in `.env`.
+
+**One lists the types** (`describe_ontology`). It takes nothing and returns:
+
+```json
+{
+  "name": "Seaward City",
+  "types": [
+    {
+      "name": "Enterprise",
+      "label": "Companies",
+      "desc": "The companies that matter most to the city",
+      "properties": {
+        "name": { "type": "string", "label": "Company" },
+        "district": { "type": "string", "label": "District", "values": ["Harbourside", "Eastbay"] },
+        "revenue": { "type": "number", "label": "Revenue", "unit": "$m" }
+      }
+    }
+  ]
+}
+```
+
+The better `desc`, `label`, `unit` and `values` are, the better the answers.
+
+**The other queries objects** (`query_objects`). It takes `{ type, where?, sort?, limit? }` and returns `{ "rows": [ … ] }`. `where` only knows equality, with one value or several: `{ "district": ["Harbourside", "Eastbay"] }`. `sort` is the name of a property, with a `-` in front for the largest first.
+
+If yours look different, change `toOntology`, `toRows` and `query` in [`server/ontology-mcp.ts`](../examples/city/server/ontology-mcp.ts), and nothing else.
+
+A good order:
+
+1. Run `npm run mock-ontology`, which starts the sample platform alone, and compare its two tools with yours.
+2. Set `ONTOLOGY_MCP_URL`, start, and look at `/api/health`.
+3. If your ontology is large, pick the types that matter with `ONTOLOGY_TYPES`. Every type makes the instructions longer, and answers slower and more expensive.
+4. Run `npm run try-model -w screen -- "What your people usually ask"`. Without `-w screen`, it tries the chat.
+
+The prepared requests are switched off on a real platform, because they talk about the sample data. What helps the model most is worked examples with your own. Write them in [`apps/screen/city`](../apps/screen/city), or for the chat in [`shared/sample`](../examples/city/shared/sample), with `teach: true`.
+
+### The map
+
+| Prop      | Fields it needs                                                                           |
+| --------- | ----------------------------------------------------------------------------------------- |
+| `regions` | `name`, and the number that `height` names                                                |
+| `points`  | `name`, `lng`, `lat`; `district` says on which region it stands, `revenue` how tall it is |
+| `links`   | `source` and `target`, the names of points; `value` says how thick the line is            |
+
+For your own city, take a GeoJSON file with its districts and run
+
+```bash
+node examples/city/scripts/make-regions.mjs city.geojson --name PROPERTY_WITH_THE_NAME
+```
+
+The names have to be the ones your platform uses. The ground is plain by default and needs no network. `VITE_TILES` puts map tiles there; restart after changing it. Many countries have rules for showing maps in public. In mainland China, borders and tiles need an approval number.
+
+### The database
+
+Without `DATABASE_URL`, an embedded PostgreSQL keeps its files in the folder `data` of the app. That is for trying things out. The big screen and the chat can share a real one, where each finds only its own. The tables are made at the start:
+
+- `talk` has a row for every screen and every chat.
+- `talk_step` has a row for every request: what was asked, the whole document, the web pages it refers to, who wrote it, when it was undone, and an `outline`.
+
+`outline` is what can be read out of a document without running it: components, titles, data, controls, actions. So the screens themselves can be searched, for example for all that show companies: `GET /api/screens?uses=Enterprise`.
+
+Several screens are a matter of names: `/?screen=lobby`.
+
+## Going live
+
+- **There is no login.** Whoever can open a page can ask, at your expense, and read everything the data platform offers. By default only this computer can open it. Put it behind the login your organisation has, and do not just set `HOST` to `0.0.0.0`.
+- Behind a proxy, let the WebSocket at `/ws` through, and put the address people see into `ALLOWED_ORIGINS`.
+- Use a real PostgreSQL.
+- The app only reads. If you add actions that change something, register them in `city/kind.ts`, and let a person confirm each in `onAction`.
+- Read [what is protected, and what is not](security.md).

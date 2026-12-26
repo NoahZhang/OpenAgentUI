@@ -1,0 +1,34 @@
+{
+  "name": "city",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env server/dev.ts",
+    "build": "vite build",
+    "start": "node --env-file-if-exists=.env server/index.ts",
+    "mock-ontology": "node server/mock-mcp.ts",
+    "try-model": "node --env-file-if-exists=.env server/try-model.ts",
+    "build:standalone": "vite build --mode standalone"
+  },
+  "dependencies": {
+    "@astryxdesign/theme-neutral": "0.7.32",
+    "@deck.gl/core": "~9.4.0",
+    "@deck.gl/layers": "~9.4.0",
+    "@deck.gl/maplibre": "~9.4.0",
+    "@electric-sql/pglite": "^0.6.0",
+    "@fontsource/ibm-plex-mono": "^5.2.0",
+    "@fontsource/ibm-plex-sans": "^5.2.0",
+    "@openagentui/core": "0.1.0",
+    "@openagentui/react": "0.1.0",
+    "@openagentui/server": "0.1.0",
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@modelcontextprotocol/node": "^2.1.0",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "maplibre-gl": "^6.23.0",
+    "pg": "^8.23.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "zod": "^4.0.0"
+  }
+}

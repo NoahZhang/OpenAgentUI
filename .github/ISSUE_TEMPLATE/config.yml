@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Something about security
+    url: https://github.com/NoahZhang/OpenAgentUI/security/advisories/new
+    about: Please report it in private, under the "Security" tab. SECURITY.md says how.

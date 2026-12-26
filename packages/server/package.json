@@ -1,0 +1,46 @@
+{
+  "name": "@openagentui/server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Puts a conversation of @openagentui/core on a Node.js server: a WebSocket endpoint, model connections and web search.",
+  "keywords": [
+    "generative-ui",
+    "agent-ui",
+    "llm",
+    "ai",
+    "chat",
+    "websocket",
+    "deepseek",
+    "claude",
+    "ollama",
+    "web-search"
+  ],
+  "license": "MIT",
+  "author": "OpenAgentUI contributors",
+  "homepage": "https://github.com/NoahZhang/OpenAgentUI#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/NoahZhang/OpenAgentUI.git",
+    "directory": "packages/server"
+  },
+  "bugs": "https://github.com/NoahZhang/OpenAgentUI/issues",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./chat": "./src/chat.ts",
+    "./claude": "./src/claude.ts",
+    "./socket": "./src/socket.ts"
+  },
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22.18"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.24.0",
+    "@openagentui/core": "0.1.0",
+    "ws": "^8.23.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

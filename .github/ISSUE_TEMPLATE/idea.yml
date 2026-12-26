@@ -1,0 +1,15 @@
+name: An idea
+description: A component, a language, something the format should be able to say
+labels: [idea]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you want to do that is not possible now?
+      description: The situation helps more than the solution
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How could it look?
