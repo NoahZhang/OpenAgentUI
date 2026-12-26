@@ -147,7 +147,7 @@ serveConversation(server, {
 })
 ```
 
-`talk.idle` 表示没有人在看，也没有正在写的内容，这时可以把它放掉。[`examples/city/server/store.ts`](../../examples/city/server/store.ts) 用 PostgreSQL 做了同样的事。
+`talk.idle` 表示没有人在看，没有正在写的内容，该存的也都存好了，这时可以把它放掉。关闭数据库或删除聊天之前，先等 `talk.saved()`，否则最后的回答可能会丢，删掉的聊天也可能又出现。[`examples/city/server/store.ts`](../../examples/city/server/store.ts) 用 PostgreSQL 做了同样的事。
 
 几个窗口打开同一个聊天，看到的内容一样。滑块各调各的。
 

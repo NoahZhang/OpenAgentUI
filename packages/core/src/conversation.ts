@@ -195,6 +195,7 @@ export class Conversation implements ConversationPort {
   private readonly reported = new Set<string>()
   private readonly reads = new Map<string, { at: number; result: Promise<unknown> }>()
   private saving: Promise<unknown> = Promise.resolve()
+  private unsaved = 0
   private working: Promise<void> = Promise.resolve()
   private loading = false
 
@@ -224,9 +225,9 @@ export class Conversation implements ConversationPort {
     return this.history
   }
 
-  /** Nobody listens, and nothing is being written: it can be let go, and opened again from its store. */
+  /** Nobody listens, and everything is written and saved: it can be let go, and opened again from its store. */
   get idle(): boolean {
-    return this.listeners.size === 0 && this.live === null && !this.loading
+    return this.listeners.size === 0 && this.live === null && !this.loading && this.unsaved === 0
   }
 
   join(listen: (event: ConversationEvent) => void): () => void {
@@ -284,6 +285,11 @@ export class Conversation implements ConversationPort {
   /** Resolves when the current answer is done, with its repair if it needed one. */
   settled(): Promise<void> {
     return this.working
+  }
+
+  /** Resolves when all that is finished by now is in the store. Wait for it before the store is closed. */
+  async saved(): Promise<void> {
+    await this.saving
   }
 
   /** What is on screen by now stays, and counts: the next request and undo start from it. */
@@ -690,7 +696,11 @@ export class Conversation implements ConversationPort {
     const store = this.o.store
     if (!store) return
     // One after the other, so that history is written in the order it happened.
-    this.saving = this.saving.then(() => run(store)).catch((err) => this.o.onError?.(err, 'save history'))
+    this.unsaved++
+    this.saving = this.saving
+      .then(() => run(store))
+      .catch((err) => this.o.onError?.(err, 'save history'))
+      .finally(() => this.unsaved--)
   }
 
   private emit(event: ConversationEvent) {

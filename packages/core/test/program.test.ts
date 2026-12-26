@@ -264,11 +264,14 @@ test('time goes on while something uses it, and stands still when told to', asyn
   assert.ok(stopped >= 0.03 && stopped < 1, String(stopped))
   runtime.event(([...allNodes(store)].find((n) => n.type === 'Button').props.onClick as { $h: string }).$h, [])
   runtime.flush()
+  assert.deepEqual(moving, [true, false])
+  // How long the click took says nothing but how fast the computer is.
+  const shown = t()
+  assert.ok(shown >= stopped, String(shown))
   await new Promise((r) => setTimeout(r, 20))
   runtime.frame()
   runtime.flush()
-  assert.deepEqual(moving, [true, false])
-  assert.ok(t() - stopped < 0.02, 'it stops at what was on screen')
+  assert.equal(t(), shown, 'it stops at what was on screen')
   runtime.dispose()
 })
 

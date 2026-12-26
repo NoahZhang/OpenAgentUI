@@ -162,8 +162,10 @@ export async function startCity(
       if (!request.headers.origin || !mayTalk(request.headers.origin, request))
         return json(response, 403, { error: 'not from here' })
       const id: TalkId = { kind: kind.id, mode: kind.mode, name: one, language }
-      open.get(talkKey(id))?.talk.stop()
+      const talk = open.get(talkKey(id))?.talk
+      talk?.stop()
       open.delete(talkKey(id))
+      await talk?.saved() // otherwise what was just stopped would come after, and bring the chat back
       await forget(db, id)
       return json(response, 200, { ok: true })
     }
@@ -219,6 +221,8 @@ export async function startCity(
       server.closeAllConnections()
       await new Promise((done) => server.close(done))
       for (const p of platforms.values()) await p.then(({ platform }) => platform.close()).catch(() => {})
+      // What was finished or stopped a moment ago may still be on its way into the database.
+      await Promise.all([...open.values()].map(({ talk }) => talk.saved()))
       await db.close()
     },
   }

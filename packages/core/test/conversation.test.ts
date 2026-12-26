@@ -457,6 +457,26 @@ test('history is written in order and read back', async () => {
   assert.ok(JSON.stringify(s2.tree()).includes('明细'))
 })
 
+test('it is not let go before its history is saved', async () => {
+  let save = () => {}
+  const store: StepStore = {
+    load: async () => [],
+    add: () => new Promise((done) => (save = done)),
+    undo: async () => {},
+  }
+  const { talk } = conversation({ write: scripted(DOC).write, store })
+  await talk.ready
+  talk.ask('一')
+  await talk.settled()
+  let saved = false
+  const all = talk.saved().then(() => (saved = true))
+  await tick(5)
+  assert.deepEqual([talk.steps.length, talk.idle, saved], [1, false, false])
+  save()
+  await all
+  assert.equal(talk.idle, true)
+})
+
 test('a request that comes before the history is read is answered after it', async () => {
   const added: number[] = []
   const store: StepStore = {

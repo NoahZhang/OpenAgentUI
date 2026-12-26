@@ -70,6 +70,51 @@ test('a model answer that breaks is repaired once and stored as repaired', async
   assert.deepEqual(back.steps(), chat.steps())
 })
 
+/** Writes a line and then thinks for longer than anybody waits. */
+const slow: Writer = async function* ({ signal }) {
+  yield '## So far\n\n'
+  await new Promise((done) => signal?.addEventListener('abort', done, { once: true }))
+}
+
+test('an answer that is being written when the server closes is there afterwards, as far as it was', async () => {
+  const dir = await folder()
+  const name = `${unique}-stop`
+  const city = await start(settings(dir), { write: slow })
+  const chat = visit(city, name)
+  chat.port.ask('How large is the GDP?')
+  await until(() => chat.events.some((e) => e.t === 'text'))
+  await city.close()
+  const back = visit(await start(settings(dir)), name)
+  await until(() => back.events.length > 0)
+  assert.deepEqual(
+    back.steps().map((x) => x.source.trim()),
+    ['## So far'],
+  )
+})
+
+test('a chat that is deleted while it is being answered does not come back', async () => {
+  const city = await start(settings(await folder()), { write: slow })
+  const name = `${unique}-gone`
+  const chat = visit(city, name)
+  chat.port.ask('How large is the GDP?')
+  await until(() => chat.events.some((e) => e.t === 'text'))
+  assert.equal(
+    (
+      await call(city, `/api/chats/${name}?lang=en`, undefined, {
+        method: 'DELETE',
+        origin: `http://127.0.0.1:${city.port}`,
+      })
+    ).status,
+    200,
+  )
+  await tick(100)
+  const { body } = await call(city, '/api/chats?lang=en')
+  assert.deepEqual(
+    body.chats.filter((c: any) => c.id === name),
+    [],
+  )
+})
+
 test('chats are separate, and names are checked', async () => {
   const city = await start(settings(await folder()))
   const a = visit(city, `${unique}-c`)

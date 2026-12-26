@@ -151,7 +151,7 @@ serveConversation(server, {
 })
 ```
 
-`talk.idle` says when nobody listens and nothing is being written, so that it can be let go. [`examples/city/server/store.ts`](../examples/city/server/store.ts) does the same with PostgreSQL.
+`talk.idle` says when nobody listens, nothing is being written and everything is in the store, so that it can be let go. Wait for `talk.saved()` before you close the database or delete a chat. Otherwise the last answer may be lost, or a deleted chat comes back. [`examples/city/server/store.ts`](../examples/city/server/store.ts) does the same with PostgreSQL.
 
 Several windows on the same chat show the same thing. Everybody has their own sliders.
 
