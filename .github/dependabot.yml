@@ -11,6 +11,9 @@ updates:
       # These versions are fixed, because charts and controls have to be looked at after a change.
       - dependency-name: "@astryxdesign/*"
       - dependency-name: "@antv/gpt-vis"
+      # Stays at the oldest Node.js that is supported. Otherwise the type check lets through what is missing there.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
