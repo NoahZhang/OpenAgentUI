@@ -3,10 +3,10 @@ import { test } from 'node:test'
 import { compile, defineCatalog } from '@openagentui/core'
 import { cityCatalog } from '../../../examples/city/shared/catalog.ts'
 import { sampleCity } from '../../../examples/city/shared/sample/data.ts'
-import { SCREEN } from '../city/kind.ts'
+import { CITY } from '../city/kind.ts'
 import { checkPlaces, hasScene } from '../shared/places.ts'
 
-const catalog = defineCatalog(cityCatalog(sampleCity('en').ontology, 'en', SCREEN))
+const catalog = defineCatalog(cityCatalog(sampleCity('en').ontology, 'en', CITY))
 const programOf = (source: string) => compile(source, catalog).ops
 
 const SCENE = '<Scene>\n  <CityMap />\n</Scene>\n'

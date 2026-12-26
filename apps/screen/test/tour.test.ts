@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { routeOf } from '../city/stops.ts'
+import { type OnGlobe, routeOf as routeOnGlobe } from '../flights/stops.ts'
 
 const regions = ['Harbourside', 'Eastbay', 'Millfield'].map((name) => ({ name }))
 const firm = (name: string, district: string, revenue: number) => ({ name, district, revenue })
@@ -56,4 +57,47 @@ test('it never takes longer than somebody would watch, and nothing leads nowhere
   assert.equal(routeOf({ regions: many }).stops.length, 6)
   assert.deepEqual(routeOf({}).stops, [])
   assert.deepEqual(routeOf({ points: [firm('A', 'Eastbay', 1)] }).stops.length, 1, 'which is too short for a tour')
+})
+
+// --- On the earth --------------------------------------------------------------------------
+
+const around = (globe: OnGlobe) => {
+  const { whole, stops } = routeOnGlobe(globe)
+  return [whole, ...stops].map((stop) => stop.name)
+}
+const cities = [
+  { name: 'Tokyo', lng: 139.7, planes: 9 },
+  { name: 'London', lng: -0.1, planes: 8 },
+  { name: 'Dakar', lng: -17.4, planes: 1 },
+  { name: 'New York', lng: -74, planes: 7 },
+]
+
+test('from the whole earth to the largest places, once around from west to east', () => {
+  assert.deepEqual(around({ places: cities, size: 'planes' }), [null, 'New York', 'Dakar', 'London', 'Tokyo'])
+  const many = Array.from({ length: 20 }, (_, i) => ({ name: `C${i}`, lng: 170 - i * 17, planes: i }))
+  assert.deepEqual(around({ places: many, size: 'planes' }), [null, 'C19', 'C18', 'C17', 'C16', 'C15', 'C14'])
+  assert.deepEqual(
+    around({ places: many }).slice(1),
+    ['C5', 'C4', 'C3', 'C2', 'C1', 'C0'],
+    'without a size, the first ones count as the largest',
+  )
+})
+
+test('where everything leads to one place: from there to where it comes from', () => {
+  const links = [
+    { source: 'Tokyo', target: 'London' },
+    { source: 'London', target: 'New York' },
+    { source: 'New York', target: 'London' },
+  ]
+  assert.deepEqual(around({ places: cities, links, size: 'planes' }), ['London', 'New York', 'Tokyo'])
+  assert.deepEqual(
+    around({ places: cities, links: links.slice(1), size: 'planes' }),
+    [null, 'New York', 'Dakar', 'London', 'Tokyo'],
+    'there and back between two places could be about either of them',
+  )
+})
+
+test('nothing on the earth yet, nowhere to go', () => {
+  assert.deepEqual(around({}), [null])
+  assert.deepEqual(around({ places: [{ name: 'Nowhere' }, { lng: 3 }] }), [null])
 })

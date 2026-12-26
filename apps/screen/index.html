@@ -1,11 +1,14 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <title>Big screen</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
-<style>html, body { height: 100%; margin: 0; background: #080a0d; color: #eef1f5; } #app { height: 100%; }</style>
+<style>
+html { background: #f4f6f8; color: #14181e; }
+html[data-theme="dark"] { background: #080a0d; color: #eef1f5; }
+html, body, #app { height: 100%; margin: 0; }
+</style>
 </head>
 <body>
 <div id="app"></div>

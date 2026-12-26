@@ -54,7 +54,7 @@
   padding: 0.4rem 1rem 1rem;
   overflow: auto;
   font: 0.8125rem / 1.7 var(--font-family-code);
-  color: #b6c0cd;
+  color: var(--code, #b6c0cd);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

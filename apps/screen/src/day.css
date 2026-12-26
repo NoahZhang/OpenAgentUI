@@ -1,0 +1,140 @@
+/* The light look: daylight on the ground, white cards with nothing around them but a soft shadow,
+   and large, plain numbers. Only what is not in the theme is here. */
+[data-theme="light"] .screen {
+  --round: 1.3rem;
+  --lifted: 0 0.05rem 0.12rem rgb(43 26 120 / 0.05), 0 0.4rem 1.4rem rgb(43 26 120 / 0.07);
+  --placeholder: #6c7183;
+  --scrollbar: #cfd1dd;
+  --code: #3b4154;
+  /* What stands on a card is round as well, only less so. */
+  --radius-inner: 0.4rem;
+  --radius-element: 0.6rem;
+  --radius-container: 1rem;
+  background: radial-gradient(75% 60% at 50% 45%, #fff, transparent), linear-gradient(#eff0f7, #f6f7fa 45%, #ebe9f6);
+}
+
+/* --- What it says */
+[data-theme="light"] .screen > .oaui > :is(.oaui-h1, .oaui-h2) {
+  font-size: 1.95rem;
+  line-height: 1.16;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+[data-theme="light"] .screen-top {
+  --font-size-sm: 1rem;
+}
+[data-theme="light"] .screen-top .oaui-stat {
+  gap: 0;
+}
+[data-theme="light"] .screen-top .oaui-stat-value {
+  font-size: 3.5rem;
+  line-height: 1.12;
+  word-spacing: -0.14em;
+}
+[data-theme="light"] .screen-top .oaui-num {
+  letter-spacing: -0.04em;
+}
+[data-theme="light"] .screen-top .oaui-unit {
+  font-size: 1.1rem;
+}
+
+/* --- Cards. The column is a little wider than they are, or it would cut off their shadows. */
+[data-theme="light"] .screen > .oaui > .screen-side {
+  margin: calc(-1 * var(--edge));
+  padding: var(--edge);
+}
+[data-theme="light"] .screen-side > *,
+[data-theme="light"] .screen-side > :not(.oaui-panel) {
+  border: 0;
+  border-radius: var(--round);
+  background: var(--color-background-card);
+  box-shadow: var(--lifted);
+}
+[data-theme="light"] .screen-side .oaui-panel-head {
+  padding: 1rem 1.3rem 0;
+}
+[data-theme="light"] .screen-side .oaui-panel-head h3 {
+  font-size: 1.05rem;
+}
+[data-theme="light"] .screen-side .oaui-panel-head h3::before {
+  content: none;
+}
+[data-theme="light"] .screen-side .oaui-panel-body {
+  padding: 0.7rem 1.3rem 1.1rem;
+}
+/* A list of one or two is as tall as that. */
+[data-theme="light"] .screen-side > .oaui-panel:has(.oaui-panel-body > .oaui-scroll):not(:has(li:nth-child(3))) {
+  flex: none;
+  min-height: 0;
+}
+/* Who flies where on the left, and how long it still takes on the right. */
+[data-theme="light"] .oaui-item-time {
+  order: 1;
+}
+/* The colour for words is too dark for a bar. */
+[data-theme="light"] .oaui-meter {
+  --color-text-warning: var(--color-data-categorical-orange);
+}
+
+/* --- What to say */
+[data-theme="light"] .dock form {
+  padding: 0.35rem 0.35rem 0.35rem 1.3rem;
+  border: 0;
+  border-radius: 99px;
+  background: var(--color-background-card);
+  box-shadow: var(--lifted);
+}
+[data-theme="light"] .dock form:has(.dock-mic) {
+  padding-left: 0.35rem;
+}
+[data-theme="light"] .dock form:focus-within {
+  box-shadow:
+    0 0 0 2px var(--color-accent),
+    var(--lifted);
+}
+[data-theme="light"] .dock-go {
+  border-radius: 99px;
+}
+[data-theme="light"] .dock-status {
+  background: var(--color-background-card);
+  box-shadow: var(--lifted);
+}
+[data-theme="light"] .dock-row button {
+  border-color: transparent;
+  background: var(--color-background-card);
+}
+[data-theme="light"] .dock-row button:hover:not(:disabled) {
+  color: var(--color-text-accent);
+}
+[data-theme="light"] .dock-tools button {
+  border-radius: 99px;
+}
+[data-theme="light"] .dock-tools :is([aria-pressed="true"], [data-call]) {
+  background: color-mix(in srgb, var(--color-accent) 12%, #fff);
+}
+[data-theme="light"] .tour {
+  bottom: calc(var(--edge) * 2.4);
+  width: fit-content;
+  margin-inline: auto;
+  padding: 0.7rem 1.6rem 0.5rem;
+  border-radius: 99px;
+  background: var(--color-background-card);
+  box-shadow: var(--lifted);
+}
+
+[data-theme="light"] .screen > .making {
+  border: 0;
+  border-radius: var(--round);
+  overflow: hidden;
+  box-shadow: 0 1rem 4rem rgb(43 26 120 / 0.2);
+}
+
+[data-theme="light"] .settings-picks button {
+  border-radius: var(--radius-element);
+}
+
+/* In a drawing, a colour is what its name says. */
+[data-theme="light"] .oaui-drawing {
+  --color-data-categorical-blue: #2f7fd8;
+  --color-data-categorical-purple: #5b3fd6;
+}

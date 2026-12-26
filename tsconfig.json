@@ -24,7 +24,9 @@
     "apps/*/src",
     "apps/*/server",
     "apps/*/shared",
+    "apps/*/*.ts",
     "apps/*/city",
+    "apps/*/flights",
     "apps/*/test",
     "test"
   ]

@@ -52,7 +52,7 @@ span { color: light-dark(#56616f, #9aa5b4) }
 <p>The model draws the interface. These pages run without a server and without a model: they answer a few prepared questions. 界面由模型来画。下面的页面不需要服务器和模型，可以试几个准备好的问题。</p>
 <ul>
 <li><a href="city/index.html"><strong>Chat · 聊天</strong><span>Answers with charts, controls and graphs</span></a></li>
-<li><a href="screen/index.html"><strong>Big screen · 大屏</strong><span>A map with panels around it, which goes round by itself</span></a></li>
+<li><a href="screen/index.html"><strong>Big screen · 大屏</strong><span>Flights around a globe, which goes round by itself</span></a></li>
 <li><a href="playground/index.html"><strong>Playground · 试写台</strong><span>Write a document, and use it at once</span></a></li>
 </ul>
 </body>

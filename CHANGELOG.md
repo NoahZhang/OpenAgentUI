@@ -12,5 +12,5 @@ The first public version.
 - Origins of numbers: from data, calculated, estimated, from a web page, or made up.
 - Connections to DeepSeek, Claude and services with the OpenAI chat format. Web search with DeepSeek, pictures with Openverse, tools of your own.
 - English and Chinese.
-- An app for big screens, in `apps/screen`: a scene as large as the screen, panels around it, and a tour while nobody is there.
+- An app for big screens, in `apps/screen`: a scene as large as the screen, panels around it, and a tour while nobody is there. It shows flights around a globe that can be turned, or a city with a map in three dimensions.
 - Examples: a chat about a city, a playground, and a minimal chat.

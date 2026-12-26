@@ -68,7 +68,11 @@ export function Frame({
         if (side in from) next[side] = Math.max(next[side], Math.round(from[side]))
       }
       setCovered((now) => {
-        if (keep.current) for (const side of SIDES) next[side] = Math.max(next[side], now[side])
+        if (keep.current) {
+          for (const side of SIDES) next[side] = Math.max(next[side], now[side])
+          // Where one column is, the other one will be in a moment. The scene should not go there and back.
+          next.left = next.right = Math.max(next.left, next.right)
+        }
         return SIDES.every((side) => now[side] === next[side]) ? now : next
       })
     }

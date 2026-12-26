@@ -8,7 +8,7 @@ A library that lets a language model draw interactive interfaces. Read `README.m
 - `packages/react`: drawing and standard components
 - `packages/server`: WebSocket, models, search, pictures
 - `examples/city` (server, chat), `examples/playground`, `examples/minimal`: everything about a certain subject goes here
-- `apps/screen`: the big screen, an app on top of the packages. Its folder `city` says what it is about, and the rest of it knows nothing about that. It uses the server, the data and the map of `examples/city`, never the other way round
+- `apps/screen`: the big screen, an app on top of the packages. What it can be about is in the folders `flights` (the usual one) and `city` (`/?about=city`), listed in `subjects.ts`, and the rest of it knows nothing about that. It uses the server of `examples/city`, and its folder `city` also the data and the map there, never the other way round
 - `docs` and `docs/zh-CN`: the same documents in two languages. Change both
 
 ## Commands
@@ -48,8 +48,10 @@ Node.js runs the `.ts` files as they are. Only erasable syntax: no `enum`, `name
 | Arranging graphs                    | `packages/core/src/layout.ts`, `packages/react/src/parts/graph.tsx`       |
 | Charts                              | `packages/react/src/parts/chart.tsx`                                      |
 | Rules, map and examples of the city | `examples/city/shared`                                                    |
-| What a model may put on a screen    | `apps/screen/shared/places.ts`, `apps/screen/city`                        |
+| What a model may put on a screen    | `apps/screen/shared/places.ts`, and `kind.ts` in `flights` and `city`     |
 | Layout, sizes and tour of a screen  | `apps/screen/src`: `screen.css`, `frame.tsx`, `tour.ts`                   |
+| Light and dark of a screen          | `apps/screen/src/theme.ts`, and `day.css` for the light one               |
+| The globe                           | `apps/screen/flights`: `Globe.tsx`, `paint.ts`, `camera.ts`, `labels.ts`  |
 | The connection to a data platform   | `examples/city/server/ontology-mcp.ts`                                    |
 | Which models can be chosen          | `examples/city/server/model.ts`, `examples/city/src/common/Settings.tsx`  |
 

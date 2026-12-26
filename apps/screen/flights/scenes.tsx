@@ -1,0 +1,25 @@
+import type { PartExtras } from '@openagentui/react'
+import { useScene } from '../src/frame.tsx'
+import { type Stop, useTour } from '../src/tour.ts'
+import { Globe, type GlobeProps } from './Globe.tsx'
+import { type OnGlobe, routeOf } from './stops.ts'
+
+type Props = GlobeProps & PartExtras
+
+/** As the scene, the earth has the whole screen, keeps clear of what floats on it, and shows one city after the other. */
+function Everywhere(props: Props & { covered: NonNullable<ReturnType<typeof useScene>> }) {
+  const stop = useTour(routeOf(props as OnGlobe), props.onPick as ((stop: Stop) => void) | undefined)
+  return (
+    <div className="screen-whole" data-clear>
+      <Globe {...props} focus={stop ? (stop.name ?? undefined) : props.focus} />
+    </div>
+  )
+}
+
+/** How the components of this subject look on the screen. */
+export const PARTS = {
+  Globe(props: Props) {
+    const covered = useScene()
+    return covered ? <Everywhere {...props} covered={covered} /> : <Globe {...props} />
+  },
+}

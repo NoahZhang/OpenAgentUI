@@ -16,8 +16,8 @@ import type { Config } from './config.ts'
 import { Settings } from './settings.ts'
 import { LANGUAGES } from './words.ts'
 
-/** Asked as well where the model can search the web. */
-const ONLINE: Record<string, string[]> = {
+/** What is not in the data of the city. */
+export const ONLINE: Record<string, string[]> = {
   en: [
     'What is new in offshore wind this week?',
     'How large is the GDP of Portland, Oregon and of Portland, Maine? Put them next to ours',
@@ -26,14 +26,20 @@ const ONLINE: Record<string, string[]> = {
 }
 
 export interface Trial {
-  kind: Kind
-  /** What to ask in each language, unless the command says something else. A leading + continues the one before. */
-  asks: Record<string, string[]>
+  /** What to try, by name: a sort of page, and what to ask it. --about=… chooses one, or else it is the first. */
+  kinds: Record<string, Asked>
   config: Config
   /** The app this is for. What the model wrote goes into its data/tries. */
   folder: string
   /** What is wrong with a whole document that only this sort of page can tell. */
   check?: (program: readonly ProgramOp[]) => string[]
+}
+export interface Asked {
+  kind: Kind
+  /** What to ask in each language, unless the command says something else. A leading + continues the one before. */
+  asks: Record<string, string[]>
+  /** Asked as well where the model can search the web. */
+  online?: Record<string, string[]>
 }
 
 /**
@@ -42,8 +48,16 @@ export interface Trial {
  * have waited. It uses the server's own settings, so it also tries the real ontology platform
  * when there is an address for it.
  */
-export async function tryModel({ kind, asks: usual, config, folder, check = () => [] }: Trial): Promise<never> {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { lang: { type: 'string' } } })
+export async function tryModel({ kinds, config, folder, check = () => [] }: Trial): Promise<never> {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: { lang: { type: 'string' }, about: { type: 'string', default: Object.keys(kinds)[0] } },
+  })
+  if (!Object.hasOwn(kinds, values.about)) {
+    console.error(`--about can be ${Object.keys(kinds).join(' or ')}, not ${values.about}`)
+    process.exit(1)
+  }
+  const { kind, asks: usual, online } = kinds[values.about]
   const language = nearest(LANGUAGES, values.lang ?? config.language)!
   const settings = await Settings.open(config)
   const model = settings.model(language)
@@ -54,9 +68,9 @@ export async function tryModel({ kind, asks: usual, config, folder, check = () =
     )
     process.exit(1)
   }
-  const asks = positionals.length ? positionals : [...usual[language], ...(search ? ONLINE[language] : [])]
+  const asks = positionals.length ? positionals : [...usual[language], ...((search && online?.[language]) || [])]
 
-  const { platform, ontology, sample } = await openPlatform(config, language)
+  const { platform, ontology, sample } = await openPlatform(config, language, kind)
   const catalog = cityCatalog(ontology, language, kind)
   const compiled = defineCatalog(catalog)
   const read = (type: string, q: unknown) => platform.query(type, q as ObjectQuery)

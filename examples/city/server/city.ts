@@ -25,13 +25,23 @@ export interface City {
 export interface Platform {
   platform: OntologySource
   ontology: Ontology
-  /** The made-up city. The prepared answers belong to it, and mean nothing anywhere else. */
+  /** All of it is made up. The prepared answers belong to it, and mean nothing anywhere else. */
   sample: boolean
 }
 
-/** The ontology platform, or the sample one where no address is set. The sample speaks every language. */
-export async function openPlatform(config: Config, language: string): Promise<Platform> {
+/** The ontology platform, or a sample where no address is set. The samples speak every language. */
+export async function openPlatform(config: Config, language: string, kind: Kind): Promise<Platform> {
   const { url, token, describeTool, queryTool, types } = config.ontology
+  // The sample city is behind MCP like a real platform, to show how one is connected. Other samples are read directly.
+  if (!url && kind.sample) {
+    const { ontology, query } = kind.sample(language)
+    const platform: OntologySource = {
+      describe: async () => ontology,
+      query: async (type, q) => query(type, q),
+      close: async () => {},
+    }
+    return { platform, ontology: pick(ontology, types), sample: true }
+  }
   const platform = await connectOntology({
     url,
     token,
@@ -46,8 +56,11 @@ export async function openPlatform(config: Config, language: string): Promise<Pl
 }
 
 export interface CityOptions {
-  /** What sort of page this is for. The chat by default. */
-  kind?: Kind
+  /**
+   * The sorts of pages this is for, by name and all of one mode. The chat by default. A page says
+   * with ?about=… which one it is. If it does not, it is the first.
+   */
+  kinds?: Record<string, Kind>
   /** What it says it is when another one looks for a free port. */
   name?: string
   /** These take the place of the model and the search that are set up. For tests. */
@@ -61,32 +74,37 @@ export interface CityOptions {
 export async function startCity(
   config: Config,
   pages: (server: Server) => RequestListener | Promise<RequestListener>,
-  { kind = CHAT, name = 'openagentui-city', ...options }: CityOptions = {},
+  { kinds = { chat: CHAT }, name = 'openagentui-city', ...options }: CityOptions = {},
 ): Promise<City> {
   const words = serverWords(config.language)
   const wanted = await choosePort(config, name) // before anything is opened: two servers must not share a database
   const settings = await Settings.open(config, options)
   const db = await openDatabase({ url: config.databaseUrl, dir: config.dataDir })
 
+  const [first] = Object.values(kinds)
+  const kindOf = (at: URL): Kind | undefined => {
+    const about = at.searchParams.get('about')
+    return about === null ? first : Object.hasOwn(kinds, about) ? kinds[about] : undefined
+  }
   const platforms = new Map<string, Promise<Platform>>()
-  const platformFor = (language: string) => {
-    const which = config.ontology.url ? '' : language
+  const platformFor = (kind: Kind, language: string) => {
+    const which = config.ontology.url ? '' : `${kind.sample ? kind.id : ''} ${language}`
     let there = platforms.get(which)
     if (!there) {
-      there = openPlatform(config, language)
+      there = openPlatform(config, language, kind)
       platforms.set(which, there)
       there.catch(() => platforms.delete(which)) // it may be back the next time
     }
     return there
   }
-  await platformFor(config.language)
+  const usual = await platformFor(first, config.language)
 
-  const isScreen = kind.mode === 'screen'
-  const open = new Map<string, { talk: Conversation; id: TalkId; sample: boolean; about: () => Json }>()
-  const conversation = async (name: string, language: string): Promise<Conversation | null> => {
+  const isScreen = first.mode === 'screen'
+  const open = new Map<string, { talk: Conversation; id: TalkId; kind: Kind; sample: boolean; about: () => Json }>()
+  const conversation = async (kind: Kind, name: string, language: string): Promise<Conversation | null> => {
     const id: TalkId = { kind: kind.id, mode: kind.mode, name, language }
     const key = talkKey(id)
-    const { platform, ontology, sample } = await platformFor(id.language)
+    const { platform, ontology, sample } = await platformFor(kind, id.language)
     const known = open.get(key)
     if (known) {
       open.delete(key) // to the end: used last
@@ -119,21 +137,21 @@ export async function startCity(
       store: new TalkStore(db, id),
       onError: (err, what) => console.error(`[city] ${key}: ${what}:`, err instanceof Error ? err.message : err),
     })
-    open.set(key, { talk, id, sample, about })
-    void talk.ready.then(() => greet(talk, id, sample))
+    open.set(key, { talk, id, kind, sample, about })
+    void talk.ready.then(() => greet(talk, id, kind, sample))
     return talk
   }
   /** A big screen always shows something. A chat waits. */
-  const greet = (talk: Conversation, id: TalkId, sample: boolean) => {
+  const greet = (talk: Conversation, id: TalkId, kind: Kind, sample: boolean) => {
     const opening = config.opening ?? (sample ? kind.examples(id.language)[0].ask : undefined)
     if (isScreen && talk.steps.length === 0 && opening && (settings.model(id.language) || sample)) talk.ask(opening)
   }
   /** Another model was chosen on a page. Everyone goes on with it, nothing starts over. */
   const changed = () => {
     console.log(words.modelIs(settings.model(config.language)?.name ?? null))
-    for (const { talk, id, sample, about } of open.values()) {
+    for (const { talk, id, kind, sample, about } of open.values()) {
       talk.update({ write: settings.model(id.language)?.write, search: settings.search(id.language), app: about() })
-      greet(talk, id, sample)
+      greet(talk, id, kind, sample)
     }
   }
   /** On your own computer, a web page from elsewhere must not get in under a name of its own. */
@@ -156,6 +174,8 @@ export async function startCity(
     const language = languageOf(at)
     if (at.pathname.startsWith('/api/settings'))
       return json(response, ...(await settingsApi(at.pathname, request, settings, changed, language)))
+    const kind = kindOf(at)
+    if (!kind) return json(response, 404, { error: 'not found' })
     const one = /^\/api\/chats\/([\w-]{1,40})$/.exec(at.pathname)?.[1]
     if (one && !isScreen && request.method === 'DELETE') {
       // Only pages of ours may do this. Browsers always say where such a request is from.
@@ -171,7 +191,7 @@ export async function startCity(
     }
     if (request.method !== 'GET') return json(response, 405, { error: 'GET only' })
     if (at.pathname === '/api/health') {
-      const { ontology } = await platformFor(language)
+      const { ontology } = await platformFor(kind, language)
       return json(response, 200, {
         ok: true,
         app: name,
@@ -192,9 +212,10 @@ export async function startCity(
   const sockets = serveConversation(server, {
     conversation: (request) => {
       const at = new URL(request.url!, 'http://x')
+      const kind = kindOf(at)
       // ?chat=… or ?screen=…. Whoever asks for the other sort has the wrong server.
-      const name = at.searchParams.get(kind.mode)
-      return name === null ? null : conversation(name, languageOf(at))
+      const name = at.searchParams.get(first.mode)
+      return kind && name !== null ? conversation(kind, name, languageOf(at)) : null
     },
     allowOrigin: mayTalk,
     onError: (err) => console.error('[city] socket', err),
@@ -205,9 +226,9 @@ export async function startCity(
   const model = settings.model(config.language)
   const home = `http://${config.host}:${port}`
   for (const [what, value] of [
-    [words[kind.mode], `${home}/`],
+    [words[first.mode], `${home}/`],
     [words.database, db.kind === 'postgres' ? 'PostgreSQL' : words.embedded(config.dataDir)],
-    [words.platform, config.ontology.url ?? words.sample],
+    [words.platform, config.ontology.url ?? words.sample(usual.ontology.name)],
     [words.model, model ? words.using(model.name, Boolean(settings.search(config.language))) : words.noModel],
   ])
     console.log(`${what}${words.colon}${value}`)

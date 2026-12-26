@@ -9,7 +9,7 @@ export interface ServerWords {
   database: string
   embedded(dir: string): string
   platform: string
-  sample: string
+  sample(name: string): string
   model: string
   using(name: string, search: boolean): string
   noModel: string
@@ -40,7 +40,7 @@ const WORDS: Record<string, ServerWords> = {
     database: 'Database',
     embedded: (dir) => `embedded (${dir})`,
     platform: 'Ontology platform',
-    sample: 'a made-up city, through MCP',
+    sample: (name) => `none yet, so all data is made up: ${name}`,
     model: 'Model',
     using: (name, search) => `${name}, ${search ? 'can search the web' : 'cannot search the web'}`,
     noModel: 'none yet. Open a page and press "Settings"',
@@ -70,7 +70,7 @@ const WORDS: Record<string, ServerWords> = {
     database: '数据库',
     embedded: (dir) => `内置（${dir}）`,
     platform: '本体平台',
-    sample: '虚构城市的示例数据，通过 MCP 提供',
+    sample: (name) => `还没有接，用的是虚构的示例数据：${name}`,
     model: '模型',
     using: (name, search) => `${name}，${search ? '可以联网搜索' : '不能联网搜索'}`,
     noModel: '还没有配置。打开页面，点「配置」',

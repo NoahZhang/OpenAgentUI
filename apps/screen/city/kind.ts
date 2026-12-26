@@ -1,17 +1,19 @@
-import { nearest } from '@openagentui/core'
-import type { Kind } from '../../../examples/city/shared/catalog.ts'
+import { mergeCatalogs, nearest } from '@openagentui/core'
+import { CITY_MAP } from '../../../examples/city/shared/catalog.ts'
 import type { Example } from '../../../examples/city/shared/sample/examples.ts'
 import { PLACE_RULES, places } from '../shared/places.ts'
+import type { Subject } from '../shared/subject.ts'
 import { examples as en } from './examples.en.ts'
 import { examples as zh } from './examples.zh-CN.ts'
 
 const EXAMPLES: Record<string, Example[]> = { en, 'zh-CN': zh }
 
-/** The big screen of the city. This folder is what to replace for a screen about something else. */
-export const SCREEN: Kind = {
+/** A big screen about a city, dark like the rooms where such screens hang. */
+export const CITY: Subject = {
   id: 'stage',
   mode: 'screen',
-  catalog: places(['CityMap']),
+  look: 'dark',
+  catalog: mergeCatalogs(CITY_MAP, places(['CityMap'])),
   purpose: {
     en: 'This interface fills the big screen of a city operations centre. Most of the time people only look at it from a few metres away, and now and then one of them uses it.',
     'zh-CN': '这块界面占满城市运行中心的一整块大屏。平时大家只是在几米外看，偶尔有一个人操作。',

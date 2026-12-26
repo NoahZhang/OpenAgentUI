@@ -37,66 +37,73 @@ export function Wall({ connection }: { connection: ConversationPort }) {
 
 ## 大屏应用
 
-地图铺满整块屏幕，其他内容都浮在上面；没有人的时候，它会自己巡视。这个应用在 [`apps/screen`](../../apps/screen)，建立在几个包之上，包本身不管大屏上东西怎么摆。
+地球在中间慢慢转，飞机在二十座城市之间飞，其他内容都浮在四周；没有人的时候，它会自己巡视。这个应用在 [`apps/screen`](../../apps/screen)，建立在几个包之上，包本身不管大屏上东西怎么摆。
 
-![大屏上是一座虚构的城市：三维地图铺满屏幕，上面是关键数字，两边是对比、新闻和项目](../images/screen.zh-CN.png)
+![大屏上是全球航班：飞机绕着地球飞，上面是关键数字，两边是图表、即将降落的航班和要留意的事](../images/screen.zh-CN.png)
 
 ```bash
 npm run screen           # http://localhost:8090
 npm run dev -w screen    # 开发时用，改了代码页面会跟着变
 ```
 
-第一次启动要先构建页面，等几秒。城市、企业和所有数字都是虚构的。没接模型时，只能用准备好的几句。点「过程」可以看到模型写了什么、编译成了什么 JavaScript，以及每一步用了多久。
+第一次启动要先构建页面，等几秒。城市是真实的，城市之间的距离也是，其他数字都是虚构的。没接模型时，只能用准备好的几句。点「过程」可以看到模型写了什么、编译成了什么 JavaScript，以及每一步用了多久。
+
+大屏也可以讲别的。打开 http://localhost:8090/?about=city ，是一座虚构的城市，深色，带三维地图。两个主题的数据、准备好的几句和屏幕都是分开的。
 
 东西放在哪里、多大、怎么动，由应用决定。模型只决定四个位置各放什么：
 
-| 位置      | 放什么                                               |
-| --------- | ---------------------------------------------------- |
-| `<Scene>` | 主景，铺满屏幕的一样东西：地图、关系图、图表或示意图 |
-| `<Top>`   | 3 到 5 个关键数字                                    |
-| `<Left>`  | 两三块面板：现在是什么情况                           |
-| `<Right>` | 两三块面板：有什么需要留意                           |
+| 位置      | 放什么                                                     |
+| --------- | ---------------------------------------------------------- |
+| `<Scene>` | 主景，铺满屏幕的一样东西：地球、地图、关系图、图表或示意图 |
+| `<Top>`   | 3 到 5 个关键数字                                          |
+| `<Left>`  | 两三块面板：现在是什么情况                                 |
+| `<Right>` | 两三块面板：有什么需要留意                                 |
 
 ```jsx
 <script>
-const districts = useData('District', { sort: '-gdp' })
+const airports = useData('Airport', { sort: '-inbound' })
+const routes = useData('Route', { sort: '-inAir', limit: 40 })
 const [picked, setPicked] = useState(null)
-const here = districts.filter(d => !picked || d.name === picked)
+const here = airports.filter(a => !picked || a.name === picked)
 </script>
 
-## {districts[0].name}的经济总量最大
+## 此刻飞往{airports[0].name}的飞机最多
 
 <Scene>
-  <CityMap regions={districts} height="gdp" focus={picked} onPick={hit => setPicked(hit.name)} />
+  <Globe places={airports} size="departures" links={routes} focus={picked} onPick={hit => setPicked(hit.name)} />
 </Scene>
 
 <Top>
-  <Stat label={`${picked ?? '全市'} GDP`} value={here.reduce((s, d) => s + d.gdp, 0)} unit="亿元" size="lg" />
+  <Stat label={`正飞往${picked ?? '各个城市'}`} value={here.reduce((s, a) => s + a.inbound, 0)} unit="架" size="lg" />
 </Top>
 
 <Left>
-  <Panel title="各区对比">
-    <Chart type="bar" data={districts} x="name" y="gdp" />
+  <Panel title="正飞往哪里">
+    <Chart type="bar" data={airports.slice(0, 6)} x="name" y="inbound" onPick={row => setPicked(row.name)} />
   </Panel>
 </Left>
 ```
 
-- **主景一直在。** 新画面的主景写出来之前，屏上还是上一个画面；换过去之后也还是同一张地图，只有镜头在动。连接断了，画面也不会清空。
+- **主景一直在。** 新画面的主景写出来之前，屏上还是上一个画面；换过去之后也还是同一个地球，只有镜头在动。连接断了，画面也不会清空。
 - **重要的内容不会被挡住。** 应用告诉主景每一边被面板占了多少，镜头把重要的内容放在露出的部分。
-- **没有人时自己巡视。** 一分钟没有人操作，就依次显示全市、一个区、全市、下一个区。如果企业都在同一个区，就改为逐个看其中最大的几家。每到一处，文档收到的和有人点击时一样，所以两边的面板会跟着变。有人动了鼠标、碰了屏幕或按了键，马上停在当前的位置。`?tour=30` 是 30 秒后开始，`?tour=0` 关掉巡视。
+- **没有人时自己巡视。** 一分钟没有人操作，就依次显示全球、一座城市、全球、下一座城市，从西到东，只去最重要的几座。如果飞机都飞往同一座城市，就改为逐个看它们从哪里来。每到一处，文档收到的和有人点击时一样，所以两边的面板会跟着变。有人动了鼠标、碰了屏幕或按了键，马上停在当前的位置。`?tour=30` 是 30 秒后开始，`?tour=0` 关掉巡视。
 - **适应各种形状的屏幕。** 文字、线条和图表随屏幕的高度变大。两块屏并排时，每边排成两列；竖着的屏幕，面板在主景下方；手机上可以滚动。
 - **放错位置会自动修正。** 没有主景、有两个主景，或者四个位置之外写了正文，会让模型改一次。
 
 ### 换成别的内容
 
-这块大屏讲什么，都写在 [`apps/screen/city`](../../apps/screen/city) 里，数据来自你接的平台。应用的其他部分和这些内容无关，所以只要替换这个文件夹：
+每个主题一个文件夹：[`flights`](../../apps/screen/flights) 是航班，[`city`](../../apps/screen/city) 是城市。应用的其他部分不知道自己在讲什么，数据来自你接的平台。所以挑一个和你的内容更接近的文件夹，改里面的东西就行：
 
-| 文件            | 内容                                                  |
-| --------------- | ----------------------------------------------------- |
-| `kind.ts`       | 哪些组件可以当主景，以及给模型的说明                  |
-| `scenes.tsx`    | 它们铺满屏幕时怎么画                                  |
-| `stops.ts`      | 没有人时去哪些地方                                    |
-| `examples.*.ts` | 准备好的回答，写了 `teach: true` 的会作为范例给模型看 |
+| 文件            | 内容                                                                              |
+| --------------- | --------------------------------------------------------------------------------- |
+| `kind.ts`       | 哪些组件可以当主景，给模型的说明，以及用浅色还是深色                              |
+| `scenes.tsx`    | 它们铺满屏幕时怎么画                                                              |
+| `stops.ts`      | 没有人时去哪些地方                                                                |
+| `sample.ts`     | 没接平台时用的虚构数据。城市用的是聊天的那一份                                    |
+| `examples.*.ts` | 准备好的回答，写了 `teach: true` 的会作为范例给模型看                             |
+| `asks.ts`       | `npm run try-model -w screen` 会问模型哪些问题，加上 `-- --about city` 问的是城市 |
+
+有哪些主题，列在 [`subjects.ts`](../../apps/screen/subjects.ts) 里。网址里不写 `?about=` 时，打开的是第一个。要加第三个，在这里登记，类型检查会告诉你还有哪里没写。
 
 当主景的组件会得到整块屏幕。`useScene()` 告诉它哪一部分看得见，`useTour()` 告诉它没有人时该看哪里。三维的厂区或园区也可以这样接进来，不过还没有人实际试过。
 
@@ -153,9 +160,20 @@ const here = districts.filter(d => !picked || d.name === picked)
 3. 本体很大时，用 `ONTOLOGY_TYPES` 选出需要的类型。每多一种类型，给模型的说明就更长，回答也更慢、更贵。
 4. 运行 `npm run try-model -w screen -- "你们平时会问的话"`。去掉 `-w screen`，测的就是聊天。
 
-接了真实的平台，准备好的几句就不再出现，因为它们说的是示例数据。对模型最有帮助的，是用自己的数据写的范例。大屏的写在 [`apps/screen/city`](../../apps/screen/city) 里，聊天的写在 [`shared/sample`](../../examples/city/shared/sample) 里，都要加上 `teach: true`。
+接了真实的平台，准备好的几句就不再出现，因为它们说的是示例数据。对模型最有帮助的，是用自己的数据写的范例。大屏的写在那个主题的文件夹里，聊天的写在 [`shared/sample`](../../examples/city/shared/sample) 里，都要加上 `teach: true`。
+
+### 地球
+
+| 属性     | 需要的字段                                                                      |
+| -------- | ------------------------------------------------------------------------------- |
+| `places` | `name`、`lng`、`lat`。`size` 写一个数字字段，位置不够时先标出这个数字大的       |
+| `links`  | `source` 和 `target`，写地点的名字；`progress` 是这架飞机已经飞了全程的百分之几 |
+
+它不需要联网。陆地用圆点表示，没有国界，也没有国名。可以拖着转，用滚轮或两根手指拉近，点一个地点选中它，也可以用键盘选。放在面板里时，是一个独立的小地球。
 
 ### 地图
+
+城市主题里的地图是 `<CityMap>`，聊天里也有。
 
 | 属性      | 需要的字段                                                              |
 | --------- | ----------------------------------------------------------------------- |
@@ -178,14 +196,14 @@ node examples/city/scripts/make-regions.mjs city.geojson --name 存放名称的�
 - `talk`：每块大屏、每个聊天一行。
 - `talk_step`：每句话一行，包括说了什么、完整的文档、引用的网页、哪个模型写的、什么时候撤销的，还有一份 `outline`。
 
-`outline` 是不用运行就能从文档里读出来的内容：组件、标题、数据、控件、动作。所以大屏本身也可以查询，例如找出所有用到企业数据的：`GET /api/screens?uses=Enterprise`。
+`outline` 是不用运行就能从文档里读出来的内容：组件、标题、数据、控件、动作。所以大屏本身也可以查询，例如找出所有用到企业数据的：`GET /api/screens?about=city&uses=Enterprise`。
 
-要多块不同的大屏，换个名字就行：`/?screen=lobby`。
+要多块不同的大屏，换个名字就行：`/?screen=lobby`。讲航班的 `lobby` 和讲城市的 `lobby` 是两块。
 
 ## 正式使用
 
 - **没有登录。** 能打开页面的人就能提问，花的是你的钱，也能读到数据平台提供的所有内容。默认只有本机能打开。请放在单位已有的登录后面，不要直接把 `HOST` 改成 `0.0.0.0`。
 - 前面有反向代理时，要放行 `/ws` 的 WebSocket，并把用户看到的网址写进 `ALLOWED_ORIGINS`。
 - 换成真正的 PostgreSQL。
-- 应用只读数据。要加会改动东西的动作，在 `city/kind.ts` 里登记，并在 `onAction` 里让人逐个确认。
+- 应用只读数据。要加会改动东西的动作，在你那个主题的 `kind.ts` 里登记，并在 `onAction` 里让人逐个确认。
 - 先看[能防住什么，防不住什么](security.md)。

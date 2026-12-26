@@ -10,9 +10,10 @@ import {
 import { standardCatalog } from '@openagentui/react/catalog'
 import { type Ontology, toSources } from './ontology.ts'
 import { chatExamples, type Example } from './sample/examples.ts'
+import type { Sample } from './sample/sample.ts'
 
-/** What this app adds to the standard components: a map, and one thing an interface can ask for. */
-export const CITY = {
+/** A map of the city, for the pages that are about it. */
+export const CITY_MAP = {
   components: {
     CityMap: {
       desc: {
@@ -27,6 +28,11 @@ export const CITY = {
         '<CityMap regions={districts} height="gdp" points={firms} focus={picked} onPick={hit => setPicked(hit.name)} />',
     },
   },
+} satisfies CatalogInput
+
+/** One thing that an interface can ask for, whatever it is about. */
+const ASK = {
+  components: {},
   actions: {
     ask: {
       desc: {
@@ -43,8 +49,10 @@ export interface Kind {
   /** What its history is kept under. Several sorts may share a database, and cannot read each other's documents. */
   id: string
   mode: Mode
-  /** What it changes about the components that every sort of page has. */
+  /** Components of its own, and what it changes about those that every sort of page has. */
   catalog?: CatalogInput
+  /** Made-up data of its own, which the prepared answers are about. Without it, that is the sample city. */
+  sample?: (language: string) => Sample
   /** Where it is, and who looks at it. */
   purpose: Text
   rules: Text[]
@@ -54,6 +62,7 @@ export interface Kind {
 export const CHAT: Kind = {
   id: 'chat',
   mode: 'chat',
+  catalog: CITY_MAP,
   purpose: {
     en: 'People who work for the city ask about its economy, its companies and its goals here, and about anything else that comes up at work.',
     'zh-CN': '在城市部门工作的人在这里问经济、企业和各项目标，也会问工作里遇到的别的事。',
@@ -82,8 +91,8 @@ const OTHER_DATA: Text = {
 }
 
 /** The components and the data of a page. The same everywhere, apart from what a kind of page changes. */
-export function cityCatalog(ontology: Ontology, language: string, kind?: Kind): CatalogInput {
-  return mergeCatalogs(standardCatalog, CITY, ...(kind?.catalog ? [kind.catalog] : []), {
+export function cityCatalog(ontology: Ontology, language: string, kind: Kind = CHAT): CatalogInput {
+  return mergeCatalogs(standardCatalog, ASK, ...(kind.catalog ? [kind.catalog] : []), {
     language,
     components: {},
     sources: toSources(ontology),

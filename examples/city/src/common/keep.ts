@@ -6,6 +6,8 @@ export interface Kept {
   steps?: readonly Step[]
   draft?: string
   language?: Language
+  /** What the page was about, where that can be one thing or another. */
+  about?: string
 }
 
 interface Hot {

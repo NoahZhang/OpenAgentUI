@@ -53,11 +53,11 @@ export async function start(c: Config, options?: CityOptions): Promise<City> {
   return city
 }
 
-/** A page that shows a chat, or a big screen. */
-export function visit(city: City, name: string, { mode = 'chat', lang = 'en' } = {}) {
+/** A page that shows a chat, or a big screen, which may be about one thing or another. */
+export function visit(city: City, name: string, { mode = 'chat', lang = 'en', ...more }: Record<string, string> = {}) {
   const events: ConversationEvent[] = []
   let steps: Step[] = []
-  const at = `ws://127.0.0.1:${city.port}/ws?${new URLSearchParams({ [mode]: name, lang })}`
+  const at = `ws://127.0.0.1:${city.port}/ws?${new URLSearchParams({ [mode]: name, lang, ...more })}`
   const port = new RemoteConversation(at)
   port.join((e) => {
     if (e.t === 'hello') steps = e.steps

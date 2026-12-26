@@ -24,13 +24,11 @@ import { steady } from './steady.ts'
 import { byItself, type Sign, Tour } from './tour.ts'
 import { SCREEN_WORDS, type ScreenWords } from './words.ts'
 
-/** What the screen is about: what a model is told, and the components that draw it. All of it is in city/. */
-export interface Subject {
+export interface ScreenProps {
+  /** What the screen is about, by its name in subjects.ts: what a model is told, and the components that draw it. */
+  about: string
   kind: Kind
   parts: Parts
-}
-export interface ScreenProps {
-  subject: Subject
   language: Language
   onLanguage: (language: Language) => void
   /** From the version of this page that was open before. */
@@ -44,20 +42,19 @@ const TOUR = asked.has('tour') ? Number(asked.get('tour')) || 0 : calm ? 0 : 60
 /** The same before the controls go out of the way. */
 const DOCK = 15
 
-export function App({ subject, language, onLanguage, kept }: ScreenProps) {
+export function App({ about, kind, parts: own, language, onLanguage, kept }: ScreenProps) {
   const words = SCREEN_WORDS[language]
-  const { kind } = subject
   const surface = useRef<Surface>(null)
   // One screen for as long as this is open. Another language is another screen.
   const [port] = useState(() =>
     steady(
       STANDALONE
         ? localPort(kind, language, kept.steps)
-        : remotePort('screen', asked.get('screen') ?? 'main', language),
+        : remotePort('screen', asked.get('screen') ?? 'main', language, about),
       () => void surface.current?.refresh(),
     ),
   )
-  const parts = useMemo(() => ({ ...PLACE_PARTS, ...subject.parts }), [subject])
+  const parts = useMemo(() => ({ ...PLACE_PARTS, ...own }), [own])
   const [online, setOnline] = useState(() => habit('online') !== 'off')
   const talk = useConversation(port, {
     catalog: (app: Info) => cityCatalog(app.ontology, language, kind),
@@ -73,7 +70,7 @@ export function App({ subject, language, onLanguage, kept }: ScreenProps) {
   const [showMaking, setShowMaking] = useState(false)
   const [draft, setDraft] = useState(kept.draft ?? '')
   const now = useRef<Kept>({})
-  now.current = { steps: talk.steps, draft, language }
+  now.current = { steps: talk.steps, draft, language, about }
   useEffect(() => void keep(() => now.current), [])
   useEffect(() => {
     if (info) document.title = info.ontology.name

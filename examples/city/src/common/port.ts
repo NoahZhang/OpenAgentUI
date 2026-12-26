@@ -11,7 +11,7 @@ export const STANDALONE = import.meta.env.VITE_ENGINE === 'local'
 /** Sent along by the conversation: what the data is about, and what can be done. */
 export interface Info {
   ontology: Ontology
-  /** A made-up city, to be marked as such. */
+  /** All of it is made up, and to be marked as such. */
   sample: boolean
   /** Seconds between reading again what is on screen. */
   refresh?: number
@@ -23,17 +23,17 @@ export interface Info {
   settings?: boolean
 }
 
-/** A big screen or a chat on the server, by its name. */
-export function remotePort(mode: Mode, name: string, language: Language): ConversationPort {
+/** A big screen or a chat on the server, by its name. `about` says which sort, where the server has several. */
+export function remotePort(mode: Mode, name: string, language: Language, about?: string): ConversationPort {
   const at = new URL('./ws', location.href.replace(/^http/, 'ws'))
-  at.search = String(new URLSearchParams({ [mode]: name, lang: language }))
+  at.search = String(new URLSearchParams({ [mode]: name, lang: language, ...(about && { about }) }))
   return new RemoteConversation(at, { language })
 }
 
-/** The same in this page, with the sample city and, where there is one, the Claude of whoever looks at it. */
+/** The same in this page, with sample data and, where there is one, the Claude of whoever looks at it. */
 export function localPort(kind: Kind, language: Language, steps: readonly Step[] = []): Conversation {
   const claude = (globalThis as { claude?: PageClaude }).claude
-  const { ontology, query } = sampleCity(language)
+  const { ontology, query } = (kind.sample ?? sampleCity)(language)
   const app = { ontology, sample: true }
   const talk = new Conversation({
     mode: kind.mode,

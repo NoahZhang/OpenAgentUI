@@ -1,12 +1,13 @@
 /* One screen, seen from metres away. All sizes are in rem, and a rem goes with the size of the
    screen, so the same picture comes out on a laptop and on a wall of 4K panels.
-   Amber: things the operator presses. Blue: data. */
+   Colours come from the theme, which has a light and a dark half. Here is the dark look, and
+   day.css has what is different in the light one. */
 html {
   font-size: max(11px, min(1.75vh, 0.985vw));
 }
 body {
   margin: 0;
-  background: var(--color-background-body, #080a0d);
+  background: var(--color-background-body);
 }
 html:lang(en) .screen {
   --font-family-body: "IBM Plex Sans", system-ui, sans-serif;
@@ -19,8 +20,10 @@ html:lang(en) .screen {
   --head: 4.75rem;
   --foot: 7rem;
   --oaui-num: "IBM Plex Sans", var(--font-family-body);
-  --oaui-up: #4cc38a;
-  --oaui-down: #ff8a6b;
+  --oaui-up: var(--color-text-success);
+  --oaui-down: var(--color-text-error);
+  --placeholder: #7c8797;
+  --scrollbar: #37424f;
   position: relative;
   height: 100dvh;
   overflow: hidden;
@@ -30,7 +33,6 @@ html:lang(en) .screen {
   font-family: var(--font-family-body);
   font-size: 0.9375rem;
   line-height: 1.6;
-  color-scheme: dark;
 }
 .screen :is(button, input, a):where(:not(.oaui *)):focus-visible {
   outline: 2px solid var(--color-accent);
@@ -78,9 +80,11 @@ html:lang(en) .screen {
   --oaui-text: 1em;
   font-size: 1.15rem;
 }
-/* The scene fades out towards what stands above and below it, or nobody could read the letters there. */
-.screen-scene::before,
-.screen-scene::after {
+/* A map fades out towards what stands above and below it, or nobody could read the letters there.
+   What says data-clear has no ground of its own, and nothing to hide. In :where(), as the rules
+   further down are to win against this one. */
+.screen-scene:where(:has(> .screen-whole:not([data-clear])))::before,
+.screen-scene:where(:has(> .screen-whole:not([data-clear])))::after {
   content: "";
   position: absolute;
   inset: 0 0 auto;
@@ -321,7 +325,7 @@ html:lang(en) .screen {
   padding-left: 0.3rem;
 }
 .dock form:focus-within {
-  box-shadow: 0 0 0 3px rgba(255, 176, 32, 0.2);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 20%, transparent);
 }
 .dock input {
   flex: 1;
@@ -338,7 +342,7 @@ html:lang(en) .screen {
   outline: none;
 }
 .dock input::placeholder {
-  color: #7c8797;
+  color: var(--placeholder);
 }
 .dock-mic {
   flex: none;
@@ -363,7 +367,7 @@ html:lang(en) .screen {
 }
 @keyframes listen {
   to {
-    box-shadow: 0 0 0 6px rgba(255, 176, 32, 0.25);
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--color-accent) 25%, transparent);
   }
 }
 .dock-online {
@@ -503,7 +507,7 @@ html:lang(en) .screen {
 }
 .screen > .making pre {
   scrollbar-width: thin;
-  scrollbar-color: #37424f transparent;
+  scrollbar-color: var(--scrollbar) transparent;
 }
 
 /* --- Two screens side by side: each side has two columns, and the first panel is the tall one if one is left over. */

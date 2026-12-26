@@ -25,9 +25,9 @@ export function* walk(store: UiStore, id = 'root'): Generator<UiNode> {
   for (const kid of n.kids) yield* walk(store, kid)
 }
 
-/** Draws an answer on the data of the sample city, the way a page does while a model writes it. */
+/** Draws an answer on the sample data of a sort of page, the way the page does while a model writes it. */
 export function play(language: string, source: string, base?: string, kind?: Kind) {
-  const { ontology, query } = sampleCity(language)
+  const { ontology, query } = (kind?.sample ?? sampleCity)(language)
   const catalog = defineCatalog(cityCatalog(ontology, language, kind))
   const store = new UiStore()
   let program: ProgramOp[] = []

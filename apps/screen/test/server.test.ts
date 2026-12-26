@@ -2,17 +2,31 @@ import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { test } from 'node:test'
 import type { Writer } from '@openagentui/core'
+import type { City } from '../../../examples/city/server/city.ts'
 import { chatExamples } from '../../../examples/city/shared/sample/examples.ts'
 import { call, folder, settings, start, unique, until, visit } from '../../../examples/city/test/serve.ts'
-import { SCREEN } from '../city/kind.ts'
+import { CITY } from '../city/kind.ts'
+import { FLIGHTS } from '../flights/kind.ts'
 import { screenOptions } from '../server/options.ts'
 import { SCREEN_SOURCES } from '../server/sources.ts'
 import { steady } from '../src/steady.ts'
+import { SUBJECTS } from '../subjects.ts'
 
-const EXAMPLES = SCREEN.examples('en')
+const EXAMPLES = CITY.examples('en')
 const OVERVIEW = EXAMPLES[0]
 const GOALS = EXAMPLES.find((e) => e.id === 'overview-goals')!
-const screen = { mode: 'screen' }
+const usual = { mode: 'screen' }
+const screen = { ...usual, about: 'city' }
+/** Whether anybody opens to somebody who comes with this address. */
+const knock = ({ port }: City, query: string) =>
+  new Promise<'open' | 'refused'>((done) => {
+    const c = new WebSocket(`ws://127.0.0.1:${port}/ws?${query}`)
+    c.onopen = () => {
+      c.close()
+      done('open')
+    }
+    c.onerror = () => done('refused')
+  })
 
 test('it opens on something, and keeps to itself in a database that others use, too', async () => {
   const dir = await folder()
@@ -24,6 +38,15 @@ test('it opens on something, and keeps to itself in a database that others use, 
   assert.equal(first.steps()[0].ask, OVERVIEW.ask)
   assert.match(first.steps()[0].source, /<Scene>/)
   assert.equal((await call(wall, '/api/health')).body.app, 'openagentui-screen')
+
+  // A screen of the same name about something else is another one. Flights are what it is usually about.
+  const flights = visit(wall, name, usual)
+  const same = visit(wall, name, { ...usual, about: 'flights' })
+  await flights.finished()
+  await until(() => same.steps().length > 0)
+  assert.equal(flights.steps()[0].ask, FLIGHTS.examples('en')[0].ask)
+  assert.deepEqual(same.steps(), flights.steps())
+  assert.equal(first.steps().length, 1)
   await wall.close()
 
   // A chat of the same name, about the same city, is something else.
@@ -36,9 +59,33 @@ test('it opens on something, and keeps to itself in a database that others use, 
   await chat.finished()
   await city.close()
 
-  const again = visit(await open(), name, screen)
-  await until(() => again.events.length > 0)
+  const later = await open()
+  const again = visit(later, name, screen)
+  const flying = visit(later, name, usual)
+  await until(() => again.events.length > 0 && flying.events.length > 0)
   assert.deepEqual(again.steps(), first.steps(), 'and it is still there')
+  assert.deepEqual(flying.steps(), flights.steps())
+})
+
+test('what a screen is about decides its data, and nobody gets something else than what they asked for', async () => {
+  const wall = await start(settings(await folder()), screenOptions)
+  const health = async (about: string, lang = 'en') => (await call(wall, `/api/health?lang=${lang}${about}`)).body
+  assert.equal((await health('')).ontology, 'Flights around the world')
+  assert.equal((await health('', 'zh-CN')).ontology, '全球航班')
+  assert.equal((await health('&about=city')).ontology, 'Seaward City')
+  for (const other of ['weather', '', 'constructor']) {
+    assert.equal((await call(wall, `/api/health?about=${other}`)).status, 404, other)
+    assert.equal(await knock(wall, `screen=main&about=${other}`), 'refused', other)
+  }
+
+  const name = `${unique}-e`
+  const flights = visit(wall, name, usual)
+  flights.port.ask(FLIGHTS.examples('en')[0].ask)
+  await flights.finished()
+  const listed = async (about: string) =>
+    (await call(wall, `/api/screens${about}`)).body.screens.some((s: any) => s.screen === name)
+  await until(() => listed('?uses=Airport'))
+  assert.equal(await listed('?about=city'), false, 'the lists are separate, too')
 })
 
 test('a screen can be changed and taken back, and is found by the data it shows', async () => {
@@ -47,7 +94,7 @@ test('a screen can be changed and taken back, and is found by the data it shows'
   const wall = await start(settings(dir), screenOptions)
   const main = visit(wall, name, screen)
   const using = async (type: string) =>
-    (await call(wall, `/api/screens?uses=${type}`)).body.screens.find((s: any) => s.screen === name)
+    (await call(wall, `/api/screens?about=city&uses=${type}`)).body.screens.find((s: any) => s.screen === name)
   main.port.ask(OVERVIEW.ask)
   await main.finished()
   const listed = await until(() => using('Enterprise'))
@@ -101,7 +148,7 @@ test('the model hears what a screen has to say about the places, and only the re
     [good],
   )
   const row = await until(async () =>
-    (await call(wall, '/api/screens')).body.screens.find((s: any) => s.screen === name),
+    (await call(wall, '/api/screens?about=city')).body.screens.find((s: any) => s.screen === name),
   )
   assert.deepEqual(
     row.outline.data.map((d: any) => d.source),
@@ -119,17 +166,13 @@ test('screens are separate, names are checked, and there are no chats here', asy
     b.events.some((e) => e.t === 'program'),
     false,
   )
-  const status = (query: string) =>
-    new Promise((done) => {
-      const c = new WebSocket(`ws://127.0.0.1:${wall.port}/ws?${query}`)
-      c.onopen = () => done('open')
-      c.onerror = () => done('refused')
-    })
-  assert.equal(await status(`screen=${encodeURIComponent("x'; drop table talk")}`), 'refused')
-  assert.equal(await status('chat=main'), 'refused')
+  assert.equal(await knock(wall, `screen=${encodeURIComponent("x'; drop table talk")}`), 'refused')
+  assert.equal(await knock(wall, 'chat=main'), 'refused')
   assert.equal((await call(wall, '/api/chats')).status, 404)
 })
 
 test('everything the page is built from is where it is looked for', () => {
   for (const path of SCREEN_SOURCES) assert.ok(existsSync(path), path)
+  // Otherwise a change there would not reach a page that was built before.
+  for (const name of Object.keys(SUBJECTS)) assert.ok(SCREEN_SOURCES.includes(`apps/screen/${name}`), name)
 })

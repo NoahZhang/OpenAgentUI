@@ -25,7 +25,7 @@ npm run check          # 格式、类型和测试，和自动检查跑的一样
 | `packages/core`       | 文档格式、编译器、沙箱、对话。不知道浏览器、React 和任何具体应用 |
 | `packages/react`      | 画图和标准组件                                                   |
 | `packages/server`     | WebSocket、模型、搜索、图片                                      |
-| `apps/screen`         | 大屏，用城市示例的服务端。讲什么内容，都在 `city` 里             |
+| `apps/screen`         | 大屏，用城市示例的服务端。讲什么内容，在 `flights` 和 `city` 里  |
 | `examples/city`       | 聊天，带服务端、数据库和数据平台                                 |
 | `examples/playground` | 手写文档的试写台                                                 |
 | `examples/minimal`    | 最小的聊天应用，文档里会完整显示它的文件                         |
@@ -39,7 +39,7 @@ npm run check          # 格式、类型和测试，和自动检查跑的一样
 2. **沙箱和外面只传文字和 JSON。** 出来的内容由运行时再检查一次，即使沙箱里已经检查过。
 3. **每个数字都有来源。** 改了 `emit.ts`，通常 `flow.ts` 也要改。
 4. **用户做过的操作要保留。** 界面变了，滑块、选中的项目和地图的视角不变。
-5. **业务内容只放在示例里。** `packages` 里的代码不知道数据讲的是什么，`apps/screen` 里只有 `city` 文件夹知道。
+5. **业务内容只放在示例里。** `packages` 里的代码不知道数据讲的是什么，`apps/screen` 里只有 `flights` 和 `city` 两个文件夹知道。
 
 如果改了沙箱、SVG 图形清单或者组件接受的属性，请加一个试着滥用它的测试。
 

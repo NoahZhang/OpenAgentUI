@@ -12,7 +12,7 @@
 import { join } from 'node:path'
 import { CHAT } from '../shared/catalog.ts'
 import { config } from './config.ts'
-import { tryModel } from './trials.ts'
+import { ONLINE, tryModel } from './trials.ts'
 
 const asks = {
   en: [
@@ -35,4 +35,8 @@ const asks = {
   ],
 }
 
-await tryModel({ kind: CHAT, asks, config, folder: join(import.meta.dirname, '..') })
+await tryModel({
+  kinds: { chat: { kind: CHAT, asks, online: ONLINE } },
+  config,
+  folder: join(import.meta.dirname, '..'),
+})

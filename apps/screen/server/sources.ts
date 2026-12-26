@@ -5,5 +5,7 @@ export const SCREEN_SOURCES = [
   'packages/react/src',
   'examples/city/shared',
   'examples/city/src/common',
-  ...['index.html', 'shared', 'city', 'src', 'vite.config.ts'].map((name) => `apps/screen/${name}`),
+  ...['index.html', 'subjects.ts', 'shared', 'flights', 'city', 'src', 'vite.config.ts'].map(
+    (name) => `apps/screen/${name}`,
+  ),
 ]

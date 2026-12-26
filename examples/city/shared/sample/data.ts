@@ -1,12 +1,10 @@
-import { nearest } from '@openagentui/core'
-import type { ObjectQuery, Ontology } from '../ontology.ts'
+import type { Ontology } from '../ontology.ts'
+import { type Both, sampleOf } from './sample.ts'
 
-/**
+/*
  * A city that does not exist, with everything in it: its map, its companies, its figures and
- * what happens there. Every text comes as [English, Chinese].
+ * what happens there.
  */
-type Both = [en: string, zh: string]
-
 const CITY: Both = ['Seaward City', '望海市']
 const DISTRICTS: Record<string, Both> = {
   harbour: ['Harbourside', '临港区'],
@@ -229,23 +227,8 @@ const TREND: Record<string, { gdp: number[]; industry: number[] }> = {
   westcliff: { gdp: [3.6, 3.7, 3.9, 3.8, 4.0, 4.1, 4.2, 4.2], industry: [4.4, 4.6, 4.8, 4.7, 5.0, 5.1, 5.2, 5.3] },
 }
 
-export interface Sample {
-  ontology: Ontology
-  query(type: string, q?: ObjectQuery): Record<string, unknown>[]
-}
-
-const made = new Map<string, Sample>()
-
 /** The sample city in one language, the way an ontology platform would describe it. */
-export function sampleCity(language: string): Sample {
-  const code = nearest(['en', 'zh-CN'], language)!
-  let sample = made.get(code)
-  if (!sample) made.set(code, (sample = make(code)))
-  return sample
-}
-
-function make(language: string): Sample {
-  const say = ([en, zh]: Both) => (language === 'en' ? en : zh)
+export const sampleCity = sampleOf((language, say) => {
   const names = (list: Record<string, Both>) => Object.values(list).map(say)
   const money = say(['$m', '亿元'])
   const district = { type: 'string' as const, label: say(['District', '所在区']), values: names(DISTRICTS) }
@@ -401,27 +384,5 @@ function make(language: string): Sample {
     Indicator: INDICATORS.map((n, i) => ({ id: `i${i + 1}`, name: say(n.name), value: n.value, target: n.target })),
   }
 
-  return {
-    ontology,
-    query(type, q = {}) {
-      const all = rows[type]
-      if (!all) throw new Error(`There is no object type called "${type}"`)
-      let list = all.filter((row) =>
-        Object.entries(q.where ?? {}).every(([k, want]) =>
-          Array.isArray(want) ? want.includes(row[k]) : row[k] === want,
-        ),
-      )
-      if (q.sort) {
-        const down = q.sort.startsWith('-')
-        const key = q.sort.replace(/^[-+]/, '')
-        const order = new Intl.Collator(language)
-        list = [...list].sort((a, b) => {
-          const [x, y] = [a[key], b[key]]
-          const d = typeof x === 'number' && typeof y === 'number' ? x - y : order.compare(String(x), String(y))
-          return down ? -d : d
-        })
-      }
-      return list.slice(0, q.limit ?? 500)
-    },
-  }
-}
+  return { ontology, rows }
+})
