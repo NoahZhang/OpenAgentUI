@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
 import { beforeEach, test } from 'node:test'
-import { RenderingService, runtime } from '@antv/g'
 import { lendPen, measure, measureIn } from '../src/chart-pen.ts'
+
+// Node.js 22 cannot import it, because it does not find all names in a package that this one needs.
+const { RenderingService, runtime } = createRequire(import.meta.url)('@antv/g') as typeof import('@antv/g')
 
 /** A page with canvases that only know a language while they are in it. Chinese letters are wider in Chinese, as in Chrome. */
 const body: Canvas[] = []
