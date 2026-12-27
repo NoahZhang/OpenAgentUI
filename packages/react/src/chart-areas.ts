@@ -51,6 +51,12 @@ export function within([x, y]: Point, [x2, y2]: Point, { left, right, top, botto
   return Math.max(0, to - from) * Math.hypot(x2 - x, y2 - y)
 }
 
+/** Whether two straight lines cross. */
+export function cross(a: Point, b: Point, c: Point, d: Point): boolean {
+  const left = ([x, y]: Point, [x2, y2]: Point, [atX, atY]: Point) => (x2 - x) * (atY - y) > (y2 - y) * (atX - x)
+  return left(a, b, c) !== left(a, b, d) && left(c, d, a) !== left(c, d, b)
+}
+
 /** The shapes here are the ones of the engine. */
 export const seen = (shape: any) => shape.style.visibility !== 'hidden' && shape.getBounds()
 

@@ -1,9 +1,11 @@
 /**
  * The notes in a chart of lines or areas. The library looks for a place in the plot for each of them. Where lines end close
- * to each other, that puts the notes on the lines and on each other, and in any order. So these stand beside the plot, one
+ * to each other, that puts the notes on the lines and on each other, and in any order. So these stand beside the ends, one
  * below the other, in the order of the lines. And where several points have the highest number, one note is enough.
  */
-import { areaOf, cornerOf, type Point, seen } from './chart-areas.ts'
+import { type Area, cornerOf, type Point } from './chart-areas.ts'
+import { AWAY, type Column, columnNear, inColumn, lineTo, PAD, TALL, under, type Way } from './chart-note-column.ts'
+import { pictureOf } from './chart-notes.ts'
 import { notes } from './chart-numbers.ts'
 import { type Box, cut, type Ruler } from './chart-room.ts'
 import type { Item } from './chart-together.ts'
@@ -61,10 +63,9 @@ export function notesOnLines(
   return [...(dots.size ? [about(dots)] : []), ...noted.map((some) => ({ ...about(some), label: all[0].label }))]
 }
 
-/** The height of a note, and from the end of a line to its note. Both in letters. */
-const TALL = 1.3
-const AWAY = 1.7
-/** The notes and the way to them take no more of the width than this. */
+/** Lines that end closer to each other than this have their notes in the same column. In letters. */
+const CLOSE = 3
+/** The notes and the way to them take no more of the width than this, unless the lines end far from the right. */
 const MOST = 0.4
 
 /** "A very long na…: 60". The number stays whole. It stands alone where a name has no room, and else there is no note. */
@@ -77,121 +78,143 @@ export function shortNote(note: string, room: number, wide: Ruler): string {
   return wide(number) <= room ? number : ''
 }
 
-/**
- * Where the middles of the notes are, each as near to the end of its line as the others allow. `wanted` goes from the top
- * to the bottom, and there has to be room for all of them.
- */
-export function inColumn(wanted: readonly number[], tall: number, from: number, to: number): number[] {
-  // Without the height of the notes above it, all that a note has to do is to stay below them. The ones that would change
-  // places meet half way.
-  const heaps: { sum: number; count: number }[] = []
-  for (const [i, y] of wanted.entries()) {
-    let heap = { sum: y - i * tall, count: 1 }
-    for (let last = heaps.at(-1); last && last.sum / last.count > heap.sum / heap.count; last = heaps.at(-1)) {
-      heap = { sum: heap.sum + last.sum, count: heap.count + last.count }
-      heaps.pop()
-    }
-    heaps.push(heap)
-  }
-  const [first, last] = [from + tall / 2, to - tall * (wanted.length - 0.5)]
-  return heaps
-    .flatMap(({ sum, count }) => Array<number>(count).fill(Math.max(first, Math.min(last, sum / count))))
-    .map((y, i) => y + i * tall)
-}
-
 /** What is known about a chart before it is drawn. */
 export interface Ends {
-  /** The last place along the axis. Lines that end before it keep their notes in the plot. */
-  last: unknown
-  /** From there to the edge of the plot, as a part of its width. */
+  /** The places along the axis. */
+  times: readonly unknown[]
+  /** From the edge of the plot to the first and the last of them, where the next one is 1 further. */
   beside: number
   /** What lies on what in a stack, from the bottom to the top. */
   layers?: readonly string[]
+  /** The colour behind the chart. */
+  behind: string
 }
 
 /**
- * Takes the notes at the end of the axis out of the hands of the library. Returns what has to stay free for them at the
- * right of the plot, or nothing if there are not several.
+ * Takes the notes at the ends of several lines out of the hands of the library. Each stands beside its end, and shares a
+ * column with those of ends close to it. At the end of the axis, that column is beside the plot. Returns what has to stay
+ * free for the notes at the right of the plot, or nothing if there are not several.
  */
 export function endsBeside(options: any, about: Ends, size: Box, letter: number, wide: Ruler): number | undefined {
-  const { last, beside, layers } = about
-  const labels: any[] = []
-  for (const part of options.children ?? [])
-    for (const label of (typeof part.type === 'function' && part.labels) || []) {
-      // When the legend switches off a line, the engine uses its label for another note, with all that this one does not say.
-      Object.assign(label, { beside: false, annotationInside: false })
-      if (part.data?.[0]?.time === last) labels.push(label)
-    }
-  if (labels.length < 2) return
-  const away = AWAY * letter
-  let widest = 0
-  for (const label of labels) {
-    const said = shortNote(String(label.text()), MOST * size.width - away, wide)
-    widest = Math.max(widest, wide(said))
-    Object.assign(label, {
-      text: () => said,
-      beside: true,
-      annotationInside: true, // the library leaves these alone
-      background: false,
-      wordWrap: false,
-      textAlign: 'left',
-      textBaseline: 'middle',
-      dy: 0,
-      connectorLineWidth: Math.max(1, letter / 12),
-      connectorStrokeOpacity: 0.7,
-    })
+  const { times, beside, layers, behind } = about
+  const notes: { label: any; at: number }[] = (options.children ?? [])
+    .filter((part: any) => typeof part.type === 'function' && part.labels?.length)
+    .map((part: any) => ({ label: part.labels[0], at: times.indexOf(part.data[0].time) }))
+  if (notes.length < 2) return
+  const end = times.length - 1
+  // The numbers along the axis take some of the width, and nobody knows yet how much.
+  const width = 0.8 * size.width
+  const places = end + 2 * beside || 1
+  /** From the right to the left, each with the last of its ends. */
+  const columns: { at: number; labels: any[] }[] = []
+  for (const { label, at } of notes.sort((a, b) => b.at - a.at)) {
+    const before = columns.at(-1)
+    if (before && ((before.at - at) / places) * width < CLOSE * letter) before.labels.push(label)
+    else columns.push({ at, labels: [label] })
   }
-  if (!widest) return
-  const step =
-    () =>
-    (all: any[], { canvas }: any) => {
-      /** Nowhere, if the line is switched off. */
-      const endOf = (note: any): Point | undefined => note.attributes.dependentElement?.__data__.points[0]
-      const ends = all
-        .filter(({ attributes }) => attributes.beside && attributes.text)
-        .flatMap((note, i) => {
-          const at = endOf(note)
-          const { group, value } = note.attributes.datum
-          // Those that end at one place go by the legend, and in a stack from the top to the bottom.
-          return at ? [{ note, at, group, value, rank: layers ? -layers.indexOf(group) : i }] : []
-        })
-      if (!ends.length) return all
-      const shapes = (name: string): any[] => canvas.document.getElementsByClassName(name)
-      const areas = (...names: string[]) => names.flatMap(shapes).filter(seen).map(areaOf)
-      const colors = new Map(
-        shapes('element').flatMap(({ __data__: d }) => (d?.color ? [[d.data?.group, d.color]] : [])),
-      )
-      const [left, top] = cornerOf(ends[0].note)
-      const x = Math.max(...ends.map(({ at }) => at[0])) + away
-      const above = areas('g2-legend-item', 'navigator-controller').map((legend) => legend.bottom)
-      const below = areas('g2-axis-label-item').filter((name) => name.right > left + x - letter / 4)
-      const from = Math.max(1, ...above) - top
-      const to = Math.min(size.height - 1, ...below.map((name) => name.top)) - top
+  const away = AWAY * letter
+  let margin = 0
+  for (const [column, { at, labels }] of columns.entries()) {
+    const free = (end - at + beside) / places
+    const most = Math.max(MOST * size.width, free * width) - away
+    let widest = 0
+    for (const label of labels) {
+      const said = shortNote(String(label.text()), most, wide)
+      widest = Math.max(widest, wide(said))
+      // When the legend switches off a line, the engine uses its label for another note, with all that this one does not say.
+      Object.assign(label, {
+        text: () => said,
+        column,
+        annotationInside: true, // the library leaves these alone
+        background: at < end, // other lines may be behind it
+        backgroundFill: behind,
+        backgroundFillOpacity: 0.9,
+        backgroundStroke: 'none',
+        backgroundPadding: [0, PAD * letter],
+        lineHeight: TALL * letter,
+        wordWrap: false,
+        textAlign: 'left',
+        textBaseline: 'middle',
+        dy: 0,
+        connectorLineWidth: Math.max(1, letter / 12),
+        connectorStrokeOpacity: 0.7,
+      })
+    }
+    // In whole letters, so that the plot does not tremble while a slider changes the numbers.
+    const need = away + Math.ceil(widest / letter) * letter + 2
+    if (widest) margin = Math.max(margin, 8, free < 1 ? Math.ceil((need - free * width) / (1 - free)) : 0)
+  }
+  if (!margin) return
+
+  const step = () => (all: any[], context: any) => {
+    const shown = all.filter(({ attributes }) => attributes.column !== undefined && attributes.text)
+    if (!shown.length) return all
+    const corner = cornerOf(shown[0])
+    const [left, top] = corner
+    const picture = pictureOf(context, corner, size, letter)
+    const { room, names } = picture
+    const shapes: any[] = context.canvas.document.getElementsByClassName('element')
+    const colors = new Map(shapes.flatMap(({ __data__: d }) => (d?.color ? [[d.data?.group, d.color]] : [])))
+    const ends = shown.flatMap((note, i) => {
+      // Nowhere, if the line is switched off.
+      const at: Point | undefined = note.attributes.dependentElement?.__data__.points[0]
+      const { group, value } = note.attributes.datum
+      // Those that end at one place go by the legend, and in a stack from the top to the bottom.
+      const rank = layers ? -layers.indexOf(group) : i
+      const width = wide(note.attributes.text)
+      return at ? [{ note, at: [at[0] + left, at[1] + top] as const, group, value, rank, width }] : []
+    })
+    // The next notes keep away from these, and from the lines to them.
+    const papers: Area[] = []
+    const ways: Way[] = []
+    // The line along the axis stays whole.
+    const plot = { ...picture, numbers: papers, room: { ...room, bottom: room.bottom - letter / 4 } }
+
+    /** Below the legend, and above the names along the axis that reach that far. */
+    function besidePlot(here: typeof ends): Column {
+      const x = Math.max(...here.map((end) => end.at[0])) + away
+      const from = Math.max(1, ...names.filter((name) => name.bottom <= top).map((name) => name.bottom))
+      const below = names.filter((name) => name.top > top && name.right > x - letter / 4)
+      const to = Math.min(size.height - 1, ...below.map((name) => name.top))
       const tall = TALL * letter
       // Without room for all, the smallest ones are only in the legend and in the box at the mouse.
-      const kept = [...ends].sort((a, b) => b.value - a.value).slice(0, Math.max(0, Math.floor((to - from) / tall)))
-      kept.sort((a, b) => a.at[1] - b.at[1] || a.rank - b.rank)
-      const wanted = kept.map(({ at }) => at[1])
+      const most = Math.max(0, Math.floor((to - from) / tall))
+      const kept = new Set([...here].sort((a, b) => b.value - a.value).slice(0, most))
+      const wanted = here.filter((end) => kept.has(end)).map((end) => end.at[1])
       const middles = inColumn(wanted, tall, from, to)
-      for (const { note } of ends.filter((end) => !kept.includes(end))) {
-        note.attr({ text: '' })
-        note.getElementById('connector').setAttribute('d', [])
-      }
-      for (const [i, { note, at, group }] of kept.entries()) {
-        const y = middles[i]
-        const start = [at[0] - x + 0.6 * letter, at[1] - y]
-        const stop = [-0.35 * letter, 0]
-        note.attr({ x, y, connector: true, connectorPoints: [stop, stop], connectorStroke: colors.get(group) })
+      return { side: 1, x, middles: here.map((end) => (kept.has(end) ? middles.shift() : undefined)) }
+    }
+
+    for (const [k, { at }] of columns.entries()) {
+      const here = ends.filter(({ note }) => note.attributes.column === k)
+      if (!here.length) continue
+      here.sort((a, b) => a.at[1] - b.at[1] || a.rank - b.rank)
+      const others = ends.filter((end) => !here.includes(end)).map((other) => other.at)
+      const widths = here.map((one) => one.width)
+      const points = here.map((one) => one.at)
+      const column = at === end ? besidePlot(here) : columnNear(points, widths, plot, { others, ways }, letter)
+      const { x, side } = column
+      for (const [i, { note, at, group, width }] of here.entries()) {
+        const y = column.middles[i]
+        if (y === undefined) {
+          note.attr({ text: '' })
+          note.getElementById('connector').setAttribute('d', [])
+          continue
+        }
+        const way = lineTo(at, column, y, letter)
+        const [start, stop] = way.map((p) => [p[0] - x, p[1] - y])
+        note.attr({ x: x - left, y: y - top, textAlign: side > 0 ? 'left' : 'right' })
+        note.attr({ connector: true, connectorPoints: [stop, stop], connectorStroke: colors.get(group) })
         note.getElementById('connector').setAttribute('d', [
           ['M', ...start],
           ['L', ...stop],
         ])
+        papers.push(under(column, y, width, letter))
+        ways.push(way)
       }
-      return all
     }
+    return all
+  }
   options.labelTransform = [...(options.labelTransform ?? []), { type: step }]
-  // In whole letters, so that the plot does not tremble while a slider changes the numbers.
-  const need = away + Math.ceil(widest / letter) * letter + 2
-  // The numbers along the axis take some of the width, and nobody knows yet how much.
-  return Math.max(8, Math.ceil((need - 0.8 * size.width * beside) / (1 - beside)))
+  return margin
 }

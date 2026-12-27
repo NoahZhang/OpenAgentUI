@@ -9,6 +9,7 @@ import {
   areaOf,
   between,
   cornerOf,
+  cross,
   larger,
   lettersOf,
   meet,
@@ -52,7 +53,7 @@ export interface Around {
 }
 
 /** Whether a straight line runs through an area. */
-function crosses(from: Point, to: Point, area: Area): boolean {
+export function crosses(from: Point, to: Point, area: Area): boolean {
   if (!meet(span(from, to), area)) return false
   // A slanted line may still pass by. Then all corners are on the same side of it.
   const side = (x: number, y: number) => (to[0] - from[0]) * (y - from[1]) > (to[1] - from[1]) * (x - from[0])
@@ -67,7 +68,7 @@ const runsThrough = (way: readonly Point[], area: Area) => way.some((to, i) => i
 const same = (a: Point, b: Point) => meet(span(a, a), span(b, b), 1)
 
 /** The straight pieces of a line. Nobody can see what is smaller than `least`. */
-function piecesOf(line: readonly Point[], least: number): (Area & { from: Point; to: Point })[] {
+export function piecesOf(line: readonly Point[], least: number): (Area & { from: Point; to: Point })[] {
   const kept = line.slice(0, 1)
   for (const [i, to] of line.entries()) {
     const from = kept[kept.length - 1]
@@ -130,14 +131,20 @@ export function arrange(
       let price = parts.reduce((sum, p) => sum + p.right - p.left + p.bottom - p.top, (way.length * letter) / 4)
       for (const t of taken) {
         if (price >= best.price) return
-        if (parts.some((p) => meet(p, t))) price += t.price
+        if (runsThrough(way, t)) price += t.price
       }
-      for (const { from, to } of pieces) {
+      for (const p of pieces) {
         if (price >= best.price) return
-        if (parts.some((p) => crosses(from, to, p))) price += letter
+        if (parts.some((part, i) => meet(p, part, 0.1) && cross(way[i], way[i + 1], p.from, p.to))) price += letter
       }
       // Of two that are equally long, the first. If rounding decided that, lines would jump from side to side.
       if (price < best.price - 0.01) best = { way, price }
+    }
+    // Lines run in all directions, so among them a straight one is easier to follow than one with corners.
+    if (lines.length) {
+      if (x < note.left || x > note.right) look(at, [between(note.left, note.right, x), nextY])
+      if (y < note.top || y > note.bottom) look(at, [nextX, between(note.top, note.bottom, y)])
+      return best
     }
     const near = taken.filter((t) => meet(t, span(at, [nextX, nextY]), letter))
     // Up or down beside a word, or along above or below it.
@@ -266,9 +273,33 @@ export function arrange(
     const paper = papers[i]
     if (!paper) return undefined
     const { at, line, way } = note
-    if (paper === note.paper && ![...words, ...others(i)].some((t) => runsThrough(way, t))) return note
+    // The library draws some lines around corners, and even out of the picture.
+    const bent = lines.length > 0 && way.length > 2
+    if (paper === note.paper && !bent && ![...words, ...others(i)].some((t) => runsThrough(way, t))) return note
     return { paper, way: line && meet(paper, span(...line), letter / 2) ? [] : wayTo(paper, at, inTheWay(i)).way }
   })
+}
+
+/** All that is in a picture, without its notes. `corner` is where the plot begins, and the engine calls the rest its context. */
+export function pictureOf({ canvas, coordinate }: any, [left, top]: Point, size: Box, letter: number): Around {
+  const all = (name: string): any[] => canvas.document.getElementsByClassName(name).filter(seen)
+  const bottom = top + coordinate.getSize()[1]
+  return {
+    room: { left: left - letter / 4, right: size.width - 1, top: 1, bottom: bottom + letter / 4 },
+    numbers: [],
+    // The arrows are in a legend with more than one page.
+    names: [
+      ...all('g2-axis-label-item').map(lettersOf),
+      ...['g2-legend-item', 'navigator-controller'].flatMap(all).map(areaOf),
+    ],
+    columns: all('element')
+      .filter((e) => e.markType === 'interval')
+      .map((column) => ({ ...areaOf(column), pale: column.attributes.opacity < 1 })),
+    // Loops have more of them, which nobody sees. The box at the mouse goes by those.
+    lines: all('element')
+      .filter((e) => e.markType === 'line' && e.attributes.strokeOpacity !== 0 && !e.__removed__)
+      .map((e): Point[] => e.__data__.points.map(([x, y]: Point) => [x + left, y + top])),
+  }
 }
 
 /**
@@ -286,73 +317,54 @@ export function notesApart(options: any, size: Box, letter: number, said: readon
     gone.clear()
     return labels
   }
-  const step =
-    () =>
-    (labels: any[], { canvas, coordinate }: any) => {
-      const drawn = labels.filter((l) => seen(l) && l.attributes.text)
-      // The ones beside the ends of lines have their places already.
-      const isNote = ({ attributes }: any) => attributes.annotationLabel && !attributes.beside
-      const notes = drawn.filter(isNote)
-      if (!notes.length && !said.length) return labels
-      const numbers = drawn.filter((l) => !isNote(l))
-      const coverOf = (number: any) => lettersOf(number.getElementById('text'))
-      const all = (name: string): any[] => canvas.document.getElementsByClassName(name).filter(seen)
-      const [left, top] = cornerOf(labels[0])
-      const papers = notes.map((n) => areaOf(n.getElementById('background')))
-      const lines = all('element')
-        .filter((e) => e.markType === 'line' && !e.__removed__)
-        .map((e): Point[] => e.__data__.points.map(([x, y]: Point) => [x + left, y + top]))
-      const found = notes.map((note, i): Note => {
-        const { x, y, x0, y0, annotationPath, connector, text } = note.attributes
-        const line = annotationPath?.map(([px, py]: Point) => [px + left, py + top])
-        const way = connector ? note.getElementById('connector').getAttribute('d') : []
-        const at: Point = line
-          ? [Math.max(line[0][0], line[1][0]), Math.min(line[0][1], line[1][1])]
-          : [x0 + left, y0 + top]
-        const hidden = said.find((s) => same(s.at, at))?.number
-        return {
-          paper: papers[i],
-          at,
-          line,
-          way: way.map(([, px, py]: [string, number, number]) => [px + x + left, py + y + top]),
-          number: hidden && coverOf(hidden),
-          text: lines.length ? String(text) : undefined, // the dots on a line stay
-        }
-      })
-      const bottom = top + coordinate.getSize()[1]
-      const around: Around = {
-        room: { left: left - letter / 4, right: size.width - 1, top: 1, bottom: bottom + letter / 4 },
-        numbers: numbers.map(coverOf),
-        // The arrows are in a legend with more than one page.
-        names: [
-          ...all('g2-axis-label-item').map(lettersOf),
-          ...['g2-legend-item', 'navigator-controller'].flatMap(all).map(areaOf),
-        ],
-        columns: all('element')
-          .filter((e) => e.markType === 'interval')
-          .map((column) => ({ ...areaOf(column), pale: column.attributes.opacity < 1 })),
-        lines,
+  const step = () => (labels: any[], context: any) => {
+    const drawn = labels.filter((l) => seen(l) && l.attributes.text)
+    // The ones beside the ends of lines have their places already.
+    const isNote = ({ attributes }: any) => attributes.annotationLabel && attributes.column === undefined
+    const notes = drawn.filter(isNote)
+    if (!notes.length && !said.length) return labels
+    const numbers = drawn.filter((l) => !isNote(l))
+    const coverOf = (number: any) => lettersOf(number.getElementById('text'))
+    const [left, top] = cornerOf(labels[0])
+    const picture = pictureOf(context, [left, top], size, letter)
+    const papers = notes.map((n) => areaOf(n.getElementById('background')))
+    const found = notes.map((note, i): Note => {
+      const { x, y, x0, y0, annotationPath, connector, text } = note.attributes
+      const line = annotationPath?.map(([px, py]: Point) => [px + left, py + top])
+      const way = connector ? note.getElementById('connector').getAttribute('d') : []
+      const at: Point = line
+        ? [Math.max(line[0][0], line[1][0]), Math.min(line[0][1], line[1][1])]
+        : [x0 + left, y0 + top]
+      const hidden = said.find((s) => same(s.at, at))?.number
+      return {
+        paper: papers[i],
+        at,
+        line,
+        way: way.map(([, px, py]: [string, number, number]) => [px + x + left, py + y + top]),
+        number: hidden && coverOf(hidden),
+        text: picture.lines?.length ? String(text) : undefined, // the dots on a line stay
       }
-      const places = arrange(found, around, letter)
-      notes.forEach((note, i) => {
-        const place = places[i]
-        if (place === found[i]) return
-        if (!place) {
-          gone.add(note)
-          return show(note, 'hidden')
-        }
-        const x = note.attributes.x + place.paper.left - papers[i].left
-        const y = note.attributes.y + place.paper.top - papers[i].top
-        const way = place.way.map(([px, py], j) => [j ? 'L' : 'M', px - left - x, py - top - y])
-        const end = way.at(-1)?.slice(1) ?? [0, 0]
-        note.attr({ x, y, connector: way.length > 0, connectorPoints: [end, end] })
-        note.getElementById('connector').setAttribute('d', way) // the engine would draw it straight
-      })
-      const back = said.filter(({ at }) => !found.some((f, i) => places[i] && same(f.at, at)))
-      for (const { number } of back) show(number, 'visible')
-      for (const number of [...numbers, ...back.map((b) => b.number)])
-        if (places.some((p) => p && meet(p.paper, coverOf(number)))) show(number, 'hidden')
-      return labels
-    }
+    })
+    const places = arrange(found, { ...picture, numbers: numbers.map(coverOf) }, letter)
+    notes.forEach((note, i) => {
+      const place = places[i]
+      if (place === found[i]) return
+      if (!place) {
+        gone.add(note)
+        return show(note, 'hidden')
+      }
+      const x = note.attributes.x + place.paper.left - papers[i].left
+      const y = note.attributes.y + place.paper.top - papers[i].top
+      const way = place.way.map(([px, py], j) => [j ? 'L' : 'M', px - left - x, py - top - y])
+      const end = way.at(-1)?.slice(1) ?? [0, 0]
+      note.attr({ x, y, connector: way.length > 0, connectorPoints: [end, end] })
+      note.getElementById('connector').setAttribute('d', way) // the engine would draw it straight
+    })
+    const back = said.filter(({ at }) => !found.some((f, i) => places[i] && same(f.at, at)))
+    for (const { number } of back) show(number, 'visible')
+    for (const number of [...numbers, ...back.map((b) => b.number)])
+      if (places.some((p) => p && meet(p.paper, coverOf(number)))) show(number, 'hidden')
+    return labels
+  }
   options.labelTransform = [{ type: again }, ...(options.labelTransform ?? []), { type: step }]
 }

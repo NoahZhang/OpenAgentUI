@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { type Area, type Point, within } from '../src/chart-areas.ts'
+import { type Area, cross, type Point, within } from '../src/chart-areas.ts'
 import type { Said } from '../src/chart-columns.ts'
 import { type Around, arrange, type Note, notesApart } from '../src/chart-notes.ts'
 import { area, contextOf, lineOf, type Shape, shape } from './shapes.ts'
@@ -20,15 +20,11 @@ const note = (left: number, top: number, at: Note['at'], line?: Note['line']): N
   const end = Math.max(paper.left, Math.min(paper.right, at[0]))
   return { paper, at, line, way: line ? [] : [at, [end, paper.bottom]] }
 }
-/** Which of these the line of a note runs through. It only goes up, down and along. */
+/** Which of these the line of a note runs through. */
 const under = (way: Note['way'] = [], areas: readonly Area[]) =>
-  areas.filter((a) =>
-    way.slice(1).some(([x, y], i) => {
-      const [fromX, fromY] = way[i]
-      assert.ok(x === fromX || y === fromY, 'slanted')
-      return meet(a, area(Math.min(x, fromX), Math.min(y, fromY), Math.abs(x - fromX), Math.abs(y - fromY)))
-    }),
-  )
+  areas.filter((a) => way.slice(1).some((to, i) => within(way[i], to, a) > 0))
+/** Whether a line only goes up, down and along. */
+const isSquare = (way: Note['way']) => way.slice(1).every(([x, y], i) => x === way[i][0] || y === way[i][1])
 const near = (is: number | undefined, wanted: number) =>
   assert.ok(Math.abs((is ?? Infinity) - wanted) < 0.02, `${is} instead of ${wanted}`)
 
@@ -47,6 +43,8 @@ function check(notes: Note[], picture: Around) {
     assert.ok(paper.top >= room.top && paper.bottom <= room.bottom, 'above or below the picture')
     assert.deepEqual([paper.right - paper.left, paper.bottom - paper.top].map(Math.round), [60, 26])
     if (!way.length) return assert.ok(notes[i].line, 'no line')
+    if (picture.lines?.length) assert.equal(way.length, 2, 'not straight')
+    else assert.ok(place === notes[i] || isSquare(way), 'slanted')
     assert.deepEqual(way[0], notes[i].at)
     const [x, y] = way.at(-1) as Note['at']
     assert.ok(x >= paper.left && x <= paper.right && y >= paper.top && y <= paper.bottom, 'the line ends elsewhere')
@@ -300,6 +298,13 @@ test('how much of a straight line is in an area', () => {
   assert.deepEqual(none, [0, 0, 0, 0])
 })
 
+test('whether two straight lines cross', () => {
+  const of = (...[x, y, x2, y2]: number[]) => cross([0, 0], [40, 20], [x, y], [x2, y2])
+  assert.deepEqual([of(0, 20, 40, 0), of(20, 0, 20, 20), of(0, 5, 40, 6)], [true, true, true])
+  // One that ends before it gets there, one beside it, and one that goes along with it.
+  assert.deepEqual([of(20, 0, 20, 9), of(50, 0, 50, 40), of(0, 1, 40, 21)], [false, false, false])
+})
+
 /** How much of all lines is under a note. */
 const covered = ({ paper }: Pick<Note, 'paper'>, { lines = [] }: Pick<Around, 'lines'>) =>
   lines.flatMap((line) => line.slice(1).map((to, i) => within(line[i], to, paper))).reduce((a, b) => a + b, 0)
@@ -434,10 +439,34 @@ test('in a chart of lines, no line of a note runs through the dot of another one
   const [, moved] = check([upper, lower], around({ lines: [peak] }))
   assert.deepEqual(under(moved?.way, [dot]), [])
   // Even if there is only room above both.
-  const names = [area(0, 60, 185, 140), area(215, 60, 185, 140), area(185, 145, 30, 55)]
+  const names = [area(0, 60, 180, 140), area(220, 60, 180, 140), area(180, 145, 40, 55)]
   const [, above] = check([upper, lower], around({ lines: [peak], names }))
   assert.ok(above && above.paper.bottom < 60)
   assert.deepEqual(under(above.way, [dot]), [])
+})
+
+test('in a chart of lines, the line of a note has no corners, even if the note stays where it is', () => {
+  // The library draws some around a corner.
+  const plain = note(230, 40, [200, 100])
+  const bent = { ...plain, way: [plain.at, [200, 53], [230, 53]] as const }
+  const [straight] = check([bent], around({ lines: [peak] }))
+  assert.deepEqual([straight?.paper, straight?.way.length], [plain.paper, 2])
+  // One about a column keeps its corners.
+  assert.equal(arrange([bent], around(), LETTER)[0], bent)
+  // It leads to the nearest place on one of the sides, but not to a corner.
+  const to = (left: number, top: number) => {
+    const placed = note(left, top, [200, 100])
+    const cornered = { ...placed, way: [placed.at, [200, 1], [201, 1], [200, 2]] as const }
+    return check([cornered], around({ lines: [peak] }))[0]?.way.at(-1)
+  }
+  assert.deepEqual(to(170, 30), [200, 56])
+  assert.deepEqual(
+    [to(230, 30), to(110, 30)],
+    [
+      [230, 50],
+      [170, 50],
+    ],
+  )
 })
 
 test('in hundreds of pictures of lines, notes cover little of them', () => {
@@ -541,14 +570,15 @@ test('in a chart of lines, the steps know where the lines are, and the notes bes
   }
   assert.equal(topOf([], {}), 58)
   assert.notEqual(topOf([], { element: [line] }), 58)
-  // One that is just fading out does not count, nor does an area without a line.
+  // One that is just fading out does not count, nor does an area without a line, nor what nobody sees.
   for (const gone of [
     { ...line, __removed__: true },
     { ...line, markType: 'area' },
+    { ...line, attributes: { ...line.attributes, strokeOpacity: 0 } },
   ])
     assert.equal(topOf([], { element: [gone as Shape] }), 58)
   // A note beside the plot stays, and this one makes room for it.
-  const beside = shape(area(190, 60, 60, 16), { text: 'Rome: 60', annotationLabel: true, beside: true })
+  const beside = shape(area(190, 60, 60, 16), { text: 'Rome: 60', annotationLabel: true, column: 0 })
   assert.notEqual(topOf([beside], { element: [lineOf([])] }), 58)
   assert.deepEqual(beside.getBounds().min, [190, 60])
   // A second one with the same words has no free place. In a chart of columns, it would still get one.

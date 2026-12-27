@@ -52,6 +52,7 @@ type Row = Record<string, unknown>
 /** What a configuration says on top of what the library knows. */
 interface Drawing {
   type: string
+  annotations?: { type: string }[]
   made?: Row[]
   times?: string[]
   layers?: string[]
@@ -539,7 +540,8 @@ function dotsAlone(options: any, points: readonly Row[], look: Look) {
 }
 
 /** Small corrections to how the library lays charts out. A single mark sits in `children`, a view holds its own axes. */
-function tighten(options: any, look: Look, size: Box, format: Format, { type, times = [], layers }: Drawing) {
+function tighten(options: any, look: Look, size: Box, format: Format, drawing: Drawing) {
+  const { type, annotations, times = [], layers } = drawing
   const parts: any[] = [options, ...(options.children ?? [])]
   const axes = parts.map((part) => part.axis).filter((axis) => axis && typeof axis === 'object')
   // The marker for a line is a thin stroke, too small to tell colours apart.
@@ -618,8 +620,15 @@ function tighten(options: any, look: Look, size: Box, format: Format, { type, ti
   const thick = parts.find((part) => part.type === 'interval')?.style?.columnWidthRatio ?? 0.9
   const beside = columns ? 1 - thick / 2 : type === 'line' ? 0.5 : 0
   if (!columns) {
-    const ends = { last: times.at(-1), beside: beside / Math.max(1, times.length), layers }
-    options.marginRight = endsBeside(options, ends, size, look.fontSize, ruler(look)) ?? 8
+    if (annotations?.[0]?.type === 'last')
+      options.marginRight =
+        endsBeside(
+          options,
+          { times, beside, layers, behind: look.colorBackground },
+          size,
+          look.fontSize,
+          ruler(look),
+        ) ?? 8
     notesApart(options, size, look.fontSize)
   }
   const bottom = {
