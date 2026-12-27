@@ -9,6 +9,7 @@ import { type Bottom, type Names, namesBelow } from '../chart-names.ts'
 import { notesApart } from '../chart-notes.ts'
 import { growBeside, localNumbers, notes, numbersBeside, numbersOnPale } from '../chart-numbers.ts'
 import { cornersOf, hasSeries, itemsOf, lonely, partsOf, pointsOf } from '../chart-parts.ts'
+import { lendPen, measure, measureIn } from '../chart-pen.ts'
 import { type Bar, drawPiles, notesOnPiles, type Piles, pilesOf } from '../chart-piles.ts'
 import {
   boxInPlace,
@@ -157,21 +158,18 @@ function whileDrawing(prepare: (chart: G2Chart) => void, draw: () => void) {
   }
 }
 
-/** How wide words will be in a chart. A canvas outside of the page does not know its language, and takes other Chinese letters. */
+/** How wide words will be in a chart. */
 function ruler(look: Look, weight = 400): Ruler {
-  const pen = new OffscreenCanvas(1, 1).getContext('2d')!
-  pen.font = `${weight} ${look.fontSize}px ${look.fontFamily}`
-  return (line) => pen.measureText(line).width
+  const font = `${weight} ${look.fontSize}px ${look.fontFamily}`
+  return (line) => measure(line, font).width
 }
 
 function penFor(look: Look): Pen {
-  const pen = new OffscreenCanvas(1, 1).getContext('2d')!
   return (text, letter) => {
-    pen.font = `400 ${letter}px ${look.fontFamily}`
-    pen.textBaseline = 'middle'
+    const font = `400 ${letter}px ${look.fontFamily}`
     // The tail of a comma may hang over what is below.
-    const { actualBoundingBoxAscent: up, actualBoundingBoxDescent: down } = pen.measureText(text.replaceAll(',', ''))
-    return { wide: pen.measureText(text).width, up, down }
+    const { actualBoundingBoxAscent: up, actualBoundingBoxDescent: down } = measure(text.replaceAll(',', ''), font)
+    return { wide: measure(text, font).width, up, down }
   }
 }
 
@@ -604,8 +602,9 @@ function tighten(options: any, type: ChartProps['type'], look: Look, size: Box, 
       if (axis.y && typeof axis.y === 'object')
         axis.y = { ...axis.y, transform: [{ type: 'hide', margin: [0, 6, 0, 6] }] }
       // Half a name says little. The library stops at 120 pixels, which is four letters when they are large.
+      // Eleven Chinese ones are a bit wider than eleven times their size.
       if (axis.x && typeof axis.x === 'object')
-        axis.x = { ...axis.x, labelWordWrapWidth: Math.max(24, Math.min(look.fontSize * 11, size.width * 0.4)) }
+        axis.x = { ...axis.x, labelWordWrapWidth: Math.max(24, Math.min(look.fontSize * 11.5, size.width * 0.4)) }
     }
   if (type !== 'column' && type !== 'line' && type !== 'area') return
   options.marginRight = 8
@@ -766,6 +765,9 @@ export default function ChartBody(props: ChartProps) {
         const points = drawing.filled ?? data
         whileDrawing(
           (g2) => {
+            measureIn(language)
+            // By then the library has its canvas, and it has not measured anything yet.
+            g2.on('beforerender', () => lendPen(g2.getContext().canvas!, language))
             const options = g2.options() as any
             localNumbers(options, words.current, format)
             const mouse: { row?: number } = {}
