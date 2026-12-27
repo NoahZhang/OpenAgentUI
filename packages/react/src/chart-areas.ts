@@ -37,6 +37,20 @@ export const span = ([x, y]: Point, [x2, y2]: Point): Area => ({
   bottom: Math.max(y, y2),
 })
 
+/** How much of a straight line is in an area. */
+export function within([x, y]: Point, [x2, y2]: Point, { left, right, top, bottom }: Area): number {
+  let [from, to] = [0, 1]
+  for (const [at, by, low, high] of [
+    [x, x2 - x, left, right],
+    [y, y2 - y, top, bottom],
+  ]) {
+    if (!by && (at <= low || at >= high)) return 0
+    from = Math.max(from, Math.min((low - at) / by, (high - at) / by))
+    to = Math.min(to, Math.max((low - at) / by, (high - at) / by))
+  }
+  return Math.max(0, to - from) * Math.hypot(x2 - x, y2 - y)
+}
+
 /** The shapes here are the ones of the engine. */
 export const seen = (shape: any) => shape.style.visibility !== 'hidden' && shape.getBounds()
 

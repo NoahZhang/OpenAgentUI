@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Area } from '../src/chart-areas.ts'
+import { type Area, type Point, within } from '../src/chart-areas.ts'
 import type { Said } from '../src/chart-columns.ts'
 import { type Around, arrange, type Note, notesApart } from '../src/chart-notes.ts'
-import { area, contextOf, type Shape, shape } from './shapes.ts'
+import { area, contextOf, lineOf, type Shape, shape } from './shapes.ts'
 
 const LETTER = 12
 const meet = (a: Area, b: Area) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
@@ -289,6 +289,188 @@ test('in hundreds of crowded pictures, no note lies on anything', () => {
   assert.ok(placed > 500, `${placed} notes`)
 })
 
+test('how much of a straight line is in an area', () => {
+  const box = area(10, 10, 20, 20)
+  const of = (from: Point, to: Point) => Math.round(within(from, to, box) * 100) / 100
+  assert.deepEqual([of([0, 20], [40, 20]), of([20, 0], [20, 40]), of([40, 20], [0, 20])], [20, 20, 20])
+  assert.deepEqual([of([0, 0], [40, 40]), of([0, 40], [40, 0]), of([0, 10], [20, 30])], [28.28, 28.28, 14.14])
+  assert.deepEqual([of([15, 15], [18, 19]), of([20, 20], [20, 100]), of([20, 20], [20, 20])], [5, 10, 0])
+  // Beside it, along an edge, past a corner, and too short to reach it.
+  const none = [of([0, 5], [40, 5]), of([0, 10], [40, 10]), of([0, 25], [15, 40]), of([0, 20], [9, 20])]
+  assert.deepEqual(none, [0, 0, 0, 0])
+})
+
+/** How much of all lines is under a note. */
+const covered = ({ paper }: Pick<Note, 'paper'>, { lines = [] }: Pick<Around, 'lines'>) =>
+  lines.flatMap((line) => line.slice(1).map((to, i) => within(line[i], to, paper))).reduce((a, b) => a + b, 0)
+/** A line that goes up to its point and down again. */
+const peak: Point[] = [
+  [0, 150],
+  [200, 100],
+  [400, 150],
+]
+
+test('in a chart of lines, notes keep off the lines', () => {
+  const free = note(170, 40, [200, 100])
+  assert.equal(check([free], around({ lines: [peak] }))[0], free)
+  // Its own line, or another one: then it goes to the nearest place without any.
+  const flat = (y: number): Point[] => [
+    [0, y],
+    [400, y],
+  ]
+  for (const lines of [[peak], [peak, flat(80)], [peak, flat(80), flat(130)]]) {
+    const picture = around({ lines })
+    const [place] = check([note(205, 95, [200, 100])], picture)
+    assert.ok(place && covered(place, picture) === 0)
+    // Near its point, but not on the dot there.
+    assert.ok(!meet(place.paper, area(190, 90, 20, 20)))
+    assert.ok(place.paper.bottom > 40 && place.paper.top < 170)
+  }
+  // The dot of another note is larger than its point.
+  const [beside] = check([free, note(20, 20, [233, 60])], around({ lines: [peak] }))
+  assert.ok(beside && !meet(beside.paper, area(228, 55, 10, 10)))
+  // With lines everywhere, it goes where the fewest are. It is never left out, as nothing else says what the dot is.
+  const many = Array.from({ length: 40 }, (_, i) => flat(i * 5)).filter((_, i) => i < 28 || i % 3)
+  const [place] = check([note(170, 40, [200, 100])], around({ lines: many }))
+  assert.ok(place && covered(place, { lines: many }) < covered(note(170, 40, [200, 100]), { lines: many }))
+})
+
+test('the line of a note rather does not cross a line of the chart', () => {
+  // There is a place on both sides, and the one on the left is nearer.
+  const names = [area(0, 0, 400, 70), area(0, 130, 400, 70)]
+  const numbers = [area(210, 70, 12, 22), area(210, 108, 12, 22)]
+  const wall: Point[] = [
+    [185, 0],
+    [185, 200],
+  ]
+  const side = (lines: Point[][]) => check([note(170, 90, [200, 100])], around({ names, numbers, lines }))[0]?.paper
+  assert.ok(
+    (side([
+      [
+        [0, 5],
+        [400, 5],
+      ],
+    ])?.right ?? 400) < 200,
+  )
+  assert.ok((side([wall])?.left ?? 0) > 200)
+})
+
+test('of notes that say the same, those without a free place are left out', () => {
+  const picture = around({ lines: [peak] })
+  const [good, bad] = [note(20, 20, [50, 137]), note(205, 95, [200, 100])]
+  const said = (...texts: (string | undefined)[]) =>
+    check(
+      [
+        { ...bad, text: texts[0] },
+        { ...good, text: texts[1] },
+      ],
+      picture,
+    ).map(Boolean)
+  assert.deepEqual(said('Highest 9', 'Highest 9'), [false, true])
+  assert.deepEqual(said('Highest 9', 'Lowest 1'), [true, true])
+  // Columns have no dots that would remain, so theirs do not say what they say.
+  assert.deepEqual(said(undefined, undefined), [true, true])
+  // One of them stays in any case.
+  const both = [bad, { ...bad, at: [210, 103] as const }].map((n) => ({ ...n, text: 'Highest 9' }))
+  assert.equal(check(both, picture).filter(Boolean).length, 1)
+})
+
+test('the note of a mean goes along its line to where no other line is', () => {
+  const across: Note['line'] = [
+    [0, 100],
+    [400, 100],
+  ]
+  // They end right on it. Only between 100 and 200 is nothing near.
+  const lines: Point[][] = [80, 95, 105, 120].flatMap((y): Point[][] => [
+    [
+      [0, y],
+      [90, y],
+    ],
+    [
+      [210, y],
+      [400, y],
+    ],
+  ])
+  const picture = around({ lines })
+  const [place] = check([note(335, 70, [400, 100], across)], picture)
+  assert.ok(place && covered(place, picture) === 0)
+  near(place.paper.bottom, 95.2)
+  assert.deepEqual(place.way, [])
+  // Better there than nearer by and on lines.
+  const steep = [130, 170, 210, 250, 290, 330, 370].map((x): Point[] => [
+    [x, 0],
+    [x + 5, 200],
+  ])
+  const [far] = check([note(335, 70, [400, 100], across)], around({ lines: steep }))
+  assert.ok(far && covered(far, { lines: steep }) === 0 && far.paper.right < 130)
+  // It stays at its line even if there are others all along.
+  const [on] = check(
+    [note(335, 70, [400, 100], across)],
+    around({
+      lines: [80, 95, 105, 120].map((y) => [
+        [0, y],
+        [400, y],
+      ]),
+    }),
+  )
+  assert.ok(on && (Math.abs(on.paper.bottom - 95.2) < 0.1 || Math.abs(on.paper.top - 104.8) < 0.1))
+})
+
+test('in a chart of lines, no line of a note runs through another note', () => {
+  // The library has put both above their points, the first one between the second one and its point.
+  const notes = [note(170, 50, [200, 100]), note(170, 10, [205, 101])]
+  const [first, second] = check(notes, around({ lines: [peak] }))
+  assert.ok(first && second)
+  assert.deepEqual([under(first.way, [second.paper]), under(second.way, [first.paper])], [[], []])
+  // It moves, instead of sending its line all around the other one.
+  for (const { way } of [first, second])
+    assert.ok(way.slice(1).reduce((sum, [x, y], i) => sum + Math.abs(x - way[i][0]) + Math.abs(y - way[i][1]), 0) < 40)
+})
+
+test('in a chart of lines, no line of a note runs through the dot of another one', () => {
+  const [upper, lower] = [note(20, 20, [200, 100]), note(170, 40, [200, 130])]
+  const dot = area(196, 96, 8, 8)
+  assert.deepEqual(under(lower.way, [dot]), [dot])
+  const [, moved] = check([upper, lower], around({ lines: [peak] }))
+  assert.deepEqual(under(moved?.way, [dot]), [])
+  // Even if there is only room above both.
+  const names = [area(0, 60, 185, 140), area(215, 60, 185, 140), area(185, 145, 30, 55)]
+  const [, above] = check([upper, lower], around({ lines: [peak], names }))
+  assert.ok(above && above.paper.bottom < 60)
+  assert.deepEqual(under(above.way, [dot]), [])
+})
+
+test('in hundreds of pictures of lines, notes cover little of them', () => {
+  let seed = 23
+  const random = (to: number) => {
+    seed = (seed * 16807) % 2147483647
+    return seed % to
+  }
+  let [before, after, moved] = [0, 0, 0]
+  for (let i = 0; i < 150; i++) {
+    const lines = Array.from({ length: 1 + random(5) }, () => {
+      let y = 40 + random(120)
+      return Array.from({ length: 8 }, (_, n): Point => {
+        y = Math.max(5, Math.min(195, y + random(80) - 40))
+        return [n * 55 + 5, y]
+      })
+    })
+    const picture = around({ lines, names: [area(0, 0, 90, 16)] })
+    const notes = Array.from({ length: 1 + random(3) }, (_, n) => {
+      const [x, y] = lines[n % lines.length][1 + random(6)]
+      return note(Math.max(0, Math.min(340, x - 30)), Math.max(0, y - 40), [x, y])
+    })
+    const places = check(notes, picture)
+    places.forEach((place, n) => {
+      assert.ok(place, 'left out')
+      before += covered(notes[n], picture)
+      after += covered(place, picture)
+      if (place !== notes[n]) moved++
+    })
+  }
+  assert.ok(moved > 100 && after < before / 20, `${moved} moved, ${Math.round(after)} of ${Math.round(before)} px`)
+})
+
 const PLOT = { width: 400, height: 200 }
 
 /** What the engine does at every painting: one step after the other. */
@@ -342,6 +524,43 @@ test('a note keeps clear of all that is in the picture', () => {
   // Up to the edges of the picture, but not beyond them, nor on the names below the plot.
   assert.equal(place({}, area(380, 98, 20, 16), [399, 100]).right, 399)
   assert.ok(place({}, area(180, 170, 40, 16), [200, 185]).bottom <= 193)
+})
+
+test('in a chart of lines, the steps know where the lines are, and the notes beside the plot', () => {
+  const at: Note['at'] = [200, 100]
+  // Points of a line count from the plot, which begins at 30, 20.
+  const line = lineOf([
+    [0, 50],
+    [360, 50],
+  ])
+  const topOf = (labels: Shape[], shapes: Record<string, Shape[]>) => {
+    const high = highest(170, 58, at)
+    paint(withNotes(), [high, ...labels], shapes)
+    assert.equal(shown(high)[0], true)
+    return high.getBounds().min[1]
+  }
+  assert.equal(topOf([], {}), 58)
+  assert.notEqual(topOf([], { element: [line] }), 58)
+  // One that is just fading out does not count, nor does an area without a line.
+  for (const gone of [
+    { ...line, __removed__: true },
+    { ...line, markType: 'area' },
+  ])
+    assert.equal(topOf([], { element: [gone as Shape] }), 58)
+  // A note beside the plot stays, and this one makes room for it.
+  const beside = shape(area(190, 60, 60, 16), { text: 'Rome: 60', annotationLabel: true, beside: true })
+  assert.notEqual(topOf([beside], { element: [lineOf([])] }), 58)
+  assert.deepEqual(beside.getBounds().min, [190, 60])
+  // A second one with the same words has no free place. In a chart of columns, it would still get one.
+  for (const [element, stays] of [
+    [[line], false],
+    [[], true],
+  ] as const) {
+    const [one, two] = [highest(60, 120, [90, 170]), highest(170, 58, at)]
+    const number = shape(area(180, 60, 30, 16), { text: '12' })
+    paint(withNotes(), [one, two, number], { element: [...element] })
+    assert.deepEqual([shown(one)[0], shown(two)[0]], [true, stays])
+  }
 })
 
 /** Whether its letters, its paper and its line are there. */

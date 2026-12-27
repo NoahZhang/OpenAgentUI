@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { openAround } from '../chart-around.ts'
 import { numbersApart, type Pen } from '../chart-columns.ts'
 import { axesOf, type Cell, colorsOf, gridOf, nameIn, num, roomInGrid, rowsIn, text } from '../chart-grid.ts'
+import { endsBeside, notesOnLines } from '../chart-line-notes.ts'
 import { type Bottom, type Names, namesBelow } from '../chart-names.ts'
 import { notesApart } from '../chart-notes.ts'
 import { growBeside, localNumbers, notes, numbersBeside, numbersOnPale } from '../chart-numbers.ts'
@@ -89,7 +90,7 @@ export function toConfig(
     case 'line':
     case 'area': {
       const { points, ...order } = pointsOf(p, nameOf, unitOf)
-      const annotations = notes(p.mark, points, words, format)
+      const annotations = notesOnLines(p.mark, points, order.times, words, format)
       return { type: p.type, data: points, ...order, ...(p.stack ? { stack: true } : {}), annotations }
     }
     case 'pie':
@@ -538,7 +539,7 @@ function dotsAlone(options: any, points: readonly Row[], look: Look) {
 }
 
 /** Small corrections to how the library lays charts out. A single mark sits in `children`, a view holds its own axes. */
-function tighten(options: any, type: ChartProps['type'], look: Look, size: Box, format: Format) {
+function tighten(options: any, look: Look, size: Box, format: Format, { type, times = [], layers }: Drawing) {
   const parts: any[] = [options, ...(options.children ?? [])]
   const axes = parts.map((part) => part.axis).filter((axis) => axis && typeof axis === 'object')
   // The marker for a line is a thin stroke, too small to tell colours apart.
@@ -551,10 +552,14 @@ function tighten(options: any, type: ChartProps['type'], look: Look, size: Box, 
   // An area fades out in its own colour. The library's end is black without any strength, which leaves grey on white.
   if (type === 'area')
     for (const part of parts)
-      if (part.type === 'area' && part.style?.fill)
+      if (part.type === 'area')
         part.style = {
           ...part.style,
-          fill: `linear-gradient(-90deg, ${invisible(look.colorDefault)} 0%, ${look.colorDefault} 100%)`,
+          ...(part.style?.fill && {
+            fill: `linear-gradient(-90deg, ${invisible(look.colorDefault)} 0%, ${look.colorDefault} 100%)`,
+          }),
+          // Notes may lie on it, only not on its line. Else they went to the other end of the chart.
+          annotationIgnoreObstacle: true,
         }
   if (type === 'sankey') {
     // Flows in the data colour, light enough to follow where they cross.
@@ -611,10 +616,16 @@ function tighten(options: any, type: ChartProps['type'], look: Look, size: Box, 
   const columns = type === 'column'
   const legend = parts.some((part) => part.legend?.color) ? look.fontSize * 2 : 0
   const thick = parts.find((part) => part.type === 'interval')?.style?.columnWidthRatio ?? 0.9
+  const beside = columns ? 1 - thick / 2 : type === 'line' ? 0.5 : 0
+  if (!columns) {
+    const ends = { last: times.at(-1), beside: beside / Math.max(1, times.length), layers }
+    options.marginRight = endsBeside(options, ends, size, look.fontSize, ruler(look)) ?? 8
+    notesApart(options, size, look.fontSize)
+  }
   const bottom = {
     columns,
     right: size.width - options.marginRight,
-    beside: columns ? 1 - thick / 2 : type === 'line' ? 0.5 : 0,
+    beside,
     width: size.width,
     height: size.height - legend,
   }
@@ -777,7 +788,7 @@ export default function ChartBody(props: ChartProps) {
               const lying = current.current.type === 'bar'
               drawPiles(options, piles, lying, look!.tokens, { width, height }, said, format, mouse)
             }
-            tighten(options, current.current.type as ChartProps['type'], look!.tokens, { width, height }, format)
+            tighten(options, look!.tokens, { width, height }, format, drawing)
             if (current.current.type === 'heatmap')
               onGrid(options, current.current as never, look!.tokens, { width, height }, words.current, format)
             const { type, made, times, filled, levels } = drawing

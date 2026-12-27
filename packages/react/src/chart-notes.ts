@@ -2,9 +2,21 @@
  * Where the notes stand in a chart of columns: "Highest 3,100" on a piece of paper, with a line to its column. The library
  * looks for a place between the axes only, and to it a number is worth no more than the column around it. So in a small
  * chart its notes lie on numbers and on each other. Those get the nearest free place in the whole picture. Without one
- * they are left out, because the number is in the column too.
+ * they are left out, because the number is in the column too. In a chart of lines, they keep away from the lines as well.
  */
-import { type Area, areaOf, between, cornerOf, larger, lettersOf, meet, type Point, seen, span } from './chart-areas.ts'
+import {
+  type Area,
+  areaOf,
+  between,
+  cornerOf,
+  larger,
+  lettersOf,
+  meet,
+  type Point,
+  seen,
+  span,
+  within,
+} from './chart-areas.ts'
 import type { Said } from './chart-columns.ts'
 import type { Box } from './chart-room.ts'
 
@@ -23,6 +35,8 @@ export interface Note {
   way: readonly Point[]
   /** Where its number would stand, if that is hidden because the note says it. */
   number?: Area
+  /** What it says, if it can be left out where another one says the same. */
+  text?: string
 }
 
 /** What else is in the picture. */
@@ -33,6 +47,8 @@ export interface Around {
   /** Along the axes, and in the legend. */
   names: readonly Area[]
   columns: readonly (Area & { pale: boolean })[]
+  /** The points of each line, in a chart of lines. */
+  lines?: readonly (readonly Point[])[]
 }
 
 /** Whether a straight line runs through an area. */
@@ -50,28 +66,56 @@ const runsThrough = (way: readonly Point[], area: Area) => way.some((to, i) => i
 /** Whether two places are the same end of a column. */
 const same = (a: Point, b: Point) => meet(span(a, a), span(b, b), 1)
 
+/** The straight pieces of a line. Nobody can see what is smaller than `least`. */
+function piecesOf(line: readonly Point[], least: number): (Area & { from: Point; to: Point })[] {
+  const kept = line.slice(0, 1)
+  for (const [i, to] of line.entries()) {
+    const from = kept[kept.length - 1]
+    if (Math.hypot(to[0] - from[0], to[1] - from[1]) >= least || (i && i === line.length - 1)) kept.push(to)
+  }
+  return kept.slice(1).map((to, i) => ({ from: kept[i], to, ...span(kept[i], to) }))
+}
+
 /** Everything here is measured in letters: one of them is so many pixels. */
 export function arrange(
   notes: readonly Note[],
-  { room, numbers, names, columns }: Around,
+  picture: Around,
   letter: number,
 ): (Pick<Note, 'paper' | 'way'> | undefined)[] {
+  const { room, numbers, names, columns, lines = [] } = picture
   const GAP = letter / 4
   /** From a note to what it is about. */
   const NEAR = 0.4 * letter
+  /** On a line that is a dot, and a larger one. */
+  const DOT = lines.length ? 0.85 * letter : 0
   /** Nobody follows a line that is longer than this. */
   const FAR = 20 * letter
   const words = [...numbers, ...names]
   const papers: (Area | undefined)[] = notes.map(() => undefined)
   const others = (i: number) => papers.flatMap((p, j) => (p && j !== i ? [p] : []))
   /** What the other notes are about. */
-  const ends = (i: number) => notes.flatMap(({ at }, j) => (j === i ? [] : [span(at, at)]))
+  const ends = (i: number) => notes.flatMap(({ at }, j) => (j === i ? [] : [larger(span(at, at), DOT / 2)]))
+  const pieces = lines.flatMap((line) => piecesOf(line, letter / 4))
+  /** What it costs to lie on lines, or to touch them. */
+  const onLines = (paper: Area, most = Infinity) => {
+    const all = larger(paper, GAP)
+    let price = 0
+    for (const p of pieces) {
+      if (price >= most) break
+      if (meet(p, all)) price += 1.5 * within(p.from, p.to, all)
+    }
+    return price
+  }
   const priced = (areas: readonly Area[], price: number): Taken[] => areas.map((a) => ({ ...a, price }))
 
   /** The marked ones. A line may run along their edge, as that is where it begins. */
   const marked = columns.filter((c) => !c.pale).map((c) => larger(c, -0.5))
-  /** What the line of a note should not run through. */
-  const inTheWay = (i: number) => [...priced(others(i), 15 * letter), ...priced([...words, ...marked], 5 * letter)]
+  /** What the line of a note should not run through. Through the dot of another one, it would seem to belong there. */
+  const inTheWay = (i: number) => [
+    ...priced(others(i), 15 * letter),
+    ...priced([...words, ...marked], 5 * letter),
+    ...priced(lines.length ? ends(i) : [], 2 * letter),
+  ]
 
   /** The best line from a point to a note, and its price: its length, and more for each corner and for all that it runs through. */
   function wayTo(note: Area, at: Point, taken: readonly Taken[], most = Infinity): { way: Point[]; price: number } {
@@ -87,6 +131,10 @@ export function arrange(
       for (const t of taken) {
         if (price >= best.price) return
         if (parts.some((p) => meet(p, t))) price += t.price
+      }
+      for (const { from, to } of pieces) {
+        if (price >= best.price) return
+        if (parts.some((p) => crosses(from, to, p))) price += letter
       }
       // Of two that are equally long, the first. If rounding decided that, lines would jump from side to side.
       if (price < best.price - 0.01) best = { way, price }
@@ -110,7 +158,8 @@ export function arrange(
     const { paper, at, line } = notes[i]
     const [width, height] = [paper.right - paper.left, paper.bottom - paper.top]
     const obstacles = inTheWay(i)
-    let best: { place?: Area; price: number } = { price: line ? Infinity : FAR }
+    // A number in a column is still there without its note. On a line it would be lost.
+    let best: { place?: Area; price: number } = { price: line || lines.length ? Infinity : FAR }
 
     /** Tries places in the order of their distance. In the best one, something keeps the note from being any nearer. */
     function search(
@@ -119,17 +168,18 @@ export function arrange(
       [x, y]: Point,
       taken: Taken[],
       more = (_: Area, _most: number) => 0,
+      aside = 1,
     ) {
       const sorted = (from: number[], price: (from: number) => number) =>
         [...new Set(from)].map((f) => [f, price(f)]).sort((a, b) => a[1] - b[1])
       const away = (from: number, long: number, to: number) => Math.max(from - to, to - from - long, 0)
       // In the middle above it, if there is nothing against it.
-      const across = sorted(lefts, (f) => away(f, width, x) + Math.abs(f + width / 2 - x) / 20)
+      const across = sorted(lefts, (f) => aside * away(f, width, x) + Math.abs(f + width / 2 - x) / 20)
       const down = sorted(tops, (f) => away(f, height, y) + (f > y ? 1 : 0))
-      for (const [left, aside] of across) {
+      for (const [left, beside] of across) {
         if (left < room.left || left + width > room.right) continue
         for (const [top, below] of down) {
-          let price = aside + below
+          let price = beside + below
           if (price >= best.price) break
           if (top < room.top || top + height > room.bottom) continue
           const place = { left, right: left + width, top, bottom: top + height }
@@ -137,19 +187,24 @@ export function arrange(
             if (meet(place, t, gap - 0.01)) price += t.price
             if (price >= best.price) break
           }
+          if (price < best.price) price += onLines(place, best.price - price)
           if (price < best.price) price += more(place, best.price - price)
           if (price < best.price) best = { place, price }
         }
       }
     }
+    /** Lines run anywhere, so there are no edges to go by. */
+    const grid = lines.length ? Array.from({ length: 81 }, (_, k) => (k / 2 - 20) * letter) : []
     const stops = (taken: Taken[]): [number[], number[]] => [
       [
+        ...grid.map((by) => at[0] - width / 2 + by),
         at[0] - width / 2,
         room.left,
         room.right - width,
         ...taken.flatMap((t) => [t.left - gap - width, t.right + gap]),
       ],
       [
+        ...grid.map((by) => at[1] - height / 2 + by),
         at[1] - height / 2,
         room.top,
         room.bottom - height,
@@ -162,10 +217,14 @@ export function arrange(
       const taken = [...never, ...priced(numbers, Infinity)]
       const [lefts, tops] = stops(taken)
       const [x, y] = at
-      if (line[0][1] === line[1][1]) search(lefts, [y - NEAR - height, y + NEAR], [x - width / 2, y], taken)
+      // Lines end there. Farther along, it is as good.
+      const aside = lines.length ? 0.1 : 1
+      if (line[0][1] === line[1][1])
+        search(lefts, [y - NEAR - height, y + NEAR], [x - width / 2, y], taken, undefined, aside)
       else search([x + NEAR, x - NEAR - width], tops, [x, y + height / 2], taken)
+      if (lines.length && best.place) return best.place
     }
-    const itself = larger(span(...(line ?? [at, at])), NEAR)
+    const itself = larger(span(...(line ?? [at, at])), line ? NEAR : Math.max(NEAR, DOT))
     const taken = [
       ...never,
       ...priced([itself], Infinity),
@@ -185,17 +244,22 @@ export function arrange(
   const order = notes.map((_, i) => i).sort((a, b) => later(a) - later(b))
   // The ones that lie on nothing stay where they are.
   for (const i of order) {
-    const { paper } = notes[i]
-    if (![...words, ...others(i), ...ends(i)].some((t) => meet(paper, t))) papers[i] = paper
+    const { paper, way } = notes[i]
+    const onSomething = [...words, ...others(i), ...ends(i)].some((t) => meet(paper, t)) || onLines(paper) > 0
+    const through = lines.length > 0 && [...others(i), ...ends(i)].some((t) => runsThrough(way, t))
+    if (!onSomething && !through) papers[i] = paper
   }
+  const isSaid = ({ text }: Note) => text !== undefined && notes.some((n, j) => papers[j] && n.text === text)
   // Close to something is better than nowhere. What the mean is, only its note says, so it stays in any case.
-  for (const i of order) papers[i] ??= placeFor(i, GAP) ?? placeFor(i, 0.5) ?? (notes[i].line && notes[i].paper)
+  for (const i of order)
+    if (!papers[i] && !isSaid(notes[i]))
+      papers[i] = placeFor(i, GAP) ?? placeFor(i, 0.5) ?? (notes[i].line && notes[i].paper)
   // What no note says, the number has to. Then the others keep away from it.
   const lost = notes.findIndex((n) => n.number && !notes.some(({ at }, i) => papers[i] && same(at, n.at)))
   const back = notes[lost]?.number
   if (back) {
     const rest = notes.filter((_, i) => i !== lost)
-    const places = arrange(rest, { room, numbers: [...numbers, back], names, columns }, letter)
+    const places = arrange(rest, { ...picture, numbers: [...numbers, back] }, letter)
     return [...places.slice(0, lost), undefined, ...places.slice(lost)]
   }
   return notes.map((note, i) => {
@@ -226,15 +290,20 @@ export function notesApart(options: any, size: Box, letter: number, said: readon
     () =>
     (labels: any[], { canvas, coordinate }: any) => {
       const drawn = labels.filter((l) => seen(l) && l.attributes.text)
-      const notes = drawn.filter((l) => l.attributes.annotationLabel)
+      // The ones beside the ends of lines have their places already.
+      const isNote = ({ attributes }: any) => attributes.annotationLabel && !attributes.beside
+      const notes = drawn.filter(isNote)
       if (!notes.length && !said.length) return labels
-      const numbers = drawn.filter((l) => !l.attributes.annotationLabel)
+      const numbers = drawn.filter((l) => !isNote(l))
       const coverOf = (number: any) => lettersOf(number.getElementById('text'))
       const all = (name: string): any[] => canvas.document.getElementsByClassName(name).filter(seen)
       const [left, top] = cornerOf(labels[0])
       const papers = notes.map((n) => areaOf(n.getElementById('background')))
+      const lines = all('element')
+        .filter((e) => e.markType === 'line' && !e.__removed__)
+        .map((e): Point[] => e.__data__.points.map(([x, y]: Point) => [x + left, y + top]))
       const found = notes.map((note, i): Note => {
-        const { x, y, x0, y0, annotationPath, connector } = note.attributes
+        const { x, y, x0, y0, annotationPath, connector, text } = note.attributes
         const line = annotationPath?.map(([px, py]: Point) => [px + left, py + top])
         const way = connector ? note.getElementById('connector').getAttribute('d') : []
         const at: Point = line
@@ -247,6 +316,7 @@ export function notesApart(options: any, size: Box, letter: number, said: readon
           line,
           way: way.map(([, px, py]: [string, number, number]) => [px + x + left, py + y + top]),
           number: hidden && coverOf(hidden),
+          text: lines.length ? String(text) : undefined, // the dots on a line stay
         }
       })
       const bottom = top + coordinate.getSize()[1]
@@ -261,6 +331,7 @@ export function notesApart(options: any, size: Box, letter: number, said: readon
         columns: all('element')
           .filter((e) => e.markType === 'interval')
           .map((column) => ({ ...areaOf(column), pale: column.attributes.opacity < 1 })),
+        lines,
       }
       const places = arrange(found, around, letter)
       notes.forEach((note, i) => {

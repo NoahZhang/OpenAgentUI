@@ -1,5 +1,5 @@
 /** Shapes the way the engine of the charts keeps them, so that its steps can be tested without a browser. */
-import type { Area } from '../src/chart-areas.ts'
+import type { Area, Point } from '../src/chart-areas.ts'
 
 export const area = (left: number, top: number, width: number, height: number): Area => ({
   left,
@@ -31,7 +31,13 @@ export function shape(box: Area, more: Record<string, unknown> = {}, markType?: 
     getElementById: () => part,
   }
 }
-export type Shape = ReturnType<typeof shape>
+export type Shape = ReturnType<typeof shape> & { __data__?: unknown }
+
+/** A line in a chart. Its points count from the corner of the plot. */
+export const lineOf = (points: readonly Point[], more: object = {}): Shape => ({
+  ...shape(area(...CORNER, 0, 0), {}, 'line'),
+  __data__: { points, ...more },
+})
 
 /** What a step gets from the engine. */
 export const contextOf = (size: readonly [number, number], shapes: Record<string, Shape[]> = {}) => ({
