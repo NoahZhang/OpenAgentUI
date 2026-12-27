@@ -682,10 +682,17 @@ ol.oaui-list {
 .oaui-canvas[data-pick] {
   cursor: pointer;
 }
-/* The box at the mouse. Near the edge it would break its words, as if there were no room on its other side. */
+/* The box at the mouse. Near the edge it would break its words, as if there were no room on its other side.
+   The library says its sizes in pixels. With the large letters of a big screen, names would lose their ends. */
 .oaui-canvas .g2-tooltip {
   width: max-content;
-  max-width: min(360px, 100%) !important;
+  max-width: min(max(360px, 27em), 100%) !important;
+}
+.oaui-canvas .g2-tooltip-list-item {
+  column-gap: max(8px, 0.6em) !important;
+}
+.oaui-canvas .g2-tooltip-list-item-name {
+  max-width: max(208px, 16em) !important;
 }
 /* Boxes of a flow are drawn at 200px wide and then shrunk to fit. Large letters survive that. */
 .oaui-canvas [data-node-key] {
