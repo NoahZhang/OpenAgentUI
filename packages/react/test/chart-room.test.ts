@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { funnelRoom, LINE, radarRoom, type Stage, tileName } from '../src/chart-room.ts'
+import { funnelRoom, LINE, legendRows, radarRoom, type Stage, tileName } from '../src/chart-room.ts'
 
 type Words = { text: string; left: number; right: number; top: number; bottom: number }
 
@@ -49,6 +49,20 @@ function namesOf(
   })
   return { ...room, words }
 }
+
+test('a name in a legend goes to the next row when it has no room beside the others', () => {
+  const wide = (line: string) => 6 * line.length
+  const rows = (names: string[], width: number, letter = 12) => legendRows(names, width, letter, wide)
+  // The marker and the air beside it are 20, and between two names are 22.
+  assert.deepEqual(rows(['Rome', 'Oslo'], 200), [44 + 22 + 44])
+  assert.deepEqual([rows(['Rome', 'Oslo'], 110).length, rows(['Rome', 'Oslo'], 109)], [1, [44, 44]])
+  assert.deepEqual(rows(['Rome', 'Oslo', 'Lima'], 120), [110, 44])
+  // One that is too long for any row has one of its own.
+  assert.deepEqual(rows(['A very long name', 'Rome'], 60), [116, 44])
+  assert.deepEqual(rows([], 200), [0])
+  // With larger letters, markers and gaps grow too.
+  assert.deepEqual(rows(['Rome', 'Oslo'], 200, 26), [30 + 24 + 44 + 30 + 24])
+})
 
 test('the names around a radar are whole, inside of the box and clear of the legend', () => {
   for (const letter of [12, 21])

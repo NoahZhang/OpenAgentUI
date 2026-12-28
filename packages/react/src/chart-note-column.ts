@@ -7,6 +7,8 @@ import { type Around, crosses, piecesOf } from './chart-notes.ts'
 
 /** All of these are in letters. The height of a note, and from the ends to the notes. */
 export const TALL = 1.3
+/** Closer together than this, one line of letters would touch the next. */
+export const TIGHT = 1.1
 export const AWAY = 1.7
 /** Farther away, nobody sees what a note belongs to. */
 const FAR = 7
@@ -21,7 +23,7 @@ const DOT = 0.45
 /** So many heights to choose from in the height of one note. */
 const FINE = 16
 
-interface Edge {
+export interface Edge {
   /** On the right (1) or on the left (-1) of the ends. */
   side: 1 | -1
   /** Where the letters begin. On the left side they end there. */
@@ -31,6 +33,8 @@ interface Edge {
 export interface Column extends Edge {
   /** The middle of each note, from the top to the bottom. Without a place for it, a note is left out. */
   middles: (number | undefined)[]
+  /** The height of each of them. */
+  tall: number
 }
 
 /** The places for some of the notes, and what they cost. */
@@ -46,8 +50,8 @@ export const lineTo = ([x, y]: Point, edge: Edge, middle: number, letter: number
 ]
 
 /** What lies under a note. */
-export function under({ side, x }: Edge, middle: number, width: number, letter: number): Area {
-  const half = (TALL * letter) / 2
+export function under({ side, x }: Edge, middle: number, width: number, letter: number, tall = TALL * letter): Area {
+  const half = tall / 2
   return span([x - side * PAD * letter, middle - half], [x + side * (width + PAD * letter), middle + half])
 }
 
@@ -76,7 +80,8 @@ export function inColumn(wanted: readonly number[], tall: number, from: number, 
 /**
  * The best place for a column in the plot, where other lines go on. It covers as little of them as it can, and the lines to
  * its notes stay short. `ends` goes from the top to the bottom, and `others` are ends with their notes elsewhere. Some of
- * those have their places already: they are the `numbers` in the picture, and `ways` are the lines to them.
+ * those have their places already: they are the `numbers` in the picture, and `ways` are the lines to them. `tall` is the
+ * height of a note in pixels.
  */
 export function columnNear(
   ends: readonly Point[],
@@ -84,34 +89,34 @@ export function columnNear(
   { room, numbers, names, lines = [] }: Around,
   { others, ways }: { others: readonly Point[]; ways: readonly Way[] },
   letter: number,
+  tall = TALL * letter,
 ): Column {
-  const tall = TALL * letter
   const step = tall / FINE
   // One of the heights is where the first line ends.
   const top = room.top + tall / 2 + ((((ends[0][1] - room.top - tall / 2) % step) + step) % step)
   const count = Math.max(0, Math.floor((room.bottom - tall / 2 - top) / step) + 1)
   const heights = Array.from({ length: count }, (_, k) => top + k * step)
-  const pieces = lines.flatMap((line) => piecesOf(line, letter / 4)).map((p) => ({ ...p, ...larger(p, AIR * letter) }))
+  const pieces = lines.flatMap((line) => piecesOf(line, letter / 4))
   const dotAt = (at: Point) => larger(span(at, at), DOT * letter)
   const words = [...numbers, ...names]
   const lanes = ways.map((way) => ({ ...span(...way), way }))
   const taken: (Area & { way?: Way })[] = [...words, ...others.map(dotAt), ...lanes]
 
-  /** For each of the heights, the sum of what a note there pays for the areas that it touches. */
-  function sums<T extends Area>({ left, right }: Area, areas: readonly T[], price: (note: Area, area: T) => number) {
+  /** For each of the heights, the sum of what a note there pays for the areas that it touches. `note` is the one at 0. */
+  function sums<T extends Area>(note: Area, areas: readonly T[], price: (note: Area, area: T) => number) {
+    const notes = heights.map((y) => ({ ...note, top: y + note.top, bottom: y + note.bottom }))
     const all = heights.map(() => 0)
     for (const area of areas) {
-      if (area.left >= right || area.right <= left) continue
-      const first = Math.max(0, Math.ceil((area.top - tall / 2 - top) / step))
-      for (let k = first; k < count && heights[k] < area.bottom + tall / 2; k++)
-        all[k] += price({ left, right, top: heights[k] - tall / 2, bottom: heights[k] + tall / 2 }, area)
+      if (area.left >= note.right || area.right <= note.left) continue
+      const first = Math.max(0, Math.ceil((area.top - note.bottom - top) / step))
+      for (let k = first; k < count && notes[k].top < area.bottom; k++) all[k] += price(notes[k], area)
     }
     return all
   }
 
   /** What it costs to put a note at each of the heights. `covered` is what it would cover of the lines there. */
   function pricesOf(end: Point, width: number, edge: Edge, covered: readonly number[]): number[] {
-    const note = under(edge, 0, width, letter)
+    const note = under(edge, 0, width, letter, tall)
     if (note.left < room.left || note.right > room.right) return heights.map(() => Number.POSITIVE_INFINITY)
     const between = span(end, [edge.x, room.top])
     const near = (area: Area) => area.left < between.right && area.right > between.left
@@ -137,16 +142,15 @@ export function columnNear(
 
   let best: { price: number; column: Column } = {
     price: Number.POSITIVE_INFINITY,
-    column: { side: 1, x: 0, middles: ends.map(() => undefined) },
+    column: { side: 1, x: 0, tall, middles: ends.map(() => undefined) },
   }
   // It only gets worse from where the lines alone cost more.
   for (let far = AWAY; far < FAR && ends.length * (far - FROM - TO) * letter < best.price; far *= 1.3)
     for (const side of [1, -1] as const) {
       const edge = { side, x: side * (Math.max(...ends.map(([x]) => side * x)) + far * letter) }
       // As if each were as wide as the widest. To look at all of a long line for every single note takes too long.
-      const covered = sums(under(edge, 0, Math.max(...widths), letter), pieces, (note, p) =>
-        within(p.from, p.to, larger(note, AIR * letter)),
-      )
+      const widest = larger(under(edge, 0, Math.max(...widths), letter, tall), AIR * letter)
+      const covered = sums(widest, pieces, (note, p) => within(p.from, p.to, note))
       let none: Found = { price: 0, middles: [] }
       // For each height, the best places for the notes so far, with the last of them there or above.
       let above = heights.map(() => none)
@@ -168,7 +172,7 @@ export function columnNear(
       const { price, middles } = above.at(-1) ?? none
       // Rather where the line would go on. Without this, the notes jump from side to side while a slider moves.
       const all = price + (side < 0 ? 3 * letter : 0)
-      if (all < best.price) best = { price: all, column: { ...edge, middles } }
+      if (all < best.price) best = { price: all, column: { ...edge, tall, middles } }
     }
   return best.column
 }

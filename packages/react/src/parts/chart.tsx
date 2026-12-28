@@ -22,7 +22,19 @@ import {
   pressedRow,
   type Shown,
 } from '../chart-press.ts'
-import { type Box, funnelRoom, LINE, type Ruler, radarRoom, type TileName, TO_NAMES, tileName } from '../chart-room.ts'
+import {
+  type Box,
+  funnelRoom,
+  LETTERS,
+  LINE,
+  legendRows,
+  ROWS,
+  type Ruler,
+  radarRoom,
+  type TileName,
+  TO_NAMES,
+  tileName,
+} from '../chart-room.ts'
 import { addsUp, digitsIn, type Item, sayHow, sayHowAround } from '../chart-together.ts'
 import { type PartExtras, useFormat, useSurface, useWords } from '../context.ts'
 import type { Format } from '../format.ts'
@@ -228,17 +240,10 @@ function aroundRadar(options: any, look: Look, size: Box, format: Format) {
   if (!names.length || !mark.axis) return
   const legend = { width: 0, height: 0 }
   if (mark.legend?.color) {
-    const wide = ruler(look)
-    const k = Math.max(1, look.fontSize / LETTERS)
-    const rows = [0]
-    for (const name of new Set<string>(mark.data.map((d: Row) => String(d.group)))) {
-      const item = 10 * k + 10 + wide(name) // with its marker
-      const at = rows[rows.length - 1] && rows[rows.length - 1] + 22 * k
-      if (at && at + item > size.width) rows.push(item)
-      else rows[rows.length - 1] = at + item
-    }
+    const groups = new Set<string>(mark.data.map((d: Row) => String(d.group)))
+    const rows = legendRows(groups, size.width, look.fontSize, ruler(look))
     legend.width = Math.max(...rows)
-    legend.height = Math.min(rows.length, 3) * look.fontSize * 1.9
+    legend.height = Math.min(rows.length, ROWS) * look.fontSize * 1.9
     mark.legend = { ...mark.legend, color: { ...mark.legend.color, size: legend.height, crossPadding: 0 } }
   }
   const room = radarRoom(names, legend, size, look.fontSize, ruler(look, 500))
@@ -616,7 +621,6 @@ function tighten(options: any, look: Look, size: Box, format: Format, drawing: D
   if (type !== 'column' && type !== 'line' && type !== 'area') return
   options.marginRight = 8
   const columns = type === 'column'
-  const legend = parts.some((part) => part.legend?.color) ? look.fontSize * 2 : 0
   const thick = parts.find((part) => part.type === 'interval')?.style?.columnWidthRatio ?? 0.9
   const beside = columns ? 1 - thick / 2 : type === 'line' ? 0.5 : 0
   if (!columns) {
@@ -631,6 +635,7 @@ function tighten(options: any, look: Look, size: Box, format: Format, drawing: D
         ) ?? 8
     notesApart(options, size, look.fontSize)
   }
+  const legend = parts.some((part) => part.legend?.color) ? look.fontSize * 2 : 0
   const bottom = {
     columns,
     right: size.width - options.marginRight,
@@ -650,9 +655,6 @@ function tighten(options: any, look: Look, size: Box, format: Format, drawing: D
 }
 
 const SERIES = ['blue', 'orange', 'teal', 'brown', 'pink', 'green', 'purple', 'red']
-/** The size of letters that the library's own measures are made for, in pixels. */
-const LETTERS = 13
-
 const channels = (color: string) => (color.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number)
 /** Whether a computed colour is a light one. `color-scheme` only says what a page could be. */
 const light = (color: string) => {

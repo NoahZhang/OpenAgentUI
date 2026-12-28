@@ -117,6 +117,35 @@ test('in the plot, notes stand right beside the ends', () => {
   assert.equal(slanted.x, 100 + 1.7 * LETTER)
 })
 
+test('where notes are lower, they stand closer together', () => {
+  const ends: Point[] = [
+    [100, 100],
+    [100, 101],
+    [100, 102],
+  ]
+  const low = 1.1 * LETTER
+  const { middles, tall, ...edge } = columnNear(ends, [60, 60, 60], around(), { others: [], ways: [] }, LETTER, low)
+  assert.equal(tall, low)
+  for (const [i, y = 0] of middles.slice(1).entries()) near(y - (middles[i] ?? 0), low, 0.01)
+  const paper = under(edge, middles[0] ?? 0, 60, LETTER, low)
+  near(paper.bottom - paper.top, low, 0.01)
+  // Three of them have room where only two of the usual height do.
+  const room = area(0, 80, 400, 40)
+  const places = (height?: number) =>
+    columnNear(ends, [60, 60, 60], around({ room }), { others: [], ways: [] }, LETTER, height).middles
+  assert.deepEqual(
+    [places(), places(low)].map((all) => all.filter((y) => y !== undefined).length),
+    [2, 3],
+  )
+  // The same between two words.
+  const names = [area(110, 60, 90, 33), area(110, 107, 90, 33)]
+  const between = (height?: number) =>
+    columnNear([[100, 100]], [60], around({ names }), { others: [], ways: [] }, LETTER, height)
+  const beside = 100 + 1.7 * LETTER
+  near(between(low).middles[0], 100)
+  assert.deepEqual([between(low).x === beside, between().x === beside], [true, false])
+})
+
 test('from an end to its note there is one straight line, which touches neither the dot nor the letters', () => {
   const [right, left] = ([1, -1] as const).map((side) => lineTo([100, 50], { side, x: 100 + side * 20 }, 60, LETTER))
   assert.deepEqual([right[0][0] > 105, right[1][0] < 120, right[0][1], right[1][1]], [true, true, 50, 60])

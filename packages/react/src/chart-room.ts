@@ -18,6 +18,25 @@ const GAP = 0.6
 /** The names along an axis are this far away from the plot, in pixels, whatever the size of the letters. */
 export const TO_NAMES = 9
 
+/** The size of letters that the library's own measures are made for, in pixels. */
+export const LETTERS = 13
+
+/** So many rows of a legend are there at once. The others are on further pages. */
+export const ROWS = 3
+
+/** How wide the rows of a legend are. An item goes to the next one when it has no room beside the others. */
+export function legendRows(names: Iterable<string>, width: number, letter: number, wide: Ruler): number[] {
+  const k = Math.max(1, letter / LETTERS)
+  const rows = [0]
+  for (const name of names) {
+    const item = 10 * k + 10 + wide(name) // with its marker
+    const at = rows[rows.length - 1] && rows[rows.length - 1] + 22 * k
+    if (at && at + item > width) rows.push(item)
+    else rows[rows.length - 1] = at + item
+  }
+  return rows
+}
+
 /** On two lines, broken at the space nearest to the middle, or right there when it has none. */
 function inTwo(text: string): string {
   const letters = [...text]

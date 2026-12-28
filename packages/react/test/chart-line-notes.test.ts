@@ -125,7 +125,8 @@ function chart(ends: End[], more: Partial<Ends> = {}) {
     data: [{ group, value, time }],
     labels: [{ text: () => `${group}: ${value}`, background: true } as any],
   }))
-  const options: any = { children: [{ type: 'line', labels: [{ text: 'value' }] }, ...parts] }
+  const line: any = { type: 'line', labels: [{ text: 'value' }], legend: { color: { position: 'top' } } }
+  const options: any = { children: [line, ...parts] }
   const right = endsBeside(options, about, SIZE, LETTER, wide)
   /** What the engine does at every painting: it makes the labels anew, and then calls one step after the other. */
   const paint = (shapes: Record<string, Shape[]> = {}, hidden: string[] = []) => {
@@ -175,6 +176,15 @@ test('several notes at the end of the axis stand beside the plot, in the order o
   const x = new Set(labels.map((label) => label.attributes.x))
   assert.deepEqual([...x], [RIGHT + 1.7 * LETTER])
   assert.ok(right && right >= 1.7 * LETTER + wide('Lima: 90') && right < 1.7 * LETTER + wide('Lima: 90') + 2 * LETTER)
+  // In a line chart the last point is not at the edge of the plot.
+  const inside = chart(
+    [
+      { group: 'Rome', value: 60, y: 90 },
+      { group: 'Oslo', value: 62, y: 88 },
+    ],
+    { beside: 0.5 },
+  ).paint()
+  for (const label of inside) assert.ok(Math.abs(label.attributes.x - (6.5 / 7) * RIGHT - 1.7 * LETTER) < 1e-9)
   // Each has a line in the colour of its own one, from beside the dot to beside the letters.
   for (const [i, y] of [90, 88, 30].entries()) {
     const { attributes } = labels[i]
@@ -185,7 +195,7 @@ test('several notes at the end of the axis stand beside the plot, in the order o
   }
   // The library does nothing with them, and the numbers of the chart are not touched.
   assert.ok(labels.every(({ attributes }) => attributes.annotationInside && !attributes.background))
-  assert.deepEqual(options.children[0], { type: 'line', labels: [{ text: 'value' }] })
+  assert.deepEqual(options.children[0].labels, [{ text: 'value' }])
 })
 
 test('lines that end at one place go by the legend, and layers by what lies on what', () => {
@@ -358,8 +368,10 @@ test('notes keep clear of the legend, and of names that reach under them', () =>
   const [left, top] = CORNER
   const first = (shapes: Record<string, Shape[]>) => read(chart(ends).paint(shapes))[0][1] + top - 0.65 * LETTER
   assert.ok(Math.abs(first({}) - 6) < 1, 'up to the edge of the picture')
-  for (const name of ['g2-legend-item', 'navigator-controller'])
-    assert.ok(Math.abs(first({ [name]: [shape(area(left, 0, 80, 18))] }) - 18) < 0.1, name)
+  for (const name of ['g2-legend-item', 'navigator-controller']) {
+    assert.ok(Math.abs(first({ [name]: [shape(area(left, 0, 300, 18))] }) - 18) < 0.1, name)
+    assert.equal(first({ [name]: [shape(area(left, 0, 80, 18))] }), first({}), 'one that ends before the notes')
+  }
 
   const low = ends.map((end) => ({ ...end, y: 170 }))
   const last = (name: Shape) => read(chart(low).paint({ 'g2-axis-label-item': [name] }))[1][1] + top + 0.65 * LETTER
@@ -369,27 +381,122 @@ test('notes keep clear of the legend, and of names that reach under them', () =>
   assert.ok(last(shape(area(left + RIGHT - 60, 190, 60, 16))) > 200, 'one that does not reach that far')
 })
 
-test('without room for all notes beside the plot, those of the smallest numbers are left out', () => {
+test('without room for all notes beside the plot, they are smaller, and those of the smallest numbers are left out', () => {
   const ends = Array.from({ length: 30 }, (_, i) => ({ group: `line ${i}`, value: i, y: 170 - 5 * i }))
   const labels = chart(ends).paint()
   const said = read(labels)
-  assert.equal(said.length, Math.floor((SIZE.height - 2) / (1.3 * LETTER)))
+  // Letters of 12 pixels become no smaller than about 10.
+  const [letter, row] = [0.84 * LETTER, 1.1 * 0.84 * LETTER]
+  assert.equal(said.length, Math.floor((SIZE.height - 2) / row))
   assert.deepEqual([said[0][0], said.at(-1)?.[0]], ['line 29: 29', `line ${30 - said.length}: ${30 - said.length}`])
-  for (const [i, [, y]] of said.entries()) assert.ok(!i || y - said[i - 1][1] > 1.3 * LETTER - 0.1)
+  for (const [i, [, y]] of said.entries()) assert.ok(!i || y - said[i - 1][1] > row - 0.1)
   // And neither have a line to nowhere.
   const lost = labels.filter((label) => !label.attributes.text)
   assert.ok(lost.length && lost.every((label) => !wayOf(label).length))
-  // In the plot, some are left out as well, and one always stays.
-  const lines = Array.from({ length: 80 }, (_, i) =>
-    lineOf([
-      [0, 2 * i],
-      [RIGHT, 2 * i],
-    ]),
-  )
-  const early = ends.map((end, i) => (i ? { ...end, time: 'Wednesday' } : end))
-  const inPlot = chart(early).paint({ element: lines }).slice(1)
-  assert.equal(inPlot.filter((label) => label.attributes.text).length, 1)
-  assert.ok(inPlot.every((label) => Boolean(label.attributes.text) === wayOf(label).length > 0))
+  // The paper is as high as the row, whatever room the letters have in it.
+  const paperOf = ({ attributes: { fontSize, lineHeight, backgroundPadding } }: Shape) => {
+    assert.ok(Math.abs(fontSize - letter) < 1e-9)
+    return lineHeight + 2 * backgroundPadding[0]
+  }
+  for (const label of labels) if (label.attributes.text) assert.ok(paperOf(label) >= row && paperOf(label) < row + 0.5)
+  // With fewer of them, everything is as large as it was.
+  const [few] = chart(ends.slice(0, 5)).paint()
+  assert.deepEqual([few.attributes.fontSize, few.attributes.lineHeight], [LETTER, 1.3 * LETTER])
+})
+
+/** Lines everywhere in the plot, so that notes find nothing free there. */
+const FULL = Array.from({ length: 80 }, (_, i) =>
+  lineOf([
+    [0, 2 * i],
+    [RIGHT, 2 * i],
+  ]),
+)
+
+test('a note without a place in the plot stands beside it, with a piece of its line', () => {
+  const ends = [
+    { group: 'Rome', value: 60, y: 90 },
+    { group: 'Oslo', value: 70, y: 80, time: 'Wednesday' },
+    { group: 'A city with a long name', value: 50, y: 100, time: 'Wednesday' },
+    { group: 'Lima', value: 40, y: 110, time: 'Wednesday' },
+  ]
+  const { paint } = chart(ends)
+  const labels = paint({ element: FULL })
+  const x = RIGHT + 1.7 * LETTER
+  // One of them always stays in the plot.
+  const moved = labels.slice(1).filter((label) => label.attributes.x === x)
+  assert.equal(moved.length, 2)
+  assert.equal(read(labels).length, 4)
+  for (const label of moved) {
+    const { attributes } = label
+    const [from, to] = wayOf(label)
+    assert.deepEqual([from[1], to[1]], [attributes.y, attributes.y])
+    assert.ok(from[0] > RIGHT && to[0] > from[0] && to[0] < x)
+    // As thick as the line, and in its colour.
+    assert.deepEqual([attributes.connectorLineWidth, attributes.connectorStrokeOpacity], [2.5, 1])
+    assert.equal(attributes.connectorStroke, `the one of ${attributes.datum.group}`)
+    // Beside the plot there may be less room for the name.
+    assert.ok(CORNER[0] + x + wide(attributes.text) < SIZE.width)
+  }
+  assert.ok(moved.some((label) => /^A.*…: 50$/.test(label.attributes.text)))
+  // Of a name with smaller letters, there is room for more.
+  const many = Array.from({ length: 18 }, (_, i) => ({ ...ends[2], group: `${ends[2].group} ${i}`, y: 20 + i }))
+  const small = chart([ends[0], ...many])
+    .paint({ element: FULL })
+    .filter(({ attributes }) => attributes.connectorStrokeOpacity === 1)
+  assert.ok(small.length > 15)
+  for (const { attributes } of small) {
+    const free = SIZE.width - CORNER[0] - x - (wide(attributes.text) * attributes.fontSize) / LETTER
+    assert.ok(attributes.fontSize < LETTER && free > 0 && free < LETTER, `${free} px are free`)
+  }
+  // The others have a thin line from their end.
+  assert.deepEqual([labels[0].attributes.connectorLineWidth, labels[0].attributes.connectorStrokeOpacity], [1, 0.7])
+  // With places in the plot, they are all there, also after the lines have moved.
+  const free = paint()
+  assert.ok(free.slice(1).every(({ attributes }) => attributes.x < RIGHT && attributes.connectorLineWidth === 1))
+  // The room is still there when the legend switches off the line that goes on to the end of the axis.
+  const without = paint({ element: FULL }, ['Rome']).slice(1)
+  assert.ok(without.every(({ attributes }) => attributes.text) && without.some(({ attributes }) => attributes.x === x))
+  // If no line does, there is no room beside the plot.
+  const early = chart(ends.map((end) => ({ ...end, time: 'Wednesday' }))).paint({ element: FULL })
+  assert.equal(read(early).length, 1)
+  assert.ok(early.every((label) => Boolean(label.attributes.text) === wayOf(label).length > 0))
+})
+
+test('a legend goes if notes have no room because of it, and if they say all that it says', () => {
+  const ends = (count: number, more: Partial<End> = {}) =>
+    Array.from({ length: count }, (_, i) => ({ group: `line ${i}`, value: i, y: 170 - 5 * i, ...(i ? more : {}) }))
+  const legend = (all: End[], about?: Partial<Ends>) => chart(all, about).options.children[0].legend
+  const there = { color: { position: 'top' } }
+  assert.deepEqual([legend(ends(3)), legend(ends(12)), legend(ends(15))], [there, there, false])
+  // Not all of these would have room without it either.
+  assert.deepEqual(legend(ends(20)), there)
+  // Only the legend has the whole name.
+  const [first, ...others] = ends(15)
+  assert.deepEqual(legend([{ ...first, group: 'A line whose name is much too long' }, ...others]), there)
+  // No line goes on to the end of the axis, so there is no room for notes beside the plot.
+  assert.deepEqual(legend(ends(15), { times: [...WEEK, 'Next week'] }), there)
+  // Notes that stand in the plot may have to move beside it. There has to be room for the longest of them.
+  const early = ends(13, { time: 'Wednesday' })
+  early[3] = { ...early[3], group: 'A line with a name', time: 'Friday' }
+  const { options, right = 0 } = chart(early)
+  assert.deepEqual([options.children[0].legend, right > 1.7 * LETTER + wide('A line with a name: 3')], [false, true])
+  // The last name along the axis may reach below the notes, and take some of their room.
+  const days = (last: string) => [
+    legend(
+      ends(13).map((end) => ({ ...end, time: last })),
+      { times: [...WEEK.slice(0, 6), last], beside: 0.5 },
+    ),
+  ]
+  assert.deepEqual([...days('Sunday'), ...days('Sunday the 27th')], [there, false])
+  // It may also be the one of the whole chart.
+  const parts = ends(15).map(({ group, value }) => ({
+    type: () => {},
+    data: [{ group, value, time: 'Sunday' }],
+    labels: [{ text: () => `${group}: ${value}` }],
+  }))
+  const whole: any = { legend: there, children: parts }
+  endsBeside(whole, { times: WEEK, beside: 0, behind: 'white' }, SIZE, LETTER, wide)
+  assert.equal(whole.legend, false)
 })
 
 test('notes take no more than a part of the width, whatever the names are', () => {
