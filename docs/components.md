@@ -155,7 +155,7 @@ size?: 'md' | 'lg' | 'hero'
 
 ### Chart
 
-A chart. data is a list of objects, x and y are names of fields; y can be several, or group names the field that tells the series apart. column or bar to compare, line or area over time, pie for shares, radar for several measures, scatter for how two numbers relate, heatmap for a number over two things at once, such as weekday and hour (x is the columns, group the rows, y the number), sankey for flows (rows with source, target, value). column, bar, line, area, pie, radar, funnel and heatmap take one row for each x, or for each x and group, so add up or average first where there are more. onPick gets the row that was clicked.
+A chart. data is a list of objects, x and y are names of fields; y can be several, or group names the field that tells the series apart. column or bar to compare, line or area over time, pie for shares, none of them below zero, radar for several measures, scatter for how two numbers relate, heatmap for a number over two things at once, such as weekday and hour (x is the columns, group the rows, y the number), sankey for flows (rows with source, target, value). column, bar, line, area, pie, radar, funnel and heatmap take one row for each x, or for each x and group, so add up or average first where there are more. onPick gets the row that was clicked.
 
 ```
 type: 'column' | 'bar' | 'line' | 'area' | 'pie' | 'radar' | 'scatter' | 'heatmap' | 'funnel' | 'treemap' | 'sankey'

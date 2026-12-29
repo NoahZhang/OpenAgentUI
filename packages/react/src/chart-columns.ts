@@ -280,10 +280,13 @@ export function numbersApart(
         const room = turn(plot)
         const areas = whole ? wholes(numbers, labels) : areasOf(numbers)
         const full = numbers.map((n) => !(columnOf(n).attributes.opacity < 1))
+        const values = numbers.map((n) => n.attributes.datum.value)
+        // Where all others hang down, the line of zero is at the top, and there is no room for a zero above it.
+        const below = values.some((v) => v < 0) && !values.some((v) => v > 0)
         const sized = (letters: number) =>
           numbers.map((n, i): Column => {
             const [wide, tall] = inkOf(n, letters)
-            const down = n.attributes.datum.value < 0 !== lying
+            const down = (values[i] < 0 || below) !== lying
             return { ...areas[i], down, wide, tall, marked: full[i] && full.includes(false) }
           })
         let letters = Number(numbers[0].attributes.fontSize)

@@ -2,7 +2,7 @@
  * Whether rows have the fields that a component wants to draw. The component can only say that there is nothing to draw.
  * Which field was meant is something that only the model knows, so it gets to read what is wrong.
  */
-import type { NeededFields } from './catalog.ts'
+import { belowZero, type NeededFields } from './catalog.ts'
 
 type Row = Record<string, unknown>
 
@@ -32,7 +32,7 @@ export function lacking(
   const has = (field: string, fits: (v: unknown) => boolean) =>
     rows.some((row) => Object.hasOwn(row, field) && fits(row[field]))
   const numeric = (field: string) => has(field, isNumeric)
-  const namedBy = (prop: string) => (fixed ? [prop] : [props[prop]].flat().filter(isSomething).map(String))
+  const namedBy = (prop: string) => fieldsOf(rule, prop, props)
   const out: Lack[] = []
 
   const say = (prop: string, field: string, minor = false) => {
@@ -44,7 +44,7 @@ export function lacking(
     if (other !== undefined)
       why = `has no numbers in ${rule.rows}, but values like ${short(other)}. Turn them into numbers first${fixed ? '' : ', or name another field'}`
     out.push({
-      what: `${fixed ? 'needs' : `${prop} names`} "${field}", which ${why}`,
+      what: `${about(rule, prop, field)}, which ${why}`,
       minor: other === undefined && (minor || empty),
     })
   }
@@ -67,6 +67,25 @@ export function lacking(
     out.push({ what: `finds no numbers in ${rule.rows}. ${fieldsAre(keys)}`, minor: silent().length > 0 })
   return out
 }
+
+/** What there is to say about numbers below zero, where a rule of the catalog has no room for them. */
+export function tooLow(rule: NeededFields, props: Row): string | undefined {
+  const list = props[rule.rows]
+  if (!rule.belowZero || !Array.isArray(list) || !applies(rule.when, props)) return
+  for (const prop of rule.numbers ?? [])
+    for (const field of fieldsOf(rule, prop, props)) {
+      const low = belowZero(list.flatMap((row) => (isNumeric(row?.[field]) ? Number(row[field]) : [])))
+      if (low === undefined) continue
+      const kind = Object.keys(rule.when ?? {}).map((name) => `${name}="${props[name]}"`)
+      return `${about(rule, prop, field)}, which has ${low} in ${rule.rows}. ${kind.join(' ') || 'This'} cannot show numbers below zero. ${rule.belowZero}`
+    }
+}
+
+const fieldsOf = (rule: NeededFields, prop: string, props: Row) =>
+  rule.fixed ? [prop] : [props[prop]].flat().filter(isSomething).map(String)
+
+const about = (rule: NeededFields, prop: string, field: string) =>
+  `${rule.fixed ? 'needs' : `${prop} names`} "${field}"`
 
 /** Whether a rule of the catalog goes for a component with these props. */
 export const applies = (when: Record<string, string[]> | undefined, props: Row) =>

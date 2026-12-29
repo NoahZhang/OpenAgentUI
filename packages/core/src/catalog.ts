@@ -71,8 +71,23 @@ export interface NeededFields {
   either?: string[]
   /** `names` and `numbers` are the fields themselves. No prop can choose others. */
   fixed?: boolean
+  /**
+   * No number may be below zero, because it is drawn as a size, and a slice of a pie cannot be smaller than nothing. This is
+   * what the model reads then: 'Use type="column" instead'
+   */
+  belowZero?: string
   /** Only if these props have one of these values. */
   when?: Record<string, string[]>
+}
+
+/**
+ * The first of these numbers that is below zero. What is left over from fractions does not count: 0.3 - 0.2 - 0.1 is a little
+ * less than nothing for a computer.
+ */
+export function belowZero(numbers: readonly number[]): number | undefined {
+  const there = numbers.filter(Number.isFinite)
+  const most = there.reduce((so, n) => Math.max(so, Math.abs(n)), 0)
+  return there.find((n) => n < -1e-12 * most)
 }
 
 /**

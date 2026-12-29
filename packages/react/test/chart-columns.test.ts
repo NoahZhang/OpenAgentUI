@@ -343,6 +343,25 @@ test('below zero, a number stands at the other end', () => {
   }
 })
 
+test('where all others hang down, a zero stands below the line as well', () => {
+  for (const lying of [false, true]) {
+    const { numbers } = chartOf([[0], [-90], [0]], { lying })
+    for (const n of [numbers[0], numbers[2]]) {
+      const [ink, c] = [inkOf(n) as Area, columnOf(n)]
+      assert.deepEqual([n.attributes.fill, n.attributes.stroke], ['ink', 'none'])
+      near(lying ? c.left - ink.right : ink.top - c.bottom, 14 * (lying ? 0.4 : 0.25))
+    }
+  }
+  // Above the line there is room for it as soon as one column stands up, or none hangs down.
+  for (const rows of [
+    [[0], [-90], [30]],
+    [[0], [0]],
+  ]) {
+    const [zero] = chartOf(rows).numbers
+    near(columnOf(zero).top - (inkOf(zero) as Area).bottom, 14 / 4)
+  }
+})
+
 test('whether they go there depends on the widths and not on the heights, so nothing jumps while a slider moves', () => {
   // These do not touch, but they would if the columns were equally long.
   const uneven = chartOf(Array.from({ length: 6 }, (_, i) => [20 + i, 150 - i]))

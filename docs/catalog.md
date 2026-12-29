@@ -111,15 +111,24 @@ A model may misspell the name of a field, or name one that has only text in it, 
 ```ts
 const Chart = {
   needs: [
+    { rows: 'data', names: ['x', 'group'], numbers: ['y'], when: { type: ['column', 'bar', 'line', 'area'] } },
     {
       rows: 'data',
       names: ['x', 'group'],
       numbers: ['y'],
-      when: { type: ['column', 'bar', 'line', 'area', 'pie', 'radar', 'funnel', 'treemap'] },
+      belowZero: 'Use type="column" instead',
+      when: { type: ['pie', 'radar', 'funnel', 'treemap'] },
     },
     { rows: 'data', names: ['group'], numbers: ['x', 'y', 'size'], when: { type: ['scatter'] } },
     { rows: 'data', names: ['x', 'y', 'group', 'size'], either: ['y', 'group', 'size'], when: { type: ['heatmap'] } },
-    { rows: 'data', names: ['source', 'target'], numbers: ['value'], fixed: true, when: { type: ['sankey'] } },
+    {
+      rows: 'data',
+      names: ['source', 'target'],
+      numbers: ['value'],
+      fixed: true,
+      belowZero: 'Swap source and target of what flows back',
+      when: { type: ['sankey'] },
+    },
   ],
 }
 ```
@@ -127,6 +136,8 @@ const Chart = {
 The first rule says that `x`, `group` and `y` name fields of the rows in `data`, and that the field of `y` has numbers in it. It is enough if one row has something there. A prop that is left out names nothing, and is no problem as long as there are other numbers to draw. With `either`, one of several props has to name numbers, as the others may be names: in a heat map, `y` can also be what stands beside the rows. With `fixed`, `names` and `numbers` are the fields themselves instead of props, because a flow always has the same ones.
 
 What is missing is a mistake that the model gets one chance to repair. It reads which fields there are: `y names "cpus", which is not in data. Its fields are day, cups`. Where a data source has such a field but nothing to say in it, nobody made a mistake, and nothing is repaired. So your component still has to say something when there is nothing to draw. `Chart` says "No data to draw".
+
+Some pictures have no room for numbers below zero: a slice, a stage, a tile and a flow are as large as their number, and a corner of a radar is as far out. With `belowZero`, such a number is a mistake as well, and what you write there tells the model what to do: `y names "profit", which has -47 in data. type="pie" cannot show numbers below zero. Use type="column" instead`. Rows that share a place have to be put together first, as a loss in one month may be none in the whole year. `Chart` does not wait for the model. It draws columns and says so below them, and where flows are below zero, it says that it cannot draw them. `belowZero()` from `@openagentui/core` finds such numbers for a component of yours, and passes over what is left when fractions are added up.
 
 ## Data
 

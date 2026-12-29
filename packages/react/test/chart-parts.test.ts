@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { anythingIn, cornersOf, hasSeries, howIn, itemsOf, lonely, partsOf, pointsOf } from '../src/chart-parts.ts'
+import {
+  anythingIn,
+  cornersOf,
+  hasSeries,
+  howIn,
+  itemsOf,
+  lonely,
+  partsOf,
+  pointsOf,
+  withRoom,
+} from '../src/chart-parts.ts'
 
 const nameOf = (field: string) => field
 const none = () => undefined
@@ -64,10 +74,48 @@ test('there is nothing to draw where no row has a number', () => {
   assert.deepEqual(drawn(sold(40, 47), { y: ['cpus', 'cups'] }), kinds, 'one of two is right')
   // Nothing is a number as well. But there are no shares of it, and no way around the middle of a radar.
   assert.deepEqual(drawn(sold(0, 0)), ['column', 'bar', 'line', 'area', 'funnel'])
-  assert.deepEqual(
-    drawn(sold(-40, -47)),
-    kinds.filter((type) => type !== 'radar'),
-  )
+})
+
+test('columns stand in for charts without room for numbers below zero', () => {
+  const p = { x: 'shop', y: 'profit', group: 'month' }
+  const made = (type: string, data: unknown, more: object = {}) => withRoom({ type, data, ...p, ...more }, nameOf, none)
+  const profits = (...all: unknown[]) => all.map((profit, i) => ({ shop: `Shop ${i}`, month: 'May', profit }))
+  const loss = profits(40, -47, 54)
+  const columns = { data: loss, ...p, type: 'column', group: undefined, low: true }
+  for (const type of ['pie', 'funnel', 'treemap']) assert.deepEqual(made(type, loss), columns, type)
+  assert.deepEqual(made('radar', loss), { ...columns, group: 'month' }, 'its groups are series')
+  // There may be nothing but losses, and they may be written as text.
+  for (const data of [profits(-40, -47), profits('40', '-47')]) {
+    assert.deepEqual([made('pie', data).type, made('radar', data).type], ['column', 'column'])
+    assert.ok(anythingIn(made('pie', data)))
+  }
+  // Nothing has to stand in for these.
+  for (const type of ['column', 'bar', 'line', 'area', 'scatter', 'heatmap']) assert.ok(!made(type, loss).low, type)
+  for (const type of ['pie', 'funnel', 'treemap', 'radar'])
+    for (const data of [profits(40, 47), profits(40, 0, null, ''), profits(0.3, 0.3 - 0.2 - 0.1), [], undefined])
+      assert.deepEqual(made(type, data), { type, data, ...p }, type)
+  // Nothing stands in for flows.
+  const flows = (value: unknown) => [{ source: 'Farm', target: 'Mill', value }]
+  assert.deepEqual(made('sankey', flows(-3)), { type: 'sankey', data: flows(-3), ...p, low: true })
+  assert.ok(!made('sankey', flows(3)).low)
+  assert.ok(!made('sankey', flows('3 tons')).low)
+})
+
+test('a loss in one month counts only where it is left in the end', () => {
+  const of = (...all: [shop: string, month: string, profit: number][]) =>
+    all.map(([shop, month, profit]) => ({ shop, month, profit }))
+  const low = (type: string, data: unknown, group?: string) =>
+    !!withRoom({ type, data, x: 'shop', y: 'profit', group }, nameOf, none).low
+  const over = of(['Bay', 'May', -20], ['Bay', 'June', 50], ['Hill', 'May', 30])
+  const down = of(['Bay', 'May', 20], ['Bay', 'June', -50], ['Hill', 'May', 30])
+  for (const type of ['pie', 'funnel', 'radar'])
+    assert.deepEqual(
+      [low(type, over), low(type, down), low(type, over, 'month')],
+      [false, true, type === 'radar'],
+      type,
+    )
+  // In a treemap, every row is a tile of its own.
+  assert.deepEqual([low('treemap', over), low('treemap', down)], [true, true])
 })
 
 test('a point of a scatter needs two numbers, and a flow two ends', () => {

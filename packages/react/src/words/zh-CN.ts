@@ -4,6 +4,8 @@ export const zhCN: Words = {
   loading: '加载中',
   empty: '没有符合条件的内容',
   noData: '没有可画的数据',
+  asColumns: '有负数，改用柱状图',
+  flowsBelow: '有负数，画不了流向图',
   broken: '这一块没能画出来',
   option: '选项',
   button: '按钮',

@@ -4,7 +4,7 @@ import { Skeleton } from '@astryxdesign/core/Skeleton'
 import { type CSSProperties, lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { colorsBetween, type Grid, gridOf, nameIn } from '../chart-grid.ts'
 import type { Off } from '../chart-legend.ts'
-import { anythingIn, howIn } from '../chart-parts.ts'
+import { anythingIn, howIn, withRoom } from '../chart-parts.ts'
 import { digitsIn, type How } from '../chart-together.ts'
 import { type PartExtras, useFormat, useSurface, useWords } from '../context.ts'
 import { areYears, aroundNumber, isYear } from '../format.ts'
@@ -100,21 +100,30 @@ function Shades({ cells, alone, how }: Grid) {
   )
 }
 
+/** What becomes of the rows. With `low`, `drawn` is not what was asked for, see `withRoom`. */
+interface Shown {
+  drawn: Pick<ChartProps, 'type' | 'group'> & { low?: boolean }
+  grid?: Grid
+  how?: How
+  some?: boolean
+}
+
 export function Chart({ type = 'column', ...rest }: ChartProps & PartExtras) {
-  const props = { type, ...rest }
-  const { title, height = 'md', data, x, y, names, group, size, $pending, $error, $meta } = props
+  const { title, height = 'md', data, x, y, names, group, size, unit: written, $pending, $error, $meta } = rest
   const words = useWords()
   const field = useField($meta?.data)
   const waiting = $pending?.includes('data')
-  // Whether there is anything to draw, and what the caption has to say about it. The rest is up to the chart, which comes later.
-  const { grid, how, some } = useMemo((): { grid?: Grid; how?: How; some?: boolean } => {
-    if (!data?.length || waiting) return {}
-    const p = { type, data, x, y, group, size, unit: rest.unit }
+  // Whether there is anything to draw, as what, and what the caption has to say about it. The rest is up to the chart, which
+  // comes later.
+  const { drawn, grid, how, some } = useMemo((): Shown => {
+    const asked = { type, data, x, y, group, size, unit: written }
+    if (!data?.length || waiting) return { drawn: asked }
     const [nameOf, unitOf] = [nameIn({ names }, field), (key: string) => field(key)?.unit]
-    if (type !== 'heatmap') return { how: howIn(p, nameOf, unitOf), some: anythingIn(p) }
-    const grid = gridOf(p, nameOf, unitOf)
-    return { grid, how: grid.how, some: grid.cells.length > 0 }
-  }, [type, data, x, y, names, group, size, rest.unit, field, waiting])
+    const drawn = withRoom(asked, nameOf, unitOf)
+    if (type !== 'heatmap') return { drawn, how: howIn(drawn, nameOf, unitOf), some: anythingIn(drawn) }
+    const grid = gridOf(asked, nameOf, unitOf)
+    return { drawn, grid, how: grid.how, some: grid.cells.length > 0 }
+  }, [type, data, x, y, names, group, size, written, field, waiting])
   // While new rows are on their way, the page below does not jump.
   const rows = useRef(0)
   if (grid) rows.current = grid.rows.length
@@ -122,7 +131,7 @@ export function Chart({ type = 'column', ...rest }: ChartProps & PartExtras) {
   const [off] = useState<Off>(() => ({ names: new Set() }))
   // A scatter has two units, and says them on its axes.
   const measure = grid ? grid.value : typeof y === 'string' ? y : undefined
-  const unit = type === 'scatter' ? undefined : (props.unit ?? (measure && field(measure)?.unit))
+  const unit = type === 'scatter' ? undefined : (written ?? (measure && field(measure)?.unit))
   const attention =
     $meta?.data?.origin === 'literal' ||
     ($meta?.data?.origin === 'estimate' && $meta.data.from?.length) ||
@@ -149,11 +158,14 @@ export function Chart({ type = 'column', ...rest }: ChartProps & PartExtras) {
           <div className="oaui-problem">{$error}</div>
         ) : waiting ? (
           <Skeleton height="100%" />
+        ) : drawn.low && type === 'sankey' ? (
+          <div className="oaui-problem">{words.flowsBelow}</div>
         ) : !some ? (
           <div className="oaui-problem">{words.noData}</div>
         ) : (
           <Suspense fallback={<Skeleton height="100%" />}>
-            <ChartBody {...props} off={off} />
+            <ChartBody {...rest} type={drawn.type} group={drawn.group} off={off} />
+            {drawn.low ? <div className="oaui-below">{words.asColumns}</div> : null}
           </Suspense>
         )}
       </div>

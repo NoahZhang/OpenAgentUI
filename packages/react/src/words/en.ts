@@ -4,6 +4,8 @@ export const en: Words = {
   loading: 'Loading',
   empty: 'Nothing matches',
   noData: 'No data to draw',
+  asColumns: 'Columns, as some are below zero',
+  flowsBelow: 'Flows below zero cannot be drawn',
   broken: 'This part could not be drawn',
   option: 'Options',
   button: 'Button',

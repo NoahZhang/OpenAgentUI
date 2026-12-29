@@ -18,7 +18,7 @@ import {
 import { DATA, type Flow, LIT, originOf, RANDOM, STAND_IN, WEB } from './origin.ts'
 import { MARK, numbersIn, type Page, sentenceBefore, unfounded, whereElse } from './pages.ts'
 import { type Part, partsOf } from './program.ts'
-import { applies, isNumeric, isSomething, lacking, short } from './rows.ts'
+import { applies, isNumeric, isSomething, lacking, short, tooLow } from './rows.ts'
 import { onlyPasses, SVG, svgAttribute, svgEvent } from './svg.ts'
 import { DRAWN, PROSE } from './tags.ts'
 import {
@@ -809,7 +809,12 @@ export class Runtime {
         for (const { what, minor } of lacks)
           this.note(minor ? 'warn' : 'error', 'missing-field', `${tagOf(type, node.props)} ${what}`)
         // In a field that none of them has, all rows are the same. But then that is not what is wrong with them.
-        if (lacks.every((l) => l.minor)) for (const d of spec.distinct ?? []) this.compare(type, d, node.props)
+        if (lacks.every((l) => l.minor)) {
+          const again = (spec.distinct ?? []).filter((d) => this.compare(type, d, node.props))
+          // Rows have to be added up first. A loss in one month may not be left in the whole year.
+          const low = again.length ? [] : (spec.needs ?? []).flatMap((n) => tooLow(n, node.props) ?? [])
+          for (const what of low) this.note('error', 'below-zero', `${tagOf(type, node.props)} ${what}`)
+        }
       }
       if (pending.length) node.props.$pending = pending
       if (failed !== undefined) node.props.$error = failed
@@ -837,10 +842,10 @@ export class Runtime {
    * Whether rows would be drawn in one place. The component makes the best of that. But what they are together, a sum or an
    * average or only the last of them, is something that only the model knows.
    */
-  private compare(type: string, d: DistinctRows, props: Record<string, unknown>) {
+  private compare(type: string, d: DistinctRows, props: Record<string, unknown>): boolean {
     const list = props[d.rows]
-    if (!Array.isArray(list) || !applies(d.when, props) || (d.unless && props[d.unless])) return
-    if (!d.by.every((name) => props[name])) return
+    if (!Array.isArray(list) || !applies(d.when, props) || (d.unless && props[d.unless])) return false
+    if (!d.by.every((name) => props[name])) return false
     const measures = [props[d.value] ?? []].flat().map(String)
     // Each of several measures is a series of its own, and leaves no room for groups.
     const names = d.also && props[d.also] && measures.length < 2 ? [...d.by, d.also] : d.by
@@ -855,13 +860,14 @@ export class Runtime {
         return known
       }),
     )
-    if (!again) return
+    if (!again) return false
     const other = d.also && names === d.by && measures.length < 2 ? `, or tell them apart with ${d.also}` : ''
     this.note(
       'error',
       'repeated',
       `${tagOf(type, props)} ${d.rows} has several rows with the same ${fields.join(' and ')} (${fields.map((f) => short(again[f])).join(', ')}). Add them up or average them first${other}`,
     )
+    return true
   }
 
   /**

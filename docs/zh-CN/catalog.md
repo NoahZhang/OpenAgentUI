@@ -112,15 +112,24 @@ const Chart = {
 ```ts
 const Chart = {
   needs: [
+    { rows: 'data', names: ['x', 'group'], numbers: ['y'], when: { type: ['column', 'bar', 'line', 'area'] } },
     {
       rows: 'data',
       names: ['x', 'group'],
       numbers: ['y'],
-      when: { type: ['column', 'bar', 'line', 'area', 'pie', 'radar', 'funnel', 'treemap'] },
+      belowZero: 'Use type="column" instead',
+      when: { type: ['pie', 'radar', 'funnel', 'treemap'] },
     },
     { rows: 'data', names: ['group'], numbers: ['x', 'y', 'size'], when: { type: ['scatter'] } },
     { rows: 'data', names: ['x', 'y', 'group', 'size'], either: ['y', 'group', 'size'], when: { type: ['heatmap'] } },
-    { rows: 'data', names: ['source', 'target'], numbers: ['value'], fixed: true, when: { type: ['sankey'] } },
+    {
+      rows: 'data',
+      names: ['source', 'target'],
+      numbers: ['value'],
+      fixed: true,
+      belowZero: 'Swap source and target of what flows back',
+      when: { type: ['sankey'] },
+    },
   ],
 }
 ```
@@ -128,6 +137,8 @@ const Chart = {
 第一条的意思是：`x`、`group` 和 `y` 写的都是 `data` 里的字段名，其中 `y` 指的字段里要有数字。只要有一行写了内容就算有。没写的属性什么也不指，只要另外有数字可画就不算错。写了 `either`，几个属性里有一个指向数字就行，因为其余的可以是名称：热力图的 `y` 也可以是每一行的名字。写了 `fixed`，`names` 和 `numbers` 就不是属性，而是字段本身，因为流向的字段总是那几个。
 
 缺了字段算作一个错误，给模型一次修正的机会，并告诉它有哪些字段：`y names "cpus", which is not in data. Its fields are day, cups`。如果数据源有这个字段，只是什么都没给，那不是谁的错，也就不用修正。所以没有东西可画时，你的组件仍然要说明。`Chart` 会显示“没有可画的数据”。
+
+有些图画不了负数：扇形、漏斗的一层、矩形树图的一块和一条流向，数值多大就画多大，雷达图则是数值多大就离中心多远。写了 `belowZero`，出现负数也算错误，里面写的话会告诉模型怎么改：`y names "profit", which has -47 in data. type="pie" cannot show numbers below zero. Use type="column" instead`。位置相同的行要先汇总，因为某个月亏损，全年不一定亏损。`Chart` 不等模型来改，直接画成柱状图，并在图下注明；流向里有负数时，它说明画不了。`@openagentui/core` 里的 `belowZero()` 能帮你的组件找出负数，小数相加留下的误差不算。
 
 ## 数据
 

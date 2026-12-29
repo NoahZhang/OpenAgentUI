@@ -682,6 +682,24 @@ ol.oaui-list {
 .oaui-canvas[data-pick] {
   cursor: pointer;
 }
+/* What there is to say about the picture itself. It takes its room from the picture, so that the page stays as high as it is. */
+.oaui-chart-body:has(> .oaui-below) {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: var(--spacing-1);
+}
+.oaui-canvas:has(+ .oaui-below) {
+  position: relative;
+}
+.oaui-canvas:has(+ .oaui-below) > div {
+  position: absolute;
+  inset: 0;
+}
+.oaui-below {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+  text-align: center;
+}
 /* The box at the mouse. Near the edge it would break its words, as if there were no room on its other side.
    The library says its sizes in pixels. With the large letters of a big screen, names would lose their ends, and the
    dots before them would be too small to tell their colours. The widths make up for what larger dots take. */

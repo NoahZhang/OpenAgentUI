@@ -2,6 +2,7 @@
  * What stands for a row in the library, and what charts consist of that have one number for each name: one part for each of
  * them, however many rows say something about it.
  */
+import { belowZero } from '@openagentui/core'
 import { axesOf, type Fields, inOrder, isCurve, num, rowsIn, text } from './chart-grid.ts'
 import { addsUp, type How, type Item, makeOneWhole, together } from './chart-together.ts'
 
@@ -38,12 +39,40 @@ export function anythingIn(p: Fields): boolean {
       return rows.some((r) => text(r.source) !== text(r.target) && !(num(r.value) <= 0))
     case 'pie':
     case 'treemap':
-      return some((value) => Number.isFinite(value) && value !== 0)
     case 'radar':
       return some((value) => value > 0)
     default:
       return some(Number.isFinite)
   }
+}
+
+/** The numbers that something is as large as: a slice, a stage, a tile or a flow. A corner of a radar is as far out. */
+function sizesIn(p: Fields, nameOf: NameOf, unitOf: UnitOf): number[] {
+  switch (p.type) {
+    case 'pie':
+    case 'funnel':
+    case 'radar':
+      // What was lost in one month may have come back in the next one.
+      return partsOf(p, nameOf, unitOf).parts.map((d) => d.value)
+    case 'treemap':
+      return itemsOf(p, 'name', nameOf).map((d) => d.value)
+    case 'sankey':
+      return rowsIn(p.data).map((r) => num(r.value))
+    default:
+      return []
+  }
+}
+
+/**
+ * The chart that is drawn. Nothing can be smaller than nothing, and the library leaves a gap for a number below zero, or draws
+ * it on the other side, as if it were above. So there are columns instead, and `low` says that they are not what was asked for.
+ * Nothing stands in for flows.
+ */
+export function withRoom<P extends Fields>(p: P, nameOf: NameOf, unitOf: UnitOf): P & { low?: boolean } {
+  if (belowZero(sizesIn(p, nameOf, unitOf)) === undefined) return p
+  // Of all that have no room, only a radar has series.
+  const columns = { type: 'column', group: p.type === 'radar' ? p.group : undefined }
+  return { ...p, ...(p.type === 'sankey' ? {} : columns), low: true }
 }
 
 /** Whether there is a series for each group, or for each of several measures. */

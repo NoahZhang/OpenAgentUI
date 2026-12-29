@@ -119,9 +119,9 @@ export const standardCatalog: CatalogInput = {
       props:
         "type: 'column' | 'bar' | 'line' | 'area' | 'pie' | 'radar' | 'scatter' | 'heatmap' | 'funnel' | 'treemap' | 'sankey'; data: any[]; x?: string; y?: string | string[]; names?: string[]; group?: string; size?: string; stack?: boolean; title?: string; unit?: string; mark?: 'mean' | 'max' | 'min' | 'last'; height?: 'sm' | 'md' | 'lg'; onPick?: (row: any) => void",
       desc: {
-        en: 'A chart. data is a list of objects, x and y are names of fields; y can be several, or group names the field that tells the series apart. column or bar to compare, line or area over time, pie for shares, radar for several measures, scatter for how two numbers relate, heatmap for a number over two things at once, such as weekday and hour (x is the columns, group the rows, y the number), sankey for flows (rows with source, target, value). column, bar, line, area, pie, radar, funnel and heatmap take one row for each x, or for each x and group, so add up or average first where there are more. onPick gets the row that was clicked.',
+        en: 'A chart. data is a list of objects, x and y are names of fields; y can be several, or group names the field that tells the series apart. column or bar to compare, line or area over time, pie for shares, none of them below zero, radar for several measures, scatter for how two numbers relate, heatmap for a number over two things at once, such as weekday and hour (x is the columns, group the rows, y the number), sankey for flows (rows with source, target, value). column, bar, line, area, pie, radar, funnel and heatmap take one row for each x, or for each x and group, so add up or average first where there are more. onPick gets the row that was clicked.',
         'zh-CN':
-          '图表。data 是一组对象，x 和 y 写字段名；y 可以写多个字段，或用 group 指定分组字段。类别对比用 column 或 bar，时间变化用 line 或 area，占比用 pie，多维对比用 radar，两个数值的关系用 scatter，一个数随两种分类变化（比如星期和小时）用 heatmap（x 是列，group 是行，y 是数值），流向用 sankey（每行 source、target、value）。column、bar、line、area、pie、radar、funnel 和 heatmap 里每个 x 只放一行，有 group 时每个 x 和 group 一行，多出来的先汇总。onPick 在点某一项时收到那一行。',
+          '图表。data 是一组对象，x 和 y 写字段名；y 可以写多个字段，或用 group 指定分组字段。类别对比用 column 或 bar，时间变化用 line 或 area，占比用 pie（不能有负数），多维对比用 radar，两个数值的关系用 scatter，一个数随两种分类变化（比如星期和小时）用 heatmap（x 是列，group 是行，y 是数值），流向用 sankey（每行 source、target、value）。column、bar、line、area、pie、radar、funnel 和 heatmap 里每个 x 只放一行，有 group 时每个 x 和 group 一行，多出来的先汇总。onPick 在点某一项时收到那一行。',
       },
       children: 'none',
       facts: ['data'],
@@ -134,11 +134,13 @@ export const standardCatalog: CatalogInput = {
         { rows: 'data', by: ['x', 'group'], value: 'y', when: { type: ['heatmap'] } },
       ],
       needs: [
+        { rows: 'data', names: ['x', 'group'], numbers: ['y'], when: { type: ['column', 'bar', 'line', 'area'] } },
         {
           rows: 'data',
           names: ['x', 'group'],
           numbers: ['y'],
-          when: { type: ['column', 'bar', 'line', 'area', 'pie', 'radar', 'funnel', 'treemap'] },
+          belowZero: 'Use type="column" instead',
+          when: { type: ['pie', 'radar', 'funnel', 'treemap'] },
         },
         { rows: 'data', names: ['group'], numbers: ['x', 'y', 'size'], when: { type: ['scatter'] } },
         // In a heat map, y may also be the names of its rows. Then group or size has the numbers.
@@ -148,7 +150,14 @@ export const standardCatalog: CatalogInput = {
           either: ['y', 'group', 'size'],
           when: { type: ['heatmap'] },
         },
-        { rows: 'data', names: ['source', 'target'], numbers: ['value'], fixed: true, when: { type: ['sankey'] } },
+        {
+          rows: 'data',
+          names: ['source', 'target'],
+          numbers: ['value'],
+          fixed: true,
+          belowZero: 'Swap source and target of what flows back',
+          when: { type: ['sankey'] },
+        },
       ],
       example: '<Chart type="bar" data={rows} x="name" y="output" />',
     },

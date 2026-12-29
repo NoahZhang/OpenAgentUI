@@ -1,21 +1,41 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { checkDocument, defineCatalog } from '../src/index.ts'
+import { belowZero, checkDocument, defineCatalog } from '../src/index.ts'
 import { harness } from './helpers.ts'
 
-/** Columns have names below them and numbers beside them. In a grid, y may also be names. Flows have their fields fixed. */
+/**
+ * Columns have names below them and numbers beside them. In a grid, y may also be names. Flows have their fields fixed. A pie
+ * and flows have no room for numbers below zero.
+ */
 const catalog = defineCatalog({
   components: {
     Chart: {
       desc: 'a chart',
-      props: "type?: 'column' | 'grid' | 'flow'; data: any[]; x?: string; y?: string | string[]; group?: string",
+      props: `type?: 'column' | 'pie' | 'grid' | 'flow'; data: any[]; x?: string; y?: string | string[]; group?: string`,
       children: 'none',
-      distinct: [{ rows: 'data', by: ['x'], also: 'group', value: 'y', when: { type: ['column'] } }],
+      distinct: [
+        { rows: 'data', by: ['x'], also: 'group', value: 'y', when: { type: ['column'] } },
+        { rows: 'data', by: ['x'], value: 'y', when: { type: ['pie'] } },
+      ],
       needs: [
         { rows: 'data', names: ['x', 'group'], numbers: ['y'], when: { type: ['column'] } },
+        { rows: 'data', names: ['x'], numbers: ['y'], belowZero: 'Use type="column"', when: { type: ['pie'] } },
         { rows: 'data', names: ['x', 'y', 'group'], either: ['y', 'group'], when: { type: ['grid'] } },
-        { rows: 'data', names: ['source', 'target'], numbers: ['value'], fixed: true, when: { type: ['flow'] } },
+        {
+          rows: 'data',
+          names: ['source', 'target'],
+          numbers: ['value'],
+          fixed: true,
+          belowZero: 'Turn them around',
+          when: { type: ['flow'] },
+        },
       ],
+    },
+    Bubbles: {
+      desc: 'one for each row',
+      props: 'items: any[]; size: string; also?: string',
+      children: 'none',
+      needs: [{ rows: 'items', numbers: ['size', 'also'], belowZero: 'Leave them out' }],
     },
     Button: { desc: 'a button', props: 'onClick: () => void', children: 'inline' },
   },
@@ -152,6 +172,52 @@ test('some rows have the same fields always, and no prop names them', async () =
   assert.deepEqual(await flow([{ source: 'Farm', target: 'Mill', value: '3 tons' }]), [
     '<Chart> needs "value", which has no numbers in data, but values like "3 tons". Turn them into numbers first',
   ])
+})
+
+test('numbers below zero are a problem where there is no room for them', async () => {
+  const sold = (...sales: unknown[]) => sales.map((s, i) => ({ store: `Shop ${i}`, sales: s, cost: 5 }))
+  const pie = (data: Rows, props = 'x="store" y="sales"') => problems(props, data, 'pie')
+  const wrong = (n: number) => [
+    `<Chart> y names "sales", which has ${n} in data. type="pie" cannot show numbers below zero. Use type="column"`,
+  ]
+  assert.deepEqual(await pie(sold(320, -47, -60)), wrong(-47))
+  assert.deepEqual(await pie(sold('320', '-47')), wrong(-47), 'also as text')
+  assert.deepEqual(await pie(sold(320, -0.004)), wrong(-0.004), 'even a small one')
+  assert.deepEqual(await pie(sold(-5, null)), wrong(-5))
+  assert.deepEqual(await pie(sold(-47, 320), 'x="store" y={["cost", "sales"]}'), wrong(-47))
+  assert.deepEqual(await pie(sold(320, 0, null, 'none', '')), [])
+  assert.deepEqual(await problems('x="store" y="sales"', sold(320, -47)), [], 'columns have room')
+  // What is wrong with a name comes first. Then there may be other numbers.
+  assert.equal((await pie(sold(320, -47), 'x="sotre" y="sales"')).length, 1)
+  const flow = [{ source: 'Farm', target: 'Mill', value: -3 }]
+  assert.deepEqual(await problems('', flow, 'flow'), [
+    '<Chart> needs "value", which has -3 in data. type="flow" cannot show numbers below zero. Turn them around',
+  ])
+  const { problems: found } = await checkDocument(
+    '<Bubbles items={[{ n: 3, m: -1 }, { n: -2, m: 4 }]} size="n" also="m" />',
+    { catalog, read: async () => [] },
+  )
+  assert.deepEqual(found, [
+    '<Bubbles> size names "n", which has -2 in items. This cannot show numbers below zero. Leave them out',
+  ])
+})
+
+test('rows are added up before anybody asks whether they are below zero', async () => {
+  const months = [320, -47].map((sales, i) => ({ store: 'River', day: `Day ${i}`, sales }))
+  assert.deepEqual(await problems('x="store" y="sales"', months, 'pie'), [
+    '<Chart> data has several rows with the same store ("River"). Add them up or average them first',
+  ])
+})
+
+test('what is left over from fractions is not below zero', () => {
+  const left = 0.3 - 0.2 - 0.1
+  assert.ok(left < 0)
+  assert.equal(belowZero([0.3, left, 0.2]), undefined)
+  assert.equal(belowZero([1e9, -1e-7]), undefined, 'more is left over from large numbers')
+  assert.equal(belowZero([1e9, -0.01]), -0.01, 'one cent of ten millions')
+  assert.equal(belowZero([3e-15, -2e-15]), -2e-15, 'all of them are that small')
+  assert.equal(belowZero([Number.NaN, 4, Number.POSITIVE_INFINITY, -2, -3]), -2)
+  assert.deepEqual([belowZero([]), belowZero([0, -0])], [undefined, undefined])
 })
 
 test('nobody has to name the numbers, as long as there are some', async () => {

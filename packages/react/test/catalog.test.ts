@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { checkDocument, defineCatalog, mergeCatalogs, systemPrompt } from '@openagentui/core'
 import { standardCatalog } from '../src/catalog.ts'
+import { withRoom } from '../src/chart-parts.ts'
 
 const inside = (language: string) => defineCatalog(mergeCatalogs(standardCatalog, { language, components: {} }))
 const problems = async (source: string) =>
@@ -115,6 +116,42 @@ test('a chart wants numbers to draw, and the model gets to know which field has 
   assert.deepEqual(await chart('sankey', '', [{ source: 'Farm', to: 'Mill', value: 30 }]), [
     '<Chart Cups> needs "target", which is not in data. Its fields are source, to, value',
   ])
+})
+
+test('where a chart draws columns instead of what was asked for, the model gets to know why', async () => {
+  const flows = [
+    { source: 'Farm', target: 'Mill', value: 30 },
+    { source: 'Farm', target: 'Shop', value: -12 },
+  ]
+  const profits = [
+    { shop: 'Bay', profit: 40 },
+    { shop: 'Hill', profit: -47 },
+  ]
+  const what: Record<string, string> = {}
+  for (const type of 'column bar line area pie radar scatter heatmap funnel treemap sankey'.split(' ')) {
+    const data = type === 'sankey' ? flows : profits.map((row, i) => ({ ...row, cost: i }))
+    const x = type === 'scatter' ? 'cost' : 'shop'
+    const said = await problems(
+      `<Chart type="${type}" title="Profit" data={${JSON.stringify(data)}} x="${x}" y="profit" />`,
+    )
+    const drawn = withRoom(
+      { type, data, x, y: 'profit' },
+      (field) => field,
+      () => undefined,
+    )
+    assert.equal(said.length, drawn.low ? 1 : 0, type)
+    if (drawn.low) what[type] = said[0]
+  }
+  const shares = (type: string) =>
+    `<Chart Profit> y names "profit", which has -47 in data. type="${type}" cannot show numbers below zero. Use type="column" instead`
+  assert.deepEqual(what, {
+    pie: shares('pie'),
+    radar: shares('radar'),
+    funnel: shares('funnel'),
+    treemap: shares('treemap'),
+    sankey:
+      '<Chart Profit> needs "value", which has -12 in data. type="sankey" cannot show numbers below zero. Swap source and target of what flows back',
+  })
 })
 
 test('the model is told so, with an example that has no problems', async () => {

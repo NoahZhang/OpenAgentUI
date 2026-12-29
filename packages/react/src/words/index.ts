@@ -10,6 +10,9 @@ export interface Words {
   loading: string
   empty: string
   noData: string
+  /** Below the columns that stand in for a chart without room for numbers below zero. */
+  asColumns: string
+  flowsBelow: string
   broken: string
   option: string
   button: string
