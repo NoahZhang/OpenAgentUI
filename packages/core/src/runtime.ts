@@ -18,6 +18,7 @@ import {
 import { DATA, type Flow, LIT, originOf, RANDOM, STAND_IN, WEB } from './origin.ts'
 import { MARK, numbersIn, type Page, sentenceBefore, unfounded, whereElse } from './pages.ts'
 import { type Part, partsOf } from './program.ts'
+import { applies, isNumeric, isSomething, lacking, short } from './rows.ts'
 import { onlyPasses, SVG, svgAttribute, svgEvent } from './svg.ts'
 import { DRAWN, PROSE } from './tags.ts'
 import {
@@ -697,6 +698,8 @@ export class Runtime {
     const node = new VNode(type)
     const pending: string[] = []
     const meta: Record<string, PropMeta> = {}
+    /** What the model wrote as it is, and did not work out. */
+    const typed = new Set<string>()
     let failed: string | undefined
     let inside: VNode[] | undefined
 
@@ -759,6 +762,7 @@ export class Runtime {
         continue
       }
       node.props[name] = r.value
+      if (constant) typed.add(name)
       for (const page of web) from.add(page)
       if (p === undefined && !web.size) continue
       const origin = originOf(web.size ? (p ?? 0) | WEB : p!)
@@ -773,12 +777,11 @@ export class Runtime {
         numbers.some((n) => !this.disputed.has(n)) &&
         this.o.catalog.unsourced === 'mark'
       ) {
-        const about = node.props.label ?? node.props.title
         const where = this.pages.length ? whereElse(this.pages, numbers[0]) : ''
         this.note(
           'warn',
           'unsourced',
-          `<${type}${about ? ` ${about}` : ''}> ${name} is ${short(r.value)}, which has no source${where}`,
+          `${tagOf(type, node.props)} ${name} is ${short(r.value)}, which has no source${where}`,
           numbers,
         )
       }
@@ -799,8 +802,15 @@ export class Runtime {
           continue
         this.note('warn', 'missing-prop', `<${type}> needs "${name}"`)
       }
-      if (!pending.length && failed === undefined)
-        for (const d of spec.distinct ?? []) this.compare(type, d, node.props)
+      if (!pending.length && failed === undefined) {
+        const lacks = (spec.needs ?? []).flatMap((n) =>
+          lacking(n, node.props, typed, () => (meta[n.rows]?.from ?? []).flatMap((key) => this.silent(key))),
+        )
+        for (const { what, minor } of lacks)
+          this.note(minor ? 'warn' : 'error', 'missing-field', `${tagOf(type, node.props)} ${what}`)
+        // In a field that none of them has, all rows are the same. But then that is not what is wrong with them.
+        if (lacks.every((l) => l.minor)) for (const d of spec.distinct ?? []) this.compare(type, d, node.props)
+      }
       if (pending.length) node.props.$pending = pending
       if (failed !== undefined) node.props.$error = failed
       if (Object.keys(meta).length) node.props.$meta = meta
@@ -815,14 +825,22 @@ export class Runtime {
     return [node]
   }
 
+  /** Fields that a source has, but has nothing to say in. It may leave them out as well. */
+  private silent(key: string): string[] {
+    const fields = Object.keys(this.o.catalog.sources.get(key.split('?')[0])?.fields ?? {})
+    const got = this.data.get(key)
+    const rows: any[] = got && 'value' in got ? [got.value].flat() : []
+    return fields.filter((field) => !rows.some((row) => isSomething(row?.[field])))
+  }
+
   /**
    * Whether rows would be drawn in one place. The component makes the best of that. But what they are together, a sum or an
    * average or only the last of them, is something that only the model knows.
    */
   private compare(type: string, d: DistinctRows, props: Record<string, unknown>) {
     const list = props[d.rows]
-    const meant = Object.entries(d.when ?? {}).every(([name, values]) => values.includes(String(props[name])))
-    if (!Array.isArray(list) || !meant || (d.unless && props[d.unless]) || !d.by.every((name) => props[name])) return
+    if (!Array.isArray(list) || !applies(d.when, props) || (d.unless && props[d.unless])) return
+    if (!d.by.every((name) => props[name])) return
     const measures = [props[d.value] ?? []].flat().map(String)
     // Each of several measures is a series of its own, and leaves no room for groups.
     const names = d.also && props[d.also] && measures.length < 2 ? [...d.by, d.also] : d.by
@@ -838,12 +856,11 @@ export class Runtime {
       }),
     )
     if (!again) return
-    const about = props.label ?? props.title
     const other = d.also && names === d.by && measures.length < 2 ? `, or tell them apart with ${d.also}` : ''
     this.note(
       'error',
       'repeated',
-      `<${type}${about ? ` ${about}` : ''}> ${d.rows} has several rows with the same ${fields.join(' and ')} (${fields.map((f) => short(again[f])).join(', ')}). Add them up or average them first${other}`,
+      `${tagOf(type, props)} ${d.rows} has several rows with the same ${fields.join(' and ')} (${fields.map((f) => short(again[f])).join(', ')}). Add them up or average them first${other}`,
     )
   }
 
@@ -1104,9 +1121,11 @@ const MARKDOWN_PROPS = new Set(['align', 'href', 'lang', 'start', 'block'])
 
 const RANDOM_SAYS_NOTHING = 'Random numbers cannot stand for data: every number needs a source'
 
-/** Also a number that is written as text. */
-const isNumeric = (v: unknown) =>
-  (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '')) && Number.isFinite(Number(v))
+/** What a component is called when something is wrong with it. There may be several of its kind. */
+const tagOf = (type: string, props: Record<string, unknown>) => {
+  const about = props.label ?? props.title
+  return `<${type}${about ? ` ${about}` : ''}>`
+}
 
 /** Only the rows of lines that do not run back. Every group has a line of its own. */
 function withoutCurves(rows: any[], [x, ...groups]: string[]): any[] {
@@ -1259,9 +1278,4 @@ function same(a: unknown, b: unknown): boolean {
   return ka.every(
     (k) => Object.hasOwn(b, k) && same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]),
   )
-}
-
-function short(v: unknown): string {
-  const s = JSON.stringify(v) ?? String(v)
-  return s.length > 40 ? s.slice(0, 40) + '…' : s
 }

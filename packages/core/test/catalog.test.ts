@@ -7,6 +7,7 @@ import {
   type DistinctRows,
   defineCatalog,
   type Json,
+  type NeededFields,
   parseFields,
   systemPrompt,
 } from '../src/index.ts'
@@ -79,6 +80,23 @@ test('a typo in a catalog fails at startup, with the place', () => {
     { unless: 'rows' },
   ])
     assert.throws(columns(typo), /^Error: Columns: there is no prop called "rows"$/, JSON.stringify(typo))
+  const flows = (needs: Partial<NeededFields>) => () =>
+    defineCatalog({
+      components: {
+        Flows: { desc: '', props: 'data: any[]; x?: string; kind?: string', needs: [{ rows: 'data', ...needs }] },
+      },
+    })
+  assert.doesNotThrow(flows({ names: ['x'], numbers: ['x'], either: ['x', 'kind'], when: { kind: ['a'] } }))
+  assert.doesNotThrow(flows({ names: ['source', 'target'], numbers: ['value'], fixed: true }), 'these are no props')
+  for (const typo of [
+    { rows: 'rows' },
+    { names: ['x', 'rows'] },
+    { numbers: ['rows'] },
+    { either: ['x', 'rows'] },
+    { when: { rows: ['a'] } },
+    { names: ['source'], fixed: true, when: { rows: ['a'] } },
+  ])
+    assert.throws(flows(typo), /^Error: Flows: there is no prop called "rows"$/, JSON.stringify(typo))
 })
 
 test('request parameters are checked against the declared shape', () => {

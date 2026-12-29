@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cornersOf, hasSeries, howIn, itemsOf, lonely, partsOf, pointsOf } from '../src/chart-parts.ts'
+import { anythingIn, cornersOf, hasSeries, howIn, itemsOf, lonely, partsOf, pointsOf } from '../src/chart-parts.ts'
 
 const nameOf = (field: string) => field
 const none = () => undefined
@@ -41,6 +41,48 @@ test('there is one item for each row and measure, with the names that the librar
     ),
     [true, true, false, false],
   )
+})
+
+test('there is nothing to draw where no row has a number', () => {
+  const sold = (...cups: unknown[]) => cups.map((n, i) => ({ day: `Day ${i}`, cups: n, cost: i }))
+  const kinds = ['column', 'bar', 'line', 'area', 'pie', 'radar', 'funnel', 'treemap']
+  const drawn = (data: unknown, more: object = {}) =>
+    kinds.filter((type) => anythingIn({ type, data, x: 'day', y: 'cups', ...more }))
+  assert.deepEqual(drawn(sold(null, 47)), kinds, 'one is enough')
+  assert.deepEqual(drawn(sold('40', '')), kinds, 'also as text')
+  for (const [what, data, more] of [
+    ['a wrong name', sold(40, 47), { y: 'cpus' }],
+    ['two wrong names', sold(40, 47), { y: ['cpus', 'csot'] }],
+    ['nothing in it', sold(null, '', undefined), {}],
+    ['with a unit', sold('40 cups', '1,240'), {}],
+    ['no fields', [3, 5, 8], {}],
+    ['no rows', [], {}],
+    ['no list', undefined, {}],
+    ['no number anywhere', [{ day: 'Mon', shop: 'Bay' }], { y: undefined }],
+  ] as [string, unknown, object][])
+    assert.deepEqual(drawn(data, more), [], what)
+  assert.deepEqual(drawn(sold(40, 47), { y: ['cpus', 'cups'] }), kinds, 'one of two is right')
+  // Nothing is a number as well. But there are no shares of it, and no way around the middle of a radar.
+  assert.deepEqual(drawn(sold(0, 0)), ['column', 'bar', 'line', 'area', 'funnel'])
+  assert.deepEqual(
+    drawn(sold(-40, -47)),
+    kinds.filter((type) => type !== 'radar'),
+  )
+})
+
+test('a point of a scatter needs two numbers, and a flow two ends', () => {
+  const scatter = (data: unknown, more: object = {}) =>
+    anythingIn({ type: 'scatter', data, x: 'cost', y: 'cups', ...more })
+  assert.equal(scatter([{ cost: 12, cups: 40 }]), true)
+  assert.equal(scatter([{ cost: 12 }, { cups: 40 }]), false, 'never both')
+  assert.equal(scatter([{ cost: 'much', cups: 40 }]), false)
+  assert.equal(scatter([{ day: 'Mon', cost: 12, cups: 40 }], { x: undefined, y: undefined }), true)
+  const flows = (...rows: object[]) => anythingIn({ type: 'sankey', data: rows })
+  assert.equal(flows({ source: 'Farm', target: 'Mill', value: 30 }), true)
+  assert.equal(flows({ source: 'Farm', target: 'Mill' }), true, 'how much is not known, but where it goes')
+  assert.equal(flows({ from: 'Farm', to: 'Mill', value: 30 }), false)
+  assert.equal(flows({ source: 'Farm', target: 'Mill', value: 0 }), false)
+  assert.equal(flows({ source: 'Farm', target: 'Farm', value: 30 }), false)
 })
 
 test('a step of a funnel is drawn once, with the sum of its days, or the average of its rates', () => {

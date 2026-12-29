@@ -1402,7 +1402,7 @@ button.oaui-item:hover .oaui-item-title {
   font-size: var(--font-size-sm);
   text-align: center;
 }
-.oaui-chart-body > .oaui-problem {
+.oaui-chart-body .oaui-problem {
   height: 100%;
 }
 

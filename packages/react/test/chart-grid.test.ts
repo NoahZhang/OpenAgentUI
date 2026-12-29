@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { colorsBetween, colorsOf, gridOf, inOrder, nameIn, roomInGrid } from '../src/chart-grid.ts'
+import { axesOf, colorsBetween, colorsOf, gridOf, inOrder, nameIn, roomInGrid } from '../src/chart-grid.ts'
 
 const days = ['Mon', 'Tue', 'Wed']
 const week = days.flatMap((day, d) => [8, 9, 10].map((hour) => ({ day, hour, flow: 100 * d + hour })))
@@ -18,6 +18,40 @@ test('columns, rows and numbers are found, however the document names them', () 
     { x: 'hour', y: 'flow' },
   ])
     assert.deepEqual(gridOf({ data: week, ...other }), asTold, JSON.stringify(other))
+})
+
+test('no other numbers take the place of those that are missing', () => {
+  const cells = (y: string, value: unknown, more: object = {}) =>
+    gridOf({ data: week.map((r) => ({ ...r, cups: value })), x: 'hour', group: 'day', y, ...more }).cells.length
+  assert.equal(cells('cups', 5), 9)
+  assert.equal(cells('cups', null), 0, 'nothing in it')
+  assert.equal(cells('cups', '5 cups'), 0, 'the group is the rows already')
+  assert.equal(cells('cpus', 5), 0, 'a wrong name')
+  assert.equal(cells('cpus', 5, { group: undefined }), 0)
+  // What is named as well counts.
+  assert.equal(cells('day', 5, { group: undefined, size: 'cups' }), 9)
+})
+
+test('without names for them, a chart takes what it finds, in whichever row that is', () => {
+  const data = [
+    { id: 7, day: 'Mon', cups: 40, cost: 12 },
+    { id: 8, day: 'Tue', cups: 47, cost: 17 },
+  ]
+  assert.deepEqual(axesOf({ data }), { x: 'day', ys: ['id'] })
+  assert.deepEqual(axesOf({ data, x: 'id' }), { x: 'id', ys: ['cups'] })
+  assert.deepEqual(axesOf({ data, x: 'cost', y: ['cups', 'id'] }), { x: 'cost', ys: ['cups', 'id'] })
+  assert.deepEqual(axesOf({ type: 'scatter', data }), { x: 'id', ys: ['cups'] })
+  assert.deepEqual(axesOf({ type: 'scatter', data, y: 'cost' }), { x: 'id', ys: ['cost'] })
+  // The first day may have no number, or not even the field.
+  for (const first of [
+    { day: 'Mon', shop: 'Bay', cups: null },
+    { day: 'Mon', shop: 'Bay' },
+  ]) {
+    const rows = [first, { day: 'Tue', shop: 'Bay', cups: 47 }]
+    assert.deepEqual(axesOf({ data: rows }), { x: 'day', ys: ['cups'] })
+    assert.equal(gridOf({ data: rows, x: 'day' }).cells.length, 1)
+  }
+  assert.deepEqual(axesOf({ data: [] }), { x: undefined, ys: [] })
 })
 
 test('rows can be numbers as well', () => {

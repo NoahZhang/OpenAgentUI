@@ -70,6 +70,53 @@ test('a cell of a heat map wants one row, where it is certain what the cells are
   assert.deepEqual(await heat('x="week" y="day" group="visits"'), [])
 })
 
+test('a chart wants numbers to draw, and the model gets to know which field has none', async () => {
+  const rows = [
+    { day: 'Mon', cups: 40, cost: 12, note: '40 cups' },
+    { day: 'Tue', cups: 47, cost: 17, note: '47 cups' },
+  ]
+  const chart = (type: string, props: string, data: unknown = rows) =>
+    problems(`<Chart type="${type}" title="Cups" data={${JSON.stringify(data)}} ${props} />`)
+  const fields = 'Its fields are day, cups, cost, note'
+  const text =
+    '<Chart Cups> y names "note", which has no numbers in data, but values like "40 cups". Turn them into numbers first, or name another field'
+  for (const type of ['column', 'bar', 'line', 'area', 'pie', 'radar', 'funnel', 'treemap']) {
+    assert.deepEqual(await chart(type, 'x="day" y="cups"'), [], type)
+    assert.deepEqual(await chart(type, 'x="day" y="cpus"'), [
+      `<Chart Cups> y names "cpus", which is not in data. ${fields}`,
+    ])
+    assert.deepEqual(await chart(type, 'x="dya" y="cups"'), [
+      `<Chart Cups> x names "dya", which is not in data. ${fields}`,
+    ])
+    assert.deepEqual(await chart(type, 'x="day" y="note"'), [text])
+    assert.deepEqual(await chart(type, 'x="day" y={["cups", "note"]}'), [text])
+  }
+  // A scatter has numbers on both sides.
+  assert.deepEqual(await chart('scatter', 'x="cost" y="cups" group="day" size="cost"'), [])
+  assert.match((await chart('scatter', 'x="day" y="cups"'))[0], /x names "day", which has no numbers in data/)
+  assert.match((await chart('scatter', 'x="cost" y="cups" size="note"'))[0], /size names "note", which has no numbers/)
+  // In a heat map, y is the number. If it is the names of the rows, the number has to be somewhere else.
+  for (const props of [
+    'x="day" y="cups"',
+    'group="day" y="cups"',
+    'y="day" size="cups"',
+    'y="day" group="cups"',
+    'y="day"',
+  ])
+    assert.deepEqual(await chart('heatmap', `${props.includes('x=') ? '' : 'x="cost" '}${props}`), [], props)
+  assert.deepEqual(await chart('heatmap', 'x="cost" group="day" y="note"'), [text])
+  assert.match((await chart('heatmap', 'x="cost" group="day" y="cpus"'))[0], /y names "cpus", which is not in data/)
+  // The fields of flows have their names already.
+  const flow = { source: 'Farm', target: 'Mill', value: 30 }
+  assert.deepEqual(await chart('sankey', '', [flow]), [])
+  assert.deepEqual(await chart('sankey', '', [{ ...flow, value: '30 tons' }]), [
+    '<Chart Cups> needs "value", which has no numbers in data, but values like "30 tons". Turn them into numbers first',
+  ])
+  assert.deepEqual(await chart('sankey', '', [{ source: 'Farm', to: 'Mill', value: 30 }]), [
+    '<Chart Cups> needs "target", which is not in data. Its fields are source, to, value',
+  ])
+})
+
 test('the model is told so, with an example that has no problems', async () => {
   const prompt = systemPrompt({ catalog: inside('en') })
   assert.match(prompt, /- <Tabs>\n.*Only <Tab> directly between the tags\.\n {2}Example: <Tabs>/)

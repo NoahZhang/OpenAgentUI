@@ -17,6 +17,7 @@ export const rowsIn = (data: unknown): Row[] =>
   Array.isArray(data) ? data.filter((r): r is Row => typeof r === 'object' && r !== null) : []
 
 export interface Fields {
+  type?: string
   data: unknown
   x?: string
   y?: string | string[]
@@ -25,16 +26,23 @@ export interface Fields {
   unit?: string
 }
 
-/** What stands along the axis, and what is measured. Without `x` and `y`, the first name and the first number. */
+/** What rows consist of. Some leave a field out where they have nothing to say in it. */
+const fieldsIn = (rows: Row[]) => [...new Set(rows.slice(0, 50).flatMap(Object.keys))]
+const hasNumbers = (rows: Row[], field: string) => rows.some((r) => Number.isFinite(num(r[field])))
+
+/**
+ * What stands along the axis, and what is measured. Without `x` and `y`, the first name and the first number, or in a scatter
+ * the first two numbers.
+ */
 export function axesOf(p: Fields): { x: string; ys: string[] } {
-  const first = rowsIn(p.data)[0] ?? {}
-  const keys = Object.keys(first)
-  const x = p.x ?? keys.find((k) => typeof first[k] === 'string') ?? keys[0]
-  const ys = Array.isArray(p.y)
-    ? p.y
-    : p.y
-      ? [p.y]
-      : [keys.find((k) => k !== x && typeof first[k] === 'number') ?? keys[1] ?? keys[0]]
+  if (p.x && p.y) return { x: p.x, ys: [p.y].flat().filter(Boolean) }
+  const rows = rowsIn(p.data)
+  const [first = {}] = rows
+  const keys = fieldsIn(rows)
+  const number = (not?: string) =>
+    keys.find((k) => k !== not && typeof first[k] === 'number') ?? keys.find((k) => k !== not && hasNumbers(rows, k))
+  const x = p.x ?? (p.type === 'scatter' ? number() : keys.find((k) => typeof first[k] === 'string')) ?? keys[0]
+  const ys = p.y ? [p.y].flat() : [number(x) ?? keys[1] ?? keys[0]]
   return { x, ys: ys.filter(Boolean) }
 }
 
@@ -72,16 +80,19 @@ export function gridOf(
 ): Grid {
   const data = rowsIn(p.data)
   const { x, ys } = axesOf(p)
-  const numeric = (k?: string): k is string => !!k && data.some((r) => Number.isFinite(num(r[k])))
+  const numeric = (k?: string): k is string => !!k && hasNumbers(data, k)
+  const named = (k: string) => data.some((r) => (r[k] ?? '') !== '')
   let value: string | undefined = ys.length === 1 ? ys[0] : undefined
   let down = p.group
   // Some write the rows as `y` and the number as `size`, as in a scatter.
   if (value && (!numeric(value) || (!down && numeric(p.size)))) {
     down = value
-    value = [p.size, p.group, ...Object.keys(data[0] ?? {})].find((k) => k !== x && k !== down && numeric(k))
+    // Where the group is the rows already, or nothing is in the field, it stands for numbers that are missing. Others are wrong.
+    const others = p.group || !named(value) ? [] : fieldsIn(data)
+    value = [p.size, p.group, ...others].find((k) => k !== x && k !== down && numeric(k))
   }
   // Without a group it is the other field with names in it.
-  if (value) down ??= Object.keys(data[0] ?? {}).find((k) => k !== x && k !== value && !/^id$/i.test(k) && !numeric(k))
+  if (value) down ??= fieldsIn(data).find((k) => k !== x && k !== value && !/^id$/i.test(k) && !numeric(k))
   const all = data
     .flatMap((r, $row) =>
       (value ? [value] : ys).map((y, i) => ({

@@ -50,6 +50,7 @@ Mistakes in it are found when the app starts and not when somebody asks a questi
 | `facts`    | Props that state facts. A number the model writes into them by itself is marked as having no source |
 | `lookup`   | Props that name something to look up: `{ find: '$pictures' }`. See [Pictures](#pictures)            |
 | `distinct` | Which rows would be drawn in one place. See [One row for each](#one-row-for-each)                   |
+| `needs`    | Which fields rows have to have. See [Fields that rows need](#fields-that-rows-need)                 |
 
 A prop of the type `url` only takes addresses that come from your data as they are, never one the model wrote.
 
@@ -102,6 +103,30 @@ const Chart = {
 The first rule says that the rows in `data` have to differ in the field that `x` names. Where the model also gives a `group`, it is enough that they differ in one of the two. That is not so if `y` names several fields, because each of these is a group of its own. The last rule needs both, and says nothing where one is missing. A row that has no number in the field of `y` is in nobody's way. `when` and `unless` are for components where it depends on other props. With `curve`, a line may run back: where the numbers in `x` rise for a while and fall for a while, as they do for a magnet that is driven up and down, every row is a point of its own. `runsBack()` from `@openagentui/core` tells a component of yours the same.
 
 Rows that share a place are drawn all the same, and they are a mistake that the model gets one chance to repair: only the model knows whether to add them up, to average them, or to tell them apart. So let your component make the best of them. In columns without groups, `Chart` shows every row: on top of each other, with the total at the end, or next to each other where a total would be wrong. In all others of these charts it adds the numbers up, or averages them where a total would be wrong, and says which of the two.
+
+### Fields that rows need
+
+A model may misspell the name of a field, or name one that has only text in it, such as "40 cups". Then there is nothing to draw. `needs` says how to tell. In the standard set, `Chart` has:
+
+```ts
+const Chart = {
+  needs: [
+    {
+      rows: 'data',
+      names: ['x', 'group'],
+      numbers: ['y'],
+      when: { type: ['column', 'bar', 'line', 'area', 'pie', 'radar', 'funnel', 'treemap'] },
+    },
+    { rows: 'data', names: ['group'], numbers: ['x', 'y', 'size'], when: { type: ['scatter'] } },
+    { rows: 'data', names: ['x', 'y', 'group', 'size'], either: ['y', 'group', 'size'], when: { type: ['heatmap'] } },
+    { rows: 'data', names: ['source', 'target'], numbers: ['value'], fixed: true, when: { type: ['sankey'] } },
+  ],
+}
+```
+
+The first rule says that `x`, `group` and `y` name fields of the rows in `data`, and that the field of `y` has numbers in it. It is enough if one row has something there. A prop that is left out names nothing, and is no problem as long as there are other numbers to draw. With `either`, one of several props has to name numbers, as the others may be names: in a heat map, `y` can also be what stands beside the rows. With `fixed`, `names` and `numbers` are the fields themselves instead of props, because a flow always has the same ones.
+
+What is missing is a mistake that the model gets one chance to repair. It reads which fields there are: `y names "cpus", which is not in data. Its fields are day, cups`. Where a data source has such a field but nothing to say in it, nobody made a mistake, and nothing is repaired. So your component still has to say something when there is nothing to draw. `Chart` says "No data to draw".
 
 ## Data
 

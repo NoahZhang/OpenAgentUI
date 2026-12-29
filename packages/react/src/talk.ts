@@ -194,7 +194,9 @@ export class Talk {
         if (version !== undefined)
           this.port.problems(
             list
-              .filter((d) => d.level === 'error' && !['internal', 'misplaced', 'repeated'].includes(d.code))
+              .filter(
+                (d) => d.level === 'error' && !['internal', 'misplaced', 'repeated', 'missing-field'].includes(d.code),
+              )
               .map((d) => d.message),
             version,
           )

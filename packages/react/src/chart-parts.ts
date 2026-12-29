@@ -9,7 +9,6 @@ type Row = Record<string, unknown>
 type Part = Item & Row & { group?: string }
 type NameOf = (field: string, i: number) => string
 type UnitOf = (field: string) => string | undefined
-type Asked = Fields & { type?: string }
 
 /** One item per row and measure. `label` is what the library calls the names. */
 export function itemsOf(p: Fields, label: string, nameOf: NameOf): Part[] {
@@ -22,6 +21,29 @@ export function itemsOf(p: Fields, label: string, nameOf: NameOf): Part[] {
       return out
     }),
   )
+}
+
+/**
+ * Whether there is anything to draw. Where no row has a number, the library leaves the chart blank, or makes one large tile of
+ * a treemap. Nor can it do anything with shares of nothing, with flows that go nowhere, or with a radar without a radius.
+ */
+export function anythingIn(p: Fields): boolean {
+  const rows = rowsIn(p.data)
+  const { x, ys } = axesOf(p)
+  const some = (is: (value: number) => boolean) => rows.some((r) => ys.some((y) => is(num(r[y]))))
+  switch (p.type) {
+    case 'scatter':
+      return rows.some((r) => Number.isFinite(num(r[x])) && Number.isFinite(num(r[ys[0]])))
+    case 'sankey':
+      return rows.some((r) => text(r.source) !== text(r.target) && !(num(r.value) <= 0))
+    case 'pie':
+    case 'treemap':
+      return some((value) => Number.isFinite(value) && value !== 0)
+    case 'radar':
+      return some((value) => value > 0)
+    default:
+      return some(Number.isFinite)
+  }
 }
 
 /** Whether there is a series for each group, or for each of several measures. */
@@ -37,7 +59,7 @@ function seriesOf<T extends Row>(items: readonly T[], by: 'group' | 'time' = 'gr
 const LABELS: Record<string, string> = { radar: 'name', line: 'time', area: 'time' }
 
 /** All that has a number, and the groups whose line runs back. It comes to the same time again, and is at another point there. */
-function drawn(p: Asked, nameOf: NameOf): { items: Part[]; all: Part[]; label: string; back: Set<unknown> } {
+function drawn(p: Fields, nameOf: NameOf): { items: Part[]; all: Part[]; label: string; back: Set<unknown> } {
   const label = LABELS[p.type ?? ''] ?? 'category'
   const items = itemsOf(p, label, nameOf)
   const back = seriesOf(items).filter((line) => isCurve(line.map((d) => d.time)))
@@ -45,7 +67,7 @@ function drawn(p: Asked, nameOf: NameOf): { items: Part[]; all: Part[]; label: s
 }
 
 /** Rows with the same name are one part, and in columns, lines and a radar those of the same series. */
-export function partsOf(p: Asked, nameOf: NameOf, unitOf: UnitOf): { parts: Part[]; made: Row[]; how?: How } {
+export function partsOf(p: Fields, nameOf: NameOf, unitOf: UnitOf): { parts: Part[]; made: Row[]; how?: How } {
   const { ys } = axesOf(p)
   const { all, label, back } = drawn(p, nameOf)
   const pie = p.type === 'pie'
@@ -125,7 +147,7 @@ const levelsOf = (points: readonly Part[], along: (a: Part, b: Part) => number):
  * back again.
  */
 export function pointsOf(
-  p: Asked & { stack?: boolean },
+  p: Fields & { stack?: boolean },
   nameOf: NameOf,
   unitOf: UnitOf,
 ): { points: Part[]; made: Row[]; times: string[]; layers?: string[]; filled?: Row[]; levels?: Row[] } {
@@ -160,7 +182,7 @@ const CORNERS = 5000
  * one, and none with a single corner. For chart-around.ts to draw those, `filled` has every corner for every group. One that
  * is made up has no `$row`, and a number from the same axis, so that its scale stays as it is.
  */
-export function cornersOf(p: Asked, nameOf: NameOf, unitOf: UnitOf): { parts: Part[]; made: Row[]; filled?: Row[] } {
+export function cornersOf(p: Fields, nameOf: NameOf, unitOf: UnitOf): { parts: Part[]; made: Row[]; filled?: Row[] } {
   const { parts, made } = partsOf(p, nameOf, unitOf)
   const there = new Map<unknown, number>(parts.map((d) => [d.name, d.value]))
   const lines = seriesOf(parts)
@@ -175,7 +197,7 @@ export function cornersOf(p: Asked, nameOf: NameOf, unitOf: UnitOf): { parts: Pa
 }
 
 /** What the caption has to say about the numbers, if anything. That a slice of a pie is a total goes without saying. */
-export function howIn(p: Asked, nameOf: NameOf, unitOf: UnitOf): How | undefined {
+export function howIn(p: Fields, nameOf: NameOf, unitOf: UnitOf): How | undefined {
   const { type = '' } = p
   // Columns without series show all of their rows. See chart-piles.ts.
   const kinds = ['pie', 'funnel', 'radar', 'line', 'area', ...(hasSeries(p) ? ['column', 'bar'] : [])]

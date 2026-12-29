@@ -133,6 +133,23 @@ export const standardCatalog: CatalogInput = {
         // Without a group, a heat map finds out by itself what its rows are.
         { rows: 'data', by: ['x', 'group'], value: 'y', when: { type: ['heatmap'] } },
       ],
+      needs: [
+        {
+          rows: 'data',
+          names: ['x', 'group'],
+          numbers: ['y'],
+          when: { type: ['column', 'bar', 'line', 'area', 'pie', 'radar', 'funnel', 'treemap'] },
+        },
+        { rows: 'data', names: ['group'], numbers: ['x', 'y', 'size'], when: { type: ['scatter'] } },
+        // In a heat map, y may also be the names of its rows. Then group or size has the numbers.
+        {
+          rows: 'data',
+          names: ['x', 'y', 'group', 'size'],
+          either: ['y', 'group', 'size'],
+          when: { type: ['heatmap'] },
+        },
+        { rows: 'data', names: ['source', 'target'], numbers: ['value'], fixed: true, when: { type: ['sankey'] } },
+      ],
       example: '<Chart type="bar" data={rows} x="name" y="output" />',
     },
     Graph: {

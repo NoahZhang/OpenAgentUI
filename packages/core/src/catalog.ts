@@ -34,6 +34,8 @@ export interface ComponentSpec<T extends Text = Text> {
   lookup?: Record<string, `$${string}`>
   /** Rows that have to differ, as they would be drawn in one place otherwise. The model gets to know when they do not. */
   distinct?: DistinctRows[]
+  /** Fields that rows have to have, as there is nothing to draw otherwise. The model gets to know when they do not. */
+  needs?: NeededFields[]
 }
 
 /**
@@ -55,6 +57,22 @@ export interface DistinctRows {
   unless?: string
   /** A line runs through the rows, in their order. Where it runs back, they are other points of it, see `runsBack`. */
   curve?: boolean
+}
+
+/** A chart with names below and numbers beside them: { rows: 'data', names: ['x', 'group'], numbers: ['y'] } */
+export interface NeededFields {
+  /** The prop with the list. */
+  rows: string
+  /** Props that name a field, or several. */
+  names?: string[]
+  /** Those where it has to have numbers in it. */
+  numbers?: string[]
+  /** Those of which one is enough, as the others may be names. The first is the one to ask for. */
+  either?: string[]
+  /** `names` and `numbers` are the fields themselves. No prop can choose others. */
+  fixed?: boolean
+  /** Only if these props have one of these values. */
+  when?: Record<string, string[]>
 }
 
 /**
@@ -144,14 +162,20 @@ export function defineCatalog(given: CatalogInput): Catalog {
     const inside = Array.isArray(children) ? { children: 'flow' as const, only: children } : { children }
     components.set(name, { ...spec, ...inside, name, types: parseFields(spec.props ?? '') })
   }
-  for (const { name, only, parents, distinct, types } of components.values()) {
+  for (const { name, only, parents, distinct = [], needs = [], types } of components.values()) {
     const unknown =
       only?.find((n) => !components.has(n) && !(n === 'svg' && input.drawings !== false)) ??
       parents?.find((n) => n !== ROOT && !components.has(n))
     if (unknown !== undefined) throw new Error(`${name}: there is no component called "${unknown}"`)
     if (only?.length === 0 || parents?.length === 0) throw new Error(`${name}: a list of components cannot be empty`)
-    const props = distinct?.flatMap((d) => [d.rows, ...d.by, d.also, d.value, ...Object.keys(d.when ?? {}), d.unless])
-    const missing = props?.find((prop) => prop && !types.has(prop))
+    const props = [
+      ...distinct.flatMap((d) => [...d.by, d.also, d.value, d.unless]),
+      ...needs.flatMap(({ names = [], numbers = [], either = [], fixed }) =>
+        fixed ? either : [...names, ...numbers, ...either],
+      ),
+      ...[...distinct, ...needs].flatMap(({ rows, when = {} }) => [rows, ...Object.keys(when)]),
+    ]
+    const missing = props.find((prop) => prop && !types.has(prop))
     if (missing !== undefined) throw new Error(`${name}: there is no prop called "${missing}"`)
   }
   // What stands in ```html run becomes one of these.

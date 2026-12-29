@@ -155,15 +155,22 @@ export function toConfig(
 
 /**
  * GPT-Vis keeps the G2 chart it makes to itself, but draws it synchronously. Catching it at
- * that moment is enough to give numbers the local format and to hear clicks.
+ * that moment is enough to give numbers the local format and to hear clicks. What the chart
+ * cannot draw, such as flows that run in a circle, it only finds out later, and nobody listens.
  */
-function whileDrawing(prepare: (chart: G2Chart) => void, draw: () => void) {
+function whileDrawing(
+  prepare: (chart: G2Chart) => void,
+  draw: () => void,
+  failed: (chart: G2Chart, err: unknown) => void,
+) {
   const proto = G2Chart.prototype as unknown as Record<string, unknown>
   const had = Object.hasOwn(proto, 'render')
-  const original = proto.render as (...a: unknown[]) => unknown
+  const original = proto.render as (...a: unknown[]) => Promise<unknown>
   proto.render = function (this: G2Chart, ...a: unknown[]) {
     prepare(this)
-    return original.apply(this, a)
+    const done = original.apply(this, a)
+    done.catch((err) => failed(this, err))
+    return done
   }
   try {
     draw()
@@ -752,6 +759,8 @@ export default function ChartBody(props: ChartProps & { off: Off }) {
   useEffect(() => {
     const el = box.current!
     let chart: GPTVis | null = null
+    /** The picture in it. One that has been replaced may still fail, and then that is over. */
+    let last: G2Chart | undefined
     let look: ReturnType<typeof themeFrom> | null = null
     let timer: ReturnType<typeof setTimeout> | undefined
     /** Whether somebody may be looking, once the browser has said so. */
@@ -760,6 +769,16 @@ export default function ChartBody(props: ChartProps & { off: Off }) {
     let stale = true
     let size: string | undefined
     const { off } = props // it is always the same
+    const fail = (err: unknown) => {
+      console.error('[openagentui] chart', err)
+      const broken = chart
+      chart = null
+      const said = document.createElement('div')
+      said.className = 'oaui-problem'
+      said.textContent = say.broken
+      el.replaceChildren(said)
+      broken?.destroy()
+    }
     const draw = () => {
       clearTimeout(timer)
       timer = undefined
@@ -791,6 +810,7 @@ export default function ChartBody(props: ChartProps & { off: Off }) {
         const points = drawing.filled ?? data
         whileDrawing(
           (g2) => {
+            last = g2
             measureIn(language)
             // By then the library has its canvas, and it has not measured anything yet.
             g2.on('beforerender', () => lendPen(g2.getContext().canvas!, language))
@@ -862,11 +882,16 @@ export default function ChartBody(props: ChartProps & { off: Off }) {
           },
           // A radar has no notes, which would count what was added as well.
           () => vis.render(drawing.type === 'radar' ? { ...current.current, data: points } : current.current),
+          (g2, err) => {
+            if (g2 !== last) return
+            // Where the picture is there, only something about it does not work, such as the box at the mouse.
+            if (g2.getContext().canvas?.document.getElementsByClassName('element').length)
+              console.error('[openagentui] chart', err)
+            else fail(err)
+          },
         )
       } catch (err) {
-        console.error('[openagentui] chart', err)
-        chart = null
-        el.textContent = say.broken
+        fail(err)
       }
     }
     // While a slider is dragged, redraw at a steady pace instead of on every step. Out of sight, wait until it is over.
@@ -903,6 +928,7 @@ export default function ChartBody(props: ChartProps & { off: Off }) {
       forget()
       clearTimeout(timer)
       cancelIdle(draw)
+      last = undefined
       chart?.destroy()
     }
   }, [])

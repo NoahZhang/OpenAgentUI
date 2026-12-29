@@ -51,6 +51,7 @@ export const catalog: CatalogInput = mergeCatalogs(standardCatalog, {
 | `facts`    | 哪些属性说的是事实。模型自己写进去的数字会标成没有来源                                       |
 | `lookup`   | 哪些属性是要去找的东西：`{ find: '$pictures' }`，见[图片](#图片)                             |
 | `distinct` | 哪些行会画在同一个位置，见[每个类别只放一行](#每个类别只放一行)                              |
+| `needs`    | 每行必须有哪些字段，见[行里要有的字段](#行里要有的字段)                                      |
 
 类型写成 `url` 的属性，只接受你的数据里原有的网址，模型自己写的不行。
 
@@ -103,6 +104,30 @@ const Chart = {
 第一条的意思是：`data` 里的各行，在 `x` 指的字段上要有区别；如果模型还写了 `group`，两个字段里有一个不同就行；`y` 写了多个字段时除外，因为这时每个字段自成一组。最后一条要两个都写了才检查，缺一个就不管。`y` 指的字段里没有数字的行不碍事，不算。`when` 和 `unless` 用在还要看其它属性的组件上。写了 `curve`，线可以往回走：`x` 里的数字先连着变大、再连着变小时（比如把一块铁反复磁化），每行都是线上的另一个点，不算同名。自己写的组件可以用 `@openagentui/core` 里的 `runsBack()` 作同样的判断。
 
 位置相同的行照样会画出来，同时算作一个错误，给模型一次修正的机会：该相加、该取平均，还是该分成几组，只有模型知道。所以你的组件收到这样的数据，也要尽量画清楚。没有分组的柱状图里，`Chart` 每行都画：叠成一根，顶端写合计；不能相加的就并排。上面其它几种图里，它把这些数相加，不能相加的取平均，并写明是哪一种。
+
+### 行里要有的字段
+
+模型可能把字段名写错，也可能指了一个只有文字的字段，比如“40 杯”。这时就没有东西可画。`needs` 说明怎样算缺。自带的 `Chart` 是这样写的：
+
+```ts
+const Chart = {
+  needs: [
+    {
+      rows: 'data',
+      names: ['x', 'group'],
+      numbers: ['y'],
+      when: { type: ['column', 'bar', 'line', 'area', 'pie', 'radar', 'funnel', 'treemap'] },
+    },
+    { rows: 'data', names: ['group'], numbers: ['x', 'y', 'size'], when: { type: ['scatter'] } },
+    { rows: 'data', names: ['x', 'y', 'group', 'size'], either: ['y', 'group', 'size'], when: { type: ['heatmap'] } },
+    { rows: 'data', names: ['source', 'target'], numbers: ['value'], fixed: true, when: { type: ['sankey'] } },
+  ],
+}
+```
+
+第一条的意思是：`x`、`group` 和 `y` 写的都是 `data` 里的字段名，其中 `y` 指的字段里要有数字。只要有一行写了内容就算有。没写的属性什么也不指，只要另外有数字可画就不算错。写了 `either`，几个属性里有一个指向数字就行，因为其余的可以是名称：热力图的 `y` 也可以是每一行的名字。写了 `fixed`，`names` 和 `numbers` 就不是属性，而是字段本身，因为流向的字段总是那几个。
+
+缺了字段算作一个错误，给模型一次修正的机会，并告诉它有哪些字段：`y names "cpus", which is not in data. Its fields are day, cups`。如果数据源有这个字段，只是什么都没给，那不是谁的错，也就不用修正。所以没有东西可画时，你的组件仍然要说明。`Chart` 会显示“没有可画的数据”。
 
 ## 数据
 

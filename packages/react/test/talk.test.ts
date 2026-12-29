@@ -24,6 +24,7 @@ const CATALOG = {
       props: 'data: any[]; x: string; y: string',
       children: 'none' as const,
       distinct: [{ rows: 'data', by: ['x'], value: 'y' }],
+      needs: [{ rows: 'data', names: ['x'], numbers: ['y'] }],
     },
   },
 }
@@ -364,6 +365,8 @@ test('what can be wrong for a moment while an answer is written is not reported'
   const wrong = `<Tabs><Row>one</Row></Tabs>
 
 <Columns data={[{ of: 'River', n: 1 }, { of: 'River', n: 2 }]} x="of" y="n" />
+
+<Columns data={[{ of: 'River' }]} x="of" y="n" />
 `
   const { conversation, talk, idle, leave } = start([wrong, `${wrong}\n{nothing.here}\n`])
   conversation.problems = (list) => void reported.push(...list)
