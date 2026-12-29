@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
 import { test } from 'node:test'
 import {
   anythingIn,
@@ -406,8 +407,101 @@ test('a layer is as thin as nothing beside the days that it leaves out', () => {
   assert.deepEqual(drawnOf(stackOf([...all, '3 tea 4', '5 tea 5'].join(', ')))[1], 'tea: 3 4, 4 0, 5 5')
   assert.deepEqual(drawnOf(stackOf([...all, '3 tea 4'].join(', ')))[1], 'tea: 2 0, 3 4, 4 0')
   assert.deepEqual(drawnOf(stackOf([...all, '6 tea 4'].join(', ')))[1], 'tea: 5 0, 6 4')
-  // Numbers below zero stay as the library stacks them. There, nothing would lie on the wrong side.
-  assert.equal(stackOf('1 tea -4, 1 coffee 6, 2 coffee 7, 3 tea -5, 3 coffee 8').filled, undefined)
+  // Where the one on top of it begins on the next day, nothing lies on it at its end either.
+  const next = stackOf([...all, '1 tea 4', '2 tea 4', '3 tea 4', '4 cocoa 5', '5 cocoa 5'].join(', '))
+  assert.deepEqual(drawnOf(next).slice(1), ['tea: 1 4, 2 4, 3 4', 'cocoa: 4 5, 5 5'])
+  // A day with nothing between two that are left out would not be seen by itself.
+  assert.deepEqual(
+    drawnOf(stackOf(['1 tea 4', '3 tea 0', '5 tea 5', ...all].join(', ')))[0],
+    'tea: 1 4, 2 0, 3 0, 4 0, 5 5, 6 0',
+  )
+  // Below zero, it is the first layer that lies on all others.
+  const low = ['1', '2', '3', '4', '5'].map((day) => `${day} coffee -1`)
+  assert.deepEqual(drawnOf(stackOf([...low, '3 tea -4', '4 tea -5'].join(', ')))[1], 'tea: 2 0, 3 -4, 4 -5, 5 0')
+  assert.deepEqual(drawnOf(stackOf(['3 tea -4', '4 tea -5', ...low].join(', ')))[0], 'tea: 3 -4, 4 -5')
+  // A layer above zero is not on one below it.
+  assert.deepEqual(drawnOf(stackOf(['3 tea 4', '4 tea 5', ...low].join(', ')))[0], 'tea: 3 4, 4 5')
+})
+
+test('a layer that goes below zero closes on one side while it opens on the other', () => {
+  const four = (...coffee: number[]) =>
+    stackOf(coffee.map((cups, i) => `${i + 1} tea ${i + 4}, ${i + 1} coffee ${cups}`).join(', '))
+  const drawnFrom = (...coffee: number[]) => drawnOf(four(...coffee)).slice(1)
+  // By itself, its line went straight from one side to the other, across the tea.
+  assert.deepEqual(drawnFrom(6, -3, -2, 8), ['coffee: 1 6, 2 0', 'coffee: 3 0, 4 8', 'coffee: 1 0, 2 -3, 3 -2, 4 0'])
+  assert.deepEqual(drawnFrom(6, 7, 8, -1), ['coffee: 1 6, 2 7, 3 8, 4 0', 'coffee: 3 0, 4 -1'])
+  // Nothing is where the layer was before, and at the beginning where it goes next. From there it does not close again.
+  assert.deepEqual(drawnFrom(-2, 0, 0, 3), ['coffee: 3 0, 4 3', 'coffee: 1 -2, 2 0, 3 0'])
+  assert.deepEqual(drawnFrom(0, -2, 0, -3), ['coffee: 1 0, 2 -2, 3 0, 4 -3'])
+  assert.deepEqual(drawnFrom(0, 2, 0, -3), ['coffee: 1 0, 2 2, 3 0', 'coffee: 3 0, 4 -3'])
+  // The library would put it on top of all layers. So it is less than nothing there, by as little as there is.
+  const thin = (rows: ReturnType<typeof pointsOf>) => rows.filled!.filter((d) => !d.value).map((d) => d.thick)
+  assert.deepEqual(thin(four(-2, 0, -1, -3)), [-Number.MIN_VALUE])
+  assert.deepEqual(thin(four(2, 0, -1, -3)), [0, -Number.MIN_VALUE])
+  // Who stays on one side is drawn from the rows alone. So is a layer that has nothing to go across.
+  assert.equal(four(-1, -2, -3, -4).filled, undefined)
+  assert.equal(four(0, 0, 0, 0).filled, undefined)
+  assert.equal(stackOf('1 tea 4, 2 tea -5, 3 tea 0').filled, undefined)
+})
+
+/** From where to where the library draws each row of a stack, by its own code. All numbers here are whole. */
+const { StackY } = createRequire(import.meta.url)('@antv/g2/lib/transform/stackY')
+function laidBy(rows: Record<string, unknown>[], layers: string[]) {
+  const column = (key: string) => ({ value: rows.map((d) => d[key]) })
+  const mark = { data: rows, encode: { x: column('time'), y: column('thick'), series: column('part') } }
+  const orderBy = (d: { group: string }) => layers.indexOf(d.group)
+  const [, { encode }] = StackY({ orderBy })([...rows.keys()], mark)
+  return rows.map((_, i) => [encode.y1.value[i], encode.y.value[i]].map((n) => Math.round(n) + 0))
+}
+
+test('layers lie edge to edge from every day to the next, whatever they leave out and wherever they change their side', () => {
+  let seed = 7
+  const below = (n: number) => {
+    seed = (seed * 16807) % 2147483647
+    return seed % n
+  }
+  for (let round = 0; round < 400; round++) {
+    const text = [1, 2, 3, 4, 5, 6]
+      .flatMap((day) => ['tea', 'coffee', 'cocoa', 'milk'].map((kind) => `${day} ${kind}`))
+      .filter(() => below(6))
+      .map((name) => `${name} ${below(4) && below(25) - 12}`)
+      .join(', ')
+    const { points, times, layers = [], filled, levels } = stackOf(text)
+    const rows: Record<string, unknown>[] = filled ?? points.map((d) => ({ ...d, thick: d.value, part: d.group }))
+    const laid = laidBy(rows, layers)
+    for (const [i, time] of times.slice(1).entries()) {
+      const bands = rows.flatMap((d, to) => {
+        const from = rows.findIndex((other) => other.part === d.part && other.time === times[i])
+        if (d.time !== time || from < 0) return []
+        const low = Number(d.thick || rows[from].thick) < 0
+        return [{ group: d.group, low, from: laid[from], to: laid[to] }]
+      })
+      const words = `from ${times[i]} to ${time}: ${text}`
+      for (const low of [false, true]) {
+        let edge = [0, 0]
+        // From zero upwards, and from zero downwards.
+        for (const layer of low ? layers.toReversed() : layers)
+          for (const { from, to } of bands.filter((band) => band.group === layer && band.low === low)) {
+            assert.deepEqual([from[0], to[0]], edge, words)
+            edge = [from[1], to[1]]
+          }
+      }
+      // And no layer has a hole where it has both days.
+      for (const layer of layers) {
+        const [a, b] = [times[i], time].map((day) => points.find((d) => d.group === layer && d.time === day)?.value)
+        if (a === undefined || b === undefined) continue
+        assert.ok(bands.filter((band) => band.group === layer).length >= (a * b < 0 ? 2 : 1), `${layer} ${words}`)
+      }
+    }
+    // What answers at the mouse lies where the rows are drawn.
+    const top = new Map(rows.map((d, i) => [d.$row, laid[i][1]]))
+    const asked = levels ? laidBy(levels, layers) : []
+    assert.deepEqual(
+      asked.map(([, high]) => high),
+      levels?.map((d) => top.get(d.$row)) ?? [],
+      text,
+    )
+  }
 })
 
 test('a line with a single point is known, because nothing would be seen of it', () => {
@@ -534,6 +628,9 @@ test('for the box at the mouse, a curve comes with the highest numbers, the seco
     '1 soft': ['-1:-7', '0:0', '1:5', '2:9', '-1:-7'],
     '2 soft': ['0:-3', '1:4', '0:-3'],
   })
+  // From top to bottom, as they lie in the picture.
+  const zero = levels!.filter((d) => d.time === '0').sort((a, b) => Number(a.place) - Number(b.place))
+  assert.deepEqual([...new Set(zero.map((d) => d.value))], [3, 0, -3])
   // They are about the same rows, and the curve itself stays as it was.
   assert.ok(levels!.every((d) => data[d.$row as number].y === d.value && String(data[d.$row as number].x) === d.time))
   assert.deepEqual(
@@ -556,6 +653,24 @@ test('for the box at the mouse, a curve comes with the highest numbers, the seco
   assert.equal(usual.levels, undefined)
   // In a stack, numbers do not lie at their own height.
   assert.equal(pointsOf({ type: 'area', stack: true, ...all }, nameOf, none).levels, undefined)
+})
+
+test('for the box at the mouse, a layer is one line again, without what is made up', () => {
+  const { levels, ...stack } = stackOf('1 tea 4, 1 coffee 6, 2 tea 5, 2 coffee -3, 3 coffee 8, 1 milk -1, 2 milk -2')
+  assert.deepEqual(levelsIn({ levels, ...stack }), {
+    tea: ['1:4', '2:5', '1:4'],
+    coffee: ['1:6', '2:-3', '3:8', '1:6'],
+    milk: ['1:-1', '2:-2', '1:-1'],
+  })
+  assert.ok(levels!.every((d) => d.$row !== undefined))
+  // From top to bottom, as they lie in the picture.
+  const on = (day: string) => levels!.filter((d) => d.time === day).sort((a, b) => Number(a.place) - Number(b.place))
+  assert.deepEqual(
+    on('2').map((d) => d.group),
+    ['tea', 'milk', 'coffee'],
+  )
+  // Where all of it is drawn from the rows, the box finds them by itself.
+  assert.equal(stackOf('1 tea 4, 1 coffee 6, 2 tea 5, 2 coffee 3').levels, undefined)
 })
 
 test('marks around a radar are averaged, and amounts are added up if their unit says that they are some', () => {

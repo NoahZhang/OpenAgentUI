@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
 import { test } from 'node:test'
 import {
   boxInPlace,
   boxInside,
   boxOnColumns,
-  boxOnCurves,
+  boxOnLevels,
   type Drawn,
   type Picture,
   pressedRow,
@@ -306,7 +307,7 @@ test('the box at the mouse looks for its place again once there is something in 
   assert.deepEqual(seen, ['without a transition', 'moved'])
 })
 
-test('the box of a curve is about lines that nobody sees, and what is seen stays as it was', () => {
+test('the box is about lines that nobody sees, and what is seen stays as it was', () => {
   type Point = { time: string; value: number; group?: string }
   const number = (d: Point) => ({ name: d.group ?? d.time, value: `${d.value} T`, height: d.value })
   const line = {
@@ -323,8 +324,8 @@ test('the box of a curve is about lines that nobody sees, and what is seen stays
     { type: 'point', tooltip: false },
   ]
   const options: any = { children: [area, line, dots], interaction: { tooltip: { crosshairs: true }, other: true } }
-  const levels = [{ time: '0', value: 3, level: '0 soft' }]
-  boxOnCurves(options, levels)
+  const levels = [{ time: '0', value: 3, level: '0 soft', place: -3 }]
+  boxOnLevels(options, levels)
   const unseen = options.children.pop()
   // The engine tells marks apart by where they stand.
   assert.deepEqual(options.children, [area, { ...line, tooltip: false }, dots])
@@ -337,18 +338,67 @@ test('the box of a curve is about lines that nobody sees, and what is seen stays
   assert.deepEqual([unseen.state, unseen.animate], [undefined, false])
   const [say, more] = unseen.tooltip.items
   assert.deepEqual([unseen.tooltip.title, more], ['time', 'more'])
-  assert.deepEqual(say({ time: '0', value: 3, group: 'soft' }), { name: 'soft', value: '3 T', height: 3 })
+  const soft = { time: '0', value: 3, group: 'soft', place: 1 }
+  assert.deepEqual(say(soft), { name: 'soft', value: '3 T', height: 3, place: 1 })
   // The place stands above all numbers already. But a group may be called like one.
-  assert.deepEqual(say({ time: '0', value: 3 }), { name: ' ', value: '3 T', height: 3 })
+  assert.deepEqual(say({ time: '0', value: 3, place: 1 }), { name: ' ', value: '3 T', height: 3, place: 1 })
   assert.equal(say({ time: '0', value: 3, group: '0' }).name, '0')
   // As they lie in the picture.
   const { sort, crosshairs } = options.interaction.tooltip
-  const heights = [-3, 0.5, 0, 12].map((height) => ({ height }))
+  const places = [3, -0.5, 0, -12].map((place) => ({ place }))
   assert.deepEqual(
-    heights.sort((a, b) => sort(a) - sort(b)).map((d) => d.height),
-    [12, 0.5, 0, -3],
+    places.sort((a, b) => sort(a) - sort(b)).map((d) => d.place),
+    [-12, -0.5, 0, 3],
   )
   assert.deepEqual([crosshairs, options.interaction.other], [true, true])
+  // Layers are stacked, also those that nobody sees. With notes, that is up to each mark. A note belongs to what is seen.
+  const [stack, note] = [{ type: 'stackY', orderBy: () => 0 }, { type: () => {} }]
+  const layers: any = { children: [{ ...line, transform: [stack, note] }] }
+  boxOnLevels(layers, levels)
+  assert.deepEqual(layers.children[0].transform, [stack, note])
+  assert.deepEqual(layers.children[1].transform, [stack])
+})
+
+/** What the engine finds at the mouse, by its own search among lines. The plot is 100 wide, and its places go from 0 to 1. */
+const { findSeriesElement } = createRequire(import.meta.url)('@antv/g2/lib/interaction/tooltip')
+const foundAt = (offsetX: number, elements: Drawn[]): unknown[] =>
+  findSeriesElement({
+    root: { tagName: 'g', getRenderBounds: () => box(0, 0, 100, 100) },
+    event: { offsetX, offsetY: 50 },
+    elements,
+    coordinate: {
+      getOptions: () => ({ transformations: [] }),
+      invert: (place: number[]) => place.map((n) => n / 100),
+      map: (place: number[]) => place.map((n) => n * 100),
+    },
+    scale: { x: {} },
+    startX: 0,
+    startY: 0,
+  }).selectedData.map((d: { title: unknown }) => d.title)
+
+test('the engine only asks the lines that nobody sees, and those answer beyond their ends', () => {
+  const line = (days: string, pointerEvents?: string) =>
+    inPlot('element', {
+      markType: 'line',
+      attributes: { pointerEvents },
+      __data__: { seriesX: [...days].map((day) => Number(day) / 4), seriesTitle: [...days] },
+      getBounds: () => box(0, 0, 0, 0),
+    })
+  // The first one ends on the second day. As it comes back, the engine also finds that on the right of it.
+  const unseen = [line('121', 'none'), line('12341', 'none')]
+  const seen = [line('12'), line('1234')]
+  assert.deepEqual([foundAt(48, seen), foundAt(52, seen)], [['2', '2'], ['2']])
+  assert.deepEqual([foundAt(48, unseen), foundAt(52, unseen), foundAt(70, unseen)], [['2', '2'], ['2', '2'], ['3']])
+
+  const options: any = { children: [{ type: 'line', tooltip: { items: [() => ({})] } }] }
+  boxOnLevels(options, [])
+  const { type } = options.interaction.onlyUnseen
+  // The engine calls this when it has drawn, and again after a press on the legend, when all lines have their places again.
+  assert.ok(type.props.reapplyWhenUpdate)
+  const leave = type()({ container: { getElementsByClassName: () => [...seen, ...unseen, shape('point', {})] } })
+  assert.deepEqual(foundAt(52, [...seen, ...unseen]), ['2', '2'])
+  assert.deepEqual(foundAt(52, seen), [])
+  leave()
 })
 
 /** A box with a title, and lines that are 16 high with 4 between them. They are called a, b, c. */

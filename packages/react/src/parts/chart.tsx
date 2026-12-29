@@ -6,7 +6,7 @@ import { openAround } from '../chart-around.ts'
 import { numbersApart, type Pen } from '../chart-columns.ts'
 import { axesOf, type Cell, colorsOf, gridOf, nameIn, num, roomInGrid, rowsIn, text } from '../chart-grid.ts'
 import { keepOff, type Off, someOff } from '../chart-legend.ts'
-import { endsBeside, notesOnLines } from '../chart-line-notes.ts'
+import { endsBeside, noteOnLayer, notesOnLines } from '../chart-line-notes.ts'
 import { type Bottom, type Names, namesBelow } from '../chart-names.ts'
 import { notesApart } from '../chart-notes.ts'
 import { growBeside, localNumbers, notes, numbersBeside, numbersOnPale } from '../chart-numbers.ts'
@@ -17,7 +17,7 @@ import {
   boxInPlace,
   boxInside,
   boxOnColumns,
-  boxOnCurves,
+  boxOnLevels,
   type Drawn,
   type Press,
   pressedRow,
@@ -511,21 +511,12 @@ function putInOrder(options: any, { times, layers, filled }: Drawing) {
   options.scale = { ...options.scale, x: { ...options.scale?.x, domain: times } }
   if (!layers) return
   const orderBy = (d: Row) => layers.indexOf(String(d.group))
-  const marks: any[] = options.children ?? []
-  for (const part of [options, ...marks]) {
+  for (const part of [options, ...(options.children ?? [])]) {
     if (!part.transform?.some(isStack)) continue
     part.transform = part.transform.map((t: any) => (isStack(t) ? { ...t, orderBy } : t))
-    if (filled) Object.assign(part, { data: filled, encode: { ...part.encode, series: 'part' } })
-  }
-  if (!filled) return
-  // The box at the mouse does not list a layer that has no row there.
-  const tooltip = { ...options.interaction?.tooltip, filter: ({ there }: Row) => there }
-  options.interaction = { ...options.interaction, tooltip }
-  for (const mark of marks) {
-    const [first, ...others] = mark.tooltip?.items ?? []
-    if (typeof first !== 'function') continue
-    const said = (d: Row, ...rest: unknown[]) => ({ ...first(d, ...rest), there: d.$row !== undefined })
-    mark.tooltip = { ...mark.tooltip, items: [said, ...others] }
+    if (!filled) continue
+    Object.assign(part, { data: filled, encode: { ...part.encode, y: 'thick', series: 'part' } })
+    noteOnLayer(part, filled)
   }
 }
 
@@ -836,7 +827,7 @@ export default function ChartBody(props: ChartProps & { off: Off }) {
               if (filled) openAround(options, data)
               if (filled || made?.length) sayHowAround(options, items, say.together)
             } else if (made?.length) sayHow(options, say.together, times && items)
-            if (levels) boxOnCurves(options, levels)
+            if (levels) boxOnLevels(options, levels)
             keepOff(g2 as never, options, off)
             g2.options(options)
             g2.on('afterpaint', () => g2.getContext().views?.forEach((view) => numbersBeside(view.scale.y, format)))

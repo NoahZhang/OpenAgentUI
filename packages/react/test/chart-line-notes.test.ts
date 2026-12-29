@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { type Point, within } from '../src/chart-areas.ts'
-import { type Ends, endsBeside, notesOnLines, shortNote } from '../src/chart-line-notes.ts'
+import { type Ends, endsBeside, noteOnLayer, notesOnLines, shortNote } from '../src/chart-line-notes.ts'
 import { formatIn } from '../src/format.ts'
 import { componentWords } from '../src/words/index.ts'
 import { area, CORNER, contextOf, lineOf, type Shape, shape } from './shapes.ts'
@@ -92,6 +92,28 @@ test('the other notes are as they were', () => {
     ['a: 2', 'b: 4'],
   )
   assert.deepEqual([of(), of('last', [])], [undefined, undefined])
+})
+
+test('a note turns no part of its own layer pale', () => {
+  const [before, after, other] = [
+    { group: 'tea', part: '0 tea', value: 4 },
+    { group: 'tea', part: '1 tea', value: 9 },
+    { group: 'milk', part: '0 milk', value: 1 },
+  ]
+  // As the library does it: strong is what has the row of the note, and it asks for each shape.
+  const strong = (rows: { value: number }[], i: number) => (rows.some((d) => d.value === 9) ? i : 0.16)
+  const layer: any = { type: 'area', style: { fillOpacity: 0.3, opacity: strong } }
+  noteOnLayer(layer, [before, other, after])
+  const { opacity, fillOpacity } = layer.style
+  assert.deepEqual([opacity([before], 1), opacity([after], 1), opacity([other], 1), fillOpacity], [1, 1, 0.16, 0.3])
+  // A dot comes with its row alone.
+  assert.equal(opacity(before, 1), 1)
+  // Without a note, there is nothing to ask.
+  for (const plain of [{ type: 'area' }, { type: 'area', style: { opacity: 0.5 } }]) {
+    const same = structuredClone(plain)
+    noteOnLayer(same, [before])
+    assert.deepEqual(same, plain)
+  }
 })
 
 test('a note gives up its name before its number', () => {

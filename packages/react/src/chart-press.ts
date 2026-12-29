@@ -80,7 +80,7 @@ export function pressedRow({ target, offsetX, offsetY }: Press, { data, shapes, 
   }
 
   // Names around a radar belong to it. Beside a chart with lines there is nothing to hit. A line that lets the mouse through
-  // is only there for the box, see `boxOnCurves`.
+  // is only there for the box, see `boxOnLevels`.
   const lines = shapes.filter(
     (s) => (s.markType === 'line' || s.markType === 'area') && s.attributes?.pointerEvents !== 'none',
   )
@@ -154,35 +154,50 @@ export function boxOnColumns(options: any): void {
 }
 
 /**
- * The engine asks every line for one number at the mouse, and only between the first and the last point of it. A curve that
- * runs back has several there, and may begin in the middle. So the box is about other lines, which nobody sees: `levels`
- * from chart-parts.ts. The curve itself stays as it is drawn.
+ * The engine looks for a place on every line at the mouse, and puts a dot there, also where the box is not about that line.
+ * It only passes over lines without places. By now, they are drawn.
  */
-export function boxOnCurves(options: any, levels: readonly Record<string, unknown>[]): void {
+const onlyUnseen = () => (view: { container: { getElementsByClassName(name: string): Drawn[] } }) => {
+  for (const { __data__: line, attributes } of view.container.getElementsByClassName('element'))
+    if (attributes?.pointerEvents !== 'none') delete line.seriesX
+  return () => {}
+}
+/** Then the engine calls it every time that it has drawn, also after a press on the legend. */
+onlyUnseen.props = { reapplyWhenUpdate: true }
+
+/**
+ * The engine asks every line for one number at the mouse, and only between the first and the last point of it. A curve that
+ * runs back has several there, and may begin in the middle. And a layer of a stack can have several parts, with points that
+ * are made up. So the box is about other lines, which nobody sees: `levels` from chart-parts.ts. What is seen stays as it is
+ * drawn.
+ */
+export function boxOnLevels(options: any, levels: readonly Record<string, unknown>[]): void {
   const marks: any[] = options.children
   const line = marks.find((mark) => mark.type === 'line')
-  const { encode, scale, style, tooltip } = line
+  const { encode, scale, transform, style, tooltip } = line
   const [number, ...others] = tooltip.items
-  const named = (d: { time: unknown; group?: unknown }, ...rest: unknown[]) => {
+  const placed = (d: { time: unknown; group?: unknown; place: number }, ...rest: unknown[]) => {
     const said = number(d, ...rest)
     // A number without a name gets that of its place, which stands above all of them already.
-    return !d.group && said.name === d.time ? { ...said, name: ' ' } : said
+    return { ...said, name: !d.group && said.name === d.time ? ' ' : said.name, place: d.place }
   }
   const unseen = {
     type: 'line',
     data: levels,
     encode: { ...encode, series: 'level' },
     scale,
+    // With notes, every mark is stacked by itself, and otherwise all of them at once.
+    transform: transform?.filter((t: any) => t.type === 'stackY'),
     // Notes look for a place that is clear of all lines.
     style: { ...style, strokeOpacity: 0, pointerEvents: 'none', annotationIgnoreObstacle: true },
     animate: false,
-    tooltip: { ...tooltip, items: [named, ...others] },
+    tooltip: { ...tooltip, items: [placed, ...others] },
   }
   // The engine would mix up marks that change places.
   options.children = [...marks.map((mark) => (mark === line ? { ...mark, tooltip: false } : mark)), unseen]
-  // From top to bottom, as they lie in the picture.
-  const sort = ({ height }: { height: number }) => -height
-  options.interaction = { ...options.interaction, tooltip: { ...options.interaction?.tooltip, sort } }
+  const sort = ({ place }: { place: number }) => place
+  const { interaction } = options
+  options.interaction = { ...interaction, tooltip: { ...interaction?.tooltip, sort }, onlyUnseen: { type: onlyUnseen } }
 }
 
 /** What the engine says when it shows the box at the mouse. A line in it is about a group, or a corner of a radar. */

@@ -123,50 +123,113 @@ const orderOf = (items: readonly Part[], key: 'time' | 'group' | 'name', lines: 
   return inOrder(names(items), seriesOf(items, lines).map(names))
 }
 
-/**
- * What lies on what in a stack: the same on all days, also if each of them begins with the best one. And all points, if a
- * layer leaves out days. By itself, it would go straight on to its next day, across the layers above it, which come down in
- * between. So beside its rows it is as thin as nothing. Farther away it has no line, because that would hide the one below.
- */
-function stackOf(points: readonly Part[], times: readonly string[]): { layers: string[]; filled?: Row[] } {
-  const layers = orderOf(points, 'group', 'time')
-  // The library stacks numbers below zero the other way round, and nothing always goes on top.
-  if (points.length === layers.length * times.length || points.some((d) => d.value < 0)) return { layers }
-  const heightOf = (d: Part) => layers.indexOf(d.group!)
-  const top = new Map<unknown, number>()
-  for (const d of points) top.set(d.time, Math.max(top.get(d.time) ?? 0, heightOf(d)))
-  const filled = seriesOf(points).flatMap((line) => {
-    const { group } = line[0]
-    const height = heightOf(line[0])
-    const on = new Map<unknown, Row>(line.map((d) => [d.time, d]))
-    const [first, last] = [line[0], line.at(-1)!].map((d) => times.indexOf(String(d.time)))
-    /** With no other layer on it, it may begin and end with an upright edge. A single day would be nothing but that. */
-    const thin = (i: number) => line.length < 2 || (i > first && i < last) || top.get(times[i])! > height
-    const all: Row[] = []
-    let part = 0
-    for (let i = Math.max(first - 1, 0); i < Math.min(last + 2, times.length); i++) {
-      const time = times[i]
-      const [before, after] = [times[i - 1], times[i + 1]].map((next) => on.has(next))
-      if (!on.has(time) && !before) part++
-      const d = on.get(time) ?? ((before || after) && thin(i) && { time, value: 0, group })
-      if (d) all.push(Object.assign(d, { part: `${part} ${group}` }))
-    }
-    return all
-  })
-  return { layers, filled }
+/** What lines and areas are drawn from. */
+interface Lines {
+  points: Part[]
+  /** Those that stand for several rows. */
+  made: Row[]
+  times: string[]
+  /** The names of the layers of a stack, from the lowest one on. */
+  layers?: string[]
+  /** What is drawn instead of the points where the layers have gaps, or change their side. */
+  filled?: Row[]
+  /** What the box at the mouse is about where the lines that are drawn cannot answer. */
+  levels?: Row[]
 }
 
 /**
+ * What a layer of a stack has above zero, and what below, by the places of its days along the axis. Nothing has no side of
+ * its own, so it is where the layer was before.
+ */
+function sidesOf(line: readonly Part[], placeOf: (d: Part) => number, height: number) {
+  const all = new Map(line.map((d) => [placeOf(d), d]))
+  const [first, last] = [line[0], line.at(-1)!].map(placeOf)
+  const sides = [false, true].map((low) => ({
+    low,
+    on: new Map<number, Part>(),
+    /** The days on both sides. */
+    all,
+    /** Whether the layer goes on there, with days before and after it. A single day is nothing but a beginning and an end. */
+    within: (at: number) => line.length < 2 || (at >= first && at <= last),
+    /** How far from zero it lies among the layers. Below, the library begins with the last one. */
+    out: low ? -height : height,
+  }))
+  let low = (line.find((d) => d.value)?.value ?? 0) < 0
+  for (const [at, d] of all) {
+    if (d.value) low = d.value < 0
+    sides[Number(low)].on.set(at, d)
+  }
+  return sides.filter(({ on }) => on.size)
+}
+
+/**
+ * What lies on what in a stack: the same on all days, also if each of them begins with the best one. And all points, if a
+ * layer leaves out days, or is above zero on some and below on others. By itself, it would go straight on to its next day,
+ * across the layers in between. So beside its days it is as thin as nothing, and where it changes its side, it closes on one
+ * while it opens on the other. Farther away it has no line, because that would hide the one below.
+ */
+function stackOf(points: readonly Part[], times: readonly string[]): Pick<Lines, 'layers' | 'filled' | 'levels'> {
+  const layers = orderOf(points, 'group', 'time')
+  const places = new Map<unknown, number>(times.map((time, i) => [time, i]))
+  const placeOf = (d: Part) => places.get(d.time)!
+  const sides = seriesOf(points).flatMap((line) => sidesOf(line, placeOf, layers.indexOf(String(line[0].group))))
+  // By itself, the library puts nothing on top of all layers, also if it is one below zero.
+  const lost = sides.some(({ low, on }) => low && [...on.values()].some((d) => !d.value))
+  const whole = points.length === layers.length * times.length && sides.length === layers.length && !lost
+  // A layer alone has nothing to go across.
+  if (whole || layers.length < 2) return { layers }
+
+  const drawn = new Map(sides.map((side) => [side, [] as Row[]]))
+  /** The days from which something is drawn to the next one, beginning with what is farthest from zero. */
+  const covered = new Set<string>()
+  for (const [{ low, on, all, within }, line] of [...drawn].sort(([a], [b]) => b.out - a.out)) {
+    const days = [...on.keys()]
+    const { group } = on.get(days[0])!
+    let count = 0
+    for (let at = Math.max(days[0] - 1, 0); at < Math.min(days.at(-1)! + 2, times.length); at++) {
+      // From nothing on this side to something on the other one there is no way to go.
+      const [before, after] = [at - 1, at + 1].map((day) => on.has(day) && !!(on.get(day)!.value || !all.has(at)))
+      if (!on.has(at) && !before) count++
+      // With no other layer on it, it may begin and end with an upright edge.
+      const thin = (before || after) && (within(at) || covered.has(`${low} ${before ? at - 1 : at}`))
+      const d = on.get(at) ?? (thin && { time: times[at], value: 0, group })
+      if (!d) continue
+      const part = `${low ? '-' : ''}${count} ${group}`
+      if (line.at(-1)?.part === part) covered.add(`${low} ${at - 1}`)
+      // For the library, nothing is above zero. The least number there is stays below.
+      line.push(Object.assign(d, { part, thick: d.value || (low ? -Number.MIN_VALUE : 0) }))
+    }
+  }
+  return { layers, filled: [...drawn.values()].flat(), levels: layersOf(points, layers) }
+}
+
+/**
+ * The layers of a stack as lines for the box at the mouse alone, without what is made up. Each comes back to where it began,
+ * because the engine does not ask a line beyond its ends, unless both are at the same place. The second time there is nothing
+ * of it, right after the first one in the order of the library, and so at the same height.
+ */
+const layersOf = (points: readonly Part[], layers: readonly string[]): Row[] =>
+  seriesOf(points).flatMap((line) => {
+    const height = layers.indexOf(String(line[0].group))
+    const low = (d: Row) => Number(d.thick) < 0
+    // From top to bottom. The last layer is the highest one, and also the first one below zero.
+    const all = line.map((d) => ({ ...d, level: d.group, place: (low(d) ? layers.length : 0) - height }))
+    const [first, ...others] = all
+    return low(first)
+      ? [{ ...first, thick: -Number.MIN_VALUE }, ...others, first]
+      : [first, ...others, { ...first, thick: 0 }]
+  })
+
+/**
  * A curve that runs back has several numbers at one time, and the box at the mouse is to list them all. These are lines for
- * that box alone: one with the highest number at every time, one with the second one, and so on. Each comes back to where it
- * began, because the engine does not ask a line beyond its ends, unless both are at the same place.
+ * that box alone: one with the highest number at every time, one with the second one, and so on. They come back as well.
  */
 const levelsOf = (points: readonly Part[], along: (a: Part, b: Part) => number): Row[] =>
   seriesOf(points).flatMap((line) => {
     const levels: Row[][] = []
     line.sort((a, b) => along(a, b) || b.value - a.value)
     for (const place of seriesOf(line, 'time'))
-      for (const [i, d] of place.entries()) (levels[i] ??= []).push({ ...d, level: `${i} ${d.group}` })
+      for (const [i, d] of place.entries()) (levels[i] ??= []).push({ ...d, level: `${i} ${d.group}`, place: -d.value })
     return levels.flatMap((level) => [...level, level[0]])
   })
 
@@ -175,11 +238,7 @@ const levelsOf = (points: readonly Part[], along: (a: Part, b: Part) => number):
  * stand where its first row is, and one that the first shop leaves out would be the last: all other lines went there and
  * back again.
  */
-export function pointsOf(
-  p: Fields & { stack?: boolean },
-  nameOf: NameOf,
-  unitOf: UnitOf,
-): { points: Part[]; made: Row[]; times: string[]; layers?: string[]; filled?: Row[]; levels?: Row[] } {
+export function pointsOf(p: Fields & { stack?: boolean }, nameOf: NameOf, unitOf: UnitOf): Lines {
   const { parts, made } = partsOf(p, nameOf, unitOf)
   const { items, back } = drawn(p, nameOf)
   // A row without a number still knows its place among the days.

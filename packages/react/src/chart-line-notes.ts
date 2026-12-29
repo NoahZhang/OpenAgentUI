@@ -65,6 +65,20 @@ export function notesOnLines(
   return [...(dots.size ? [about(dots)] : []), ...noted.map((some) => ({ ...about(some), label: all[0].label }))]
 }
 
+/**
+ * A note turns the layers of a stack pale that it is not about. The library asks every shape for the row of the note, but a
+ * layer can have several of them, and all go with it.
+ */
+export function noteOnLayer(part: any, rows: readonly Record<string, unknown>[]): void {
+  const { opacity } = part.style ?? {}
+  if (typeof opacity !== 'function') return
+  const layers = new Map<unknown, unknown[]>()
+  for (const d of rows) layers.get(d.group)?.push(d) ?? layers.set(d.group, [d])
+  // A line comes with all of its rows, and a dot with its own.
+  const layerOf = (d: any) => layers.get([d].flat()[0].group)
+  part.style = { ...part.style, opacity: (d: unknown, ...rest: unknown[]) => opacity(layerOf(d), ...rest) }
+}
+
 /** Lines that end closer to each other than this have their notes in the same column. In letters. */
 const CLOSE = 3
 /** The notes and the way to them take no more of the width than this, unless the lines end far from the right. */
