@@ -292,9 +292,10 @@ ol.oaui-list {
 }
 .oaui-panel-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--spacing-3);
+  gap: var(--spacing-1) var(--spacing-3);
   padding: var(--spacing-3) var(--spacing-4) 0;
 }
 .oaui-panel-head h3 {
@@ -303,7 +304,7 @@ ol.oaui-list {
   font-weight: var(--font-weight-semibold);
   line-height: 1.5;
 }
-.oaui-panel-head span {
+.oaui-panel-head > span {
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
 }
@@ -578,23 +579,28 @@ ol.oaui-list {
 }
 .oaui-chart figcaption {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.5em;
+  gap: var(--spacing-1) 0.5em;
   font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
 }
 .oaui-chart figcaption:empty {
   display: none;
 }
-.oaui-chart figcaption :is(.oaui-mark, .oaui-web, .oaui-shades) {
+.oaui-chart figcaption :is(.oaui-mark, .oaui-web) {
   margin-inline-start: auto;
 }
-.oaui-chart figcaption .oaui-shades ~ :is(.oaui-mark, .oaui-web) {
+.oaui-chart figcaption:has(.oaui-mark) .oaui-web {
   margin-inline-start: 0;
 }
-/* The colours of a heat map, from the least to the most. They are mixed as in `colorsOf`. */
+/* The colours of a heat map, from the least to the most. They are mixed as in `colorsOf`. They stand at the end of what is
+   free, and get shorter where it is narrow, so that all of it stays on one line. */
 .oaui-shades {
-  display: flex;
+  flex: var(--oaui-shades, 1 1 0);
+  display: grid;
+  grid-template-columns: auto minmax(2.5em, 5.5em) auto;
+  justify-content: end;
   align-items: center;
   gap: 0.5em;
   padding-inline-start: 0.6em;
@@ -605,7 +611,6 @@ ol.oaui-list {
   --below: var(--color-data-categorical-orange);
   --deep: color-mix(in srgb, var(--color-text-primary) 38%, var(--above));
   --deep-below: color-mix(in srgb, var(--color-text-primary) 38%, var(--below));
-  width: 5.5em;
   height: 0.6em;
   border-radius: 2px;
   background: linear-gradient(
@@ -633,14 +638,24 @@ ol.oaui-list {
     var(--deep)
   );
 }
-/* A chart that opens a panel puts its unit on the panel's title line. Both sizes of letters stand on the same ground. */
+/* A chart that opens a panel puts its unit on the panel's title line. Both sizes of letters stand on the same ground.
+   A long title leaves no room for it there (`title-line.ts`). Then it stands right below, closer to the title than to the picture. */
 .oaui-panel:not(:has(> .oaui-panel-head > span))
   > .oaui-panel-head
   + .oaui-panel-body
   > .oaui-chart:first-child
   > figcaption {
+  margin-top: calc(-1 * var(--spacing-2));
+}
+.oaui-panel:not(:has(> .oaui-panel-head > span))
+  > .oaui-panel-head
+  + .oaui-panel-body
+  > .oaui-chart:first-child
+  > figcaption:not([data-own-line]) {
   --oaui-title-line: calc(0.78 * var(--oaui-text) + 0.72em);
   align-self: flex-end;
+  padding-inline-start: 1em; /* the least that stays free beside the title */
+  --oaui-shades: none; /* how wide the words are is asked here, so nothing gets shorter */
   height: var(--oaui-title-line);
   margin-top: calc(-1 * (var(--spacing-3) + var(--oaui-title-line)));
 }

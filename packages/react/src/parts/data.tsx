@@ -1,7 +1,7 @@
 import { Badge as AxBadge } from '@astryxdesign/core/Badge'
 import { ProgressBar } from '@astryxdesign/core/ProgressBar'
 import { Skeleton } from '@astryxdesign/core/Skeleton'
-import { type CSSProperties, lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, lazy, type ReactNode, Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { colorsBetween, type Grid, gridOf, nameIn } from '../chart-grid.ts'
 import type { Off } from '../chart-legend.ts'
 import { anythingIn, howIn, withRoom } from '../chart-parts.ts'
@@ -9,6 +9,7 @@ import { digitsIn, type How } from '../chart-together.ts'
 import { type PartExtras, useFormat, useSurface, useWords } from '../context.ts'
 import { areYears, aroundNumber, isYear } from '../format.ts'
 import { isMeasured, nextOrder, type Order, sorted } from '../order.ts'
+import { useTitleLine } from '../title-line.ts'
 import type { ChartProps } from './chart.tsx'
 import { withFormulas } from './formula.tsx'
 import type { GraphProps } from './graph.tsx'
@@ -100,6 +101,13 @@ function Shades({ cells, alone, how }: Grid) {
   )
 }
 
+/** What is said above a chart: its title, its unit, and where the numbers come from. */
+function Caption({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLElement>(null)
+  useTitleLine(box)
+  return <figcaption ref={box}>{children}</figcaption>
+}
+
 /** What becomes of the rows. With `low`, `drawn` is not what was asked for, see `withRoom`. */
 interface Shown {
   drawn: Pick<ChartProps, 'type' | 'group'> & { low?: boolean }
@@ -142,8 +150,8 @@ export function Chart({ type = 'column', ...rest }: ChartProps & PartExtras) {
       data-height={height}
       style={type === 'heatmap' && rows.current ? ({ '--oaui-rows': rows.current } as CSSProperties) : undefined}>
       {title || unit || how || attention || grid?.cells.length ? (
-        <figcaption>
-          {withFormulas(title)}
+        <Caption>
+          {title ? <span>{withFormulas(title)}</span> : null}
           {unit || how ? (
             <span className="oaui-dim">
               {[unit && words.in(unit), how && words.together(how)].filter(Boolean).join(' · ')}
@@ -151,7 +159,7 @@ export function Chart({ type = 'column', ...rest }: ChartProps & PartExtras) {
           ) : null}
           {grid?.cells.length ? <Shades {...grid} /> : null}
           <OriginMark meta={$meta?.data} also={$meta} />
-        </figcaption>
+        </Caption>
       ) : null}
       <div className="oaui-chart-body">
         {$error ? (
@@ -183,10 +191,10 @@ export function Graph(props: GraphProps & PartExtras) {
   return (
     <figure className="oaui-chart oaui-graph" data-height={props.height ?? 'md'}>
       {title || meta?.origin === 'literal' || pagesIn(meta).length ? (
-        <figcaption>
-          {withFormulas(title)}
+        <Caption>
+          {title ? <span>{withFormulas(title)}</span> : null}
           <OriginMark meta={meta?.origin === 'literal' ? undefined : meta} also={$meta} />
-        </figcaption>
+        </Caption>
       ) : null}
       {$error ? (
         <div className="oaui-problem">{$error}</div>
