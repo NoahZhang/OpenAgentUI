@@ -3,6 +3,7 @@ import { ProgressBar } from '@astryxdesign/core/ProgressBar'
 import { Skeleton } from '@astryxdesign/core/Skeleton'
 import { type CSSProperties, lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { colorsBetween, type Grid, gridOf, nameIn } from '../chart-grid.ts'
+import type { Off } from '../chart-legend.ts'
 import { howIn } from '../chart-parts.ts'
 import { digitsIn, type How } from '../chart-together.ts'
 import { type PartExtras, useFormat, useSurface, useWords } from '../context.ts'
@@ -117,6 +118,8 @@ export function Chart({ type = 'column', ...rest }: ChartProps & PartExtras) {
   // While new rows are on their way, the page below does not jump.
   const rows = useRef(0)
   if (grid) rows.current = grid.rows.length
+  // Nor does the legend forget what is switched off. The drawing is gone meanwhile, so it cannot remember that itself.
+  const [off] = useState<Off>(() => ({ names: new Set() }))
   // A scatter has two units, and says them on its axes.
   const measure = grid ? grid.value : typeof y === 'string' ? y : undefined
   const unit = type === 'scatter' ? undefined : (props.unit ?? (measure && field(measure)?.unit))
@@ -150,7 +153,7 @@ export function Chart({ type = 'column', ...rest }: ChartProps & PartExtras) {
           <div className="oaui-problem">{words.noData}</div>
         ) : (
           <Suspense fallback={<Skeleton height="100%" />}>
-            <ChartBody {...props} />
+            <ChartBody {...props} off={off} />
           </Suspense>
         )}
       </div>

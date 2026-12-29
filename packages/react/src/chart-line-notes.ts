@@ -4,6 +4,7 @@
  * below the other, in the order of the lines. And where several points have the highest number, one note is enough.
  */
 import { cornerOf, type Point } from './chart-areas.ts'
+import { type Off, someOff } from './chart-legend.ts'
 import { AWAY, PAD, TALL } from './chart-note-column.ts'
 import { legendGoes, type Margin, placesFor } from './chart-note-places.ts'
 import { pictureOf } from './chart-notes.ts'
@@ -89,6 +90,7 @@ export interface Ends {
   layers?: readonly string[]
   /** The colour behind the chart. */
   behind: string
+  off?: Off
 }
 
 /**
@@ -98,7 +100,7 @@ export interface Ends {
  * away the legend.
  */
 export function endsBeside(options: any, about: Ends, size: Box, letter: number, wide: Ruler): number | undefined {
-  const { times, beside, layers, behind } = about
+  const { times, beside, layers, behind, off } = about
   const notes: { label: any; group: string; at: number }[] = (options.children ?? [])
     .filter((part: any) => typeof part.type === 'function' && part.labels?.length)
     .map(({ labels, data: [{ group, time }] }: any) => ({ label: labels[0], group, at: times.indexOf(time) }))
@@ -162,7 +164,7 @@ export function endsBeside(options: any, about: Ends, size: Box, letter: number,
   const legends = [options, ...options.children].filter((part) => part.legend?.color)
   const atEnd = columns[0].at === end
   // Half a name needs the whole one in the legend.
-  if (legends.length && atEnd && whole) {
+  if (legends.length && atEnd && whole && !(off && someOff(names, off))) {
     const counts = columns.map(({ labels }) => labels.length)
     const long = beside > 0 && wide(String(times[end])) / 2 > away
     const x = size.width - margin + away

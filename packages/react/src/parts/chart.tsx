@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { openAround } from '../chart-around.ts'
 import { numbersApart, type Pen } from '../chart-columns.ts'
 import { axesOf, type Cell, colorsOf, gridOf, nameIn, num, roomInGrid, rowsIn, text } from '../chart-grid.ts'
+import { keepOff, type Off, someOff } from '../chart-legend.ts'
 import { endsBeside, notesOnLines } from '../chart-line-notes.ts'
 import { type Bottom, type Names, namesBelow } from '../chart-names.ts'
 import { notesApart } from '../chart-notes.ts'
@@ -189,9 +190,10 @@ function penFor(look: Look): Pen {
 
 /**
  * Names sit around a ring. The library makes the ring as large as its box and then pushes the names
- * back over their own lines, so measure them first and leave them the room. Where there is none, use a legend.
+ * back over their own lines, so measure them first and leave them the room. Where there is none, or something is switched
+ * off, use a legend.
  */
-function roomForNames(options: any, ring: any, look: Look, size: Box) {
+function roomForNames(options: any, ring: any, look: Look, size: Box, off: Off) {
   const theirs = ring.labels?.[0]?.text
   if (typeof theirs !== 'function' || !Array.isArray(ring.data)) return
   const say = (d: Row) => String(theirs(d)).replace(': ', ' ')
@@ -199,7 +201,8 @@ function roomForNames(options: any, ring: any, look: Look, size: Box) {
   const line = { connectorLength: 8, connectorLength2: 8, connectorDistance: 4 }
   const side = Math.ceil(Math.max(...[...names.values()].map(ruler(look)))) + 26
   const above = Math.ceil(look.fontSize * 1.8)
-  if (Math.min(size.width - 2 * side, size.height - 2 * above) >= Math.min(size.width, size.height) * 0.5) {
+  const fits = Math.min(size.width - 2 * side, size.height - 2 * above) >= Math.min(size.width, size.height) * 0.5
+  if (fits && !someOff(names.keys(), off)) {
     // In two columns the names step aside for each other. Around the ring, the ones that touch are left out.
     Object.assign(ring.labels[0], line, { text: say, position: 'spider', transform: [] })
     // The engine keeps a fifth of the radius free for names. They have their own room now.
@@ -545,7 +548,7 @@ function dotsAlone(options: any, points: readonly Row[], look: Look) {
 }
 
 /** Small corrections to how the library lays charts out. A single mark sits in `children`, a view holds its own axes. */
-function tighten(options: any, look: Look, size: Box, format: Format, drawing: Drawing) {
+function tighten(options: any, look: Look, size: Box, format: Format, drawing: Drawing, off: Off) {
   const { type, annotations, times = [], layers } = drawing
   const parts: any[] = [options, ...(options.children ?? [])]
   const axes = parts.map((part) => part.axis).filter((axis) => axis && typeof axis === 'object')
@@ -586,7 +589,7 @@ function tighten(options: any, look: Look, size: Box, format: Format, drawing: D
     for (const part of parts) {
       part.legend = false
       if (part.style?.stroke) part.style = { ...part.style, stroke: look.colorBackground }
-      if (part.labels) roomForNames(options, part, look, size)
+      if (part.labels) roomForNames(options, part, look, size, off)
     }
   if (type === 'column' || type === 'bar') {
     boxOnColumns(options)
@@ -628,7 +631,7 @@ function tighten(options: any, look: Look, size: Box, format: Format, drawing: D
       options.marginRight =
         endsBeside(
           options,
-          { times, beside, layers, behind: look.colorBackground },
+          { times, beside, layers, behind: look.colorBackground, off },
           size,
           look.fontSize,
           ruler(look),
@@ -714,7 +717,7 @@ type Look = ReturnType<typeof themeFrom>['tokens']
 /** Charts are drawn before they come into sight, at least this far from it, in the page and in boxes that scroll. */
 const AHEAD = '300px'
 
-export default function ChartBody(props: ChartProps) {
+export default function ChartBody(props: ChartProps & { off: Off }) {
   const box = useRef<HTMLDivElement>(null)
   const field = useField(props.$meta?.data)
   const format = useFormat()
@@ -756,6 +759,7 @@ export default function ChartBody(props: ChartProps) {
     /** Whether the picture is behind, or not there yet. */
     let stale = true
     let size: string | undefined
+    const { off } = props // it is always the same
     const draw = () => {
       clearTimeout(timer)
       timer = undefined
@@ -799,7 +803,7 @@ export default function ChartBody(props: ChartProps) {
               const lying = current.current.type === 'bar'
               drawPiles(options, piles, lying, look!.tokens, { width, height }, said, format, mouse)
             }
-            tighten(options, look!.tokens, { width, height }, format, drawing)
+            tighten(options, look!.tokens, { width, height }, format, drawing, off)
             if (current.current.type === 'heatmap')
               onGrid(options, current.current as never, look!.tokens, { width, height }, words.current, format)
             const { type, made, times, filled, levels } = drawing
@@ -813,6 +817,7 @@ export default function ChartBody(props: ChartProps) {
               if (filled || made?.length) sayHowAround(options, items, say.together)
             } else if (made?.length) sayHow(options, say.together, times && items)
             if (levels) boxOnCurves(options, levels)
+            keepOff(g2 as never, options, off)
             g2.options(options)
             g2.on('afterpaint', () => g2.getContext().views?.forEach((view) => numbersBeside(view.scale.y, format)))
             const placed = new WeakSet()

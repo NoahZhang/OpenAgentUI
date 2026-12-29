@@ -473,6 +473,9 @@ test('a legend goes if notes have no room because of it, and if they say all tha
   // Only the legend has the whole name.
   const [first, ...others] = ends(15)
   assert.deepEqual(legend([{ ...first, group: 'A line whose name is much too long' }, ...others]), there)
+  // Without it, nobody could switch on again what is off.
+  const without = (name: string) => legend(ends(15), { off: { names: new Set([name]) } })
+  assert.deepEqual([without('line 3'), without('another one')], [there, false])
   // No line goes on to the end of the axis, so there is no room for notes beside the plot.
   assert.deepEqual(legend(ends(15), { times: [...WEEK, 'Next week'] }), there)
   // Notes that stand in the plot may have to move beside it. There has to be room for the longest of them.
