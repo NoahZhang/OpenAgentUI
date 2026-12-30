@@ -181,4 +181,4 @@ SEARCH 下面的文字必须在原文里正好出现一次。在聊天里可以�
 | `elements` | 一个界面 2000 个元素        | 多出来的不画，并报错       |
 | `output`   | 一个属性 400 万个字符       | 这个属性报错               |
 
-函数互相调用得太深也会被停下。要改这些限制，把同样的 `limits` 交给 `Conversation` 和 `useConversation` 或 `useChat`；只画回答的，交给 `GeneratedUI`。
+函数互相调用得太深也会被停下。计算途中一次不超过 1 秒的停顿不算时间，因为那通常是电脑自己卡住了。要改这些限制，把同样的 `limits` 交给 `Conversation` 和 `useConversation` 或 `useChat`；只画回答的，交给 `GeneratedUI`。

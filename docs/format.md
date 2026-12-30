@@ -181,4 +181,4 @@ The text under SEARCH has to be there exactly once. In a chat it may be from any
 | `elements` | 2,000 in one interface              | The rest is not drawn, with an error             |
 | `output`   | 4,000,000 characters for one prop   | That prop gives an error                         |
 
-Functions that call each other too deeply are stopped as well. To change the limits, give the same `limits` to `Conversation` and to `useConversation` or `useChat`, or to `GeneratedUI`.
+Functions that call each other too deeply are stopped as well. One pause of up to a second does not count, because then it is usually the computer that stood still. To change the limits, give the same `limits` to `Conversation` and to `useConversation` or `useChat`, or to `GeneratedUI`.

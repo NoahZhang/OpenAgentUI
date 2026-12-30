@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { checkDocument, defineCatalog, type UiStore } from '../src/index.ts'
+import { checkDocument, DEFAULT_LIMITS, defineCatalog, loadEngine, type UiStore } from '../src/index.ts'
+import { timeByWork } from './clock.ts'
 import { harness } from './helpers.ts'
 
 /** Each of these tries to get out. None may show anything but a dash, a refusal or nothing. */
@@ -86,7 +87,8 @@ rows[0].gdp = 1
   assert.match(bad.diagnostics[0].message, /copy it first/)
 })
 
-test('endless work is stopped and the rest still draws', () => {
+test('endless work is stopped and the rest still draws', (t) => {
+  timeByWork(t.mock)
   for (const loop of [
     `<script>\nconst f = () => f()\nconst x = f()\n</script>`,
     `<script>\nfunction spin() { for (;;) {} }\nconst x = spin()\n</script>`,
@@ -103,6 +105,79 @@ test('endless work is stopped and the rest still draws', () => {
       loop,
     )
   }
+})
+
+test('after a few endless parts there is less time for the others, and what is fine still draws', (t) => {
+  timeByWork(t.mock)
+  const h = harness()
+  const start = performance.now()
+  h.run(`正文\n\n${'{(() => { for (;;) {} })()}\n\n'.repeat(8)}{1 + 2}`)
+  assert.equal(h.store.text(), '正文3')
+  // It is worked out twice, each time with 250 ms for three of them and 25 ms for the other five.
+  const took = performance.now() - start
+  assert.ok(took > 1750 && took < 1850, String(took))
+})
+
+test('endless work is stopped by the real clock as well', () => {
+  const h = harness()
+  h.run('<script>\nfunction spin() { for (;;) {} }\nconst x = spin()\n</script>\n\n{x}')
+  assert.deepEqual(
+    h.diagnostics.map((d) => d.message),
+    ['script: This takes too long'],
+  )
+})
+
+test('an endless answer to a click is stopped as well, and the next click works', (t) => {
+  timeByWork(t.mock)
+  const h = harness()
+  h.run(`<script>
+const [n, setN] = useState(1)
+</script>
+
+<Button onClick={() => { dispatch('focus', { name: 'x' }); for (;;) {} }}>甲</Button><Button onClick={() => setN(2)}>乙</Button>{n}`)
+  h.fire('Button', 'onClick')
+  assert.deepEqual(
+    h.diagnostics.map((d) => d.message),
+    ['This takes too long'],
+  )
+  assert.deepEqual(h.actions, [])
+  h.fire('Button', 'onClick', [], 1)
+  assert.equal(h.store.text(), '甲乙2')
+})
+
+test('taking in a program has an end as well', async (t) => {
+  const engine = await loadEngine()
+  timeByWork(t.mock)
+  const sandbox = engine.open({ limits: DEFAULT_LIMITS, locale: 'en', sources: [], actions: [] })
+  assert.equal(sandbox.load('for (;;) {}'), 'interrupted')
+  assert.equal(sandbox.load('1 + 1'), null)
+})
+
+test('a computer that stands still for a moment is not held against a program, whenever it is', (t) => {
+  const draw = (pause: number) => {
+    let now = 0
+    let looks = 0
+    const clock = t.mock.method(performance, 'now', () => (now += ++looks === pause ? 800 : 1))
+    const h = harness()
+    h.run(`<script>
+const [n, setN] = useState(0)
+const work = () => {
+  let sum = 0
+  for (let i = 0; i < 1e5; i++) sum += i % 2
+  return sum
+}
+const first = work()
+</script>
+
+<Button onClick={() => setN(work())}>甲</Button>{first + n}`)
+    h.fire('Button', 'onClick')
+    clock.mock.restore()
+    return { text: h.store.text(), problems: h.diagnostics, looks }
+  }
+  const { looks } = draw(0)
+  assert.ok(looks > 40)
+  for (let at = 0; at <= looks; at++)
+    assert.deepEqual(draw(at), { text: '甲100000', problems: [], looks }, `look ${at}`)
 })
 
 test('random numbers cannot pose as data', () => {
@@ -199,7 +274,8 @@ test('nothing can leave through an address', async () => {
   assert.deepEqual(addresses(store), ['https://example.com/ada', '/people/3', 'https://example.com/ada'])
 })
 
-test('as many rows as a request may bring can be worked with', () => {
+test('as many rows as a request may bring can be worked with', (t) => {
+  timeByWork(t.mock)
   const rows = Array.from({ length: 5000 }, (_, i) => ({
     name: 'n' + (i % 40),
     gdp: i % 1000,

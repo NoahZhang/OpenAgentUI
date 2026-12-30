@@ -7,6 +7,9 @@ import { checkDocument, compile, defineCatalog, type Page, toJavaScript } from '
 import { cityCatalog } from '../examples/city/shared/catalog.ts'
 import { sampleCity } from '../examples/city/shared/sample/data.ts'
 import { SAMPLES } from '../examples/playground/src/samples/index.ts'
+import { timeByWork } from '../packages/core/test/clock.ts'
+
+timeByWork()
 
 const ROOT = join(import.meta.dirname, '..')
 const read = (file: string) => readFileSync(join(ROOT, file), 'utf8')

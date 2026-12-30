@@ -9,6 +9,7 @@ import {
   toJavaScript,
   UiStore,
 } from '../src/index.ts'
+import { timeByWork } from './clock.ts'
 import { allNodes, catalog, DISTRICTS, harness } from './helpers.ts'
 
 const S = (script: string, rest: string) =>
@@ -238,7 +239,9 @@ test('components of a program each keep their own state', () => {
   })
 })
 
-test('time goes on while something uses it, and stands still when told to', async () => {
+test('time goes on while something uses it, and stands still when told to', async (t) => {
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
   const store = new UiStore()
   const moving: boolean[] = []
   const { loadEngine } = await import('../src/index.ts')
@@ -256,22 +259,23 @@ test('time goes on while something uses it, and stands still when told to', asyn
     ).ops,
   )
   runtime.flush()
-  const t = () => Number(store.text().slice(1))
-  assert.deepEqual([t(), moving], [0, [true]])
-  await new Promise((r) => setTimeout(r, 40))
+  const shown = () => Number(store.text().slice(1))
+  assert.deepEqual([shown(), moving], [0, [true]])
+  now += 40
   runtime.frame()
-  const stopped = t()
-  assert.ok(stopped >= 0.03 && stopped < 1, String(stopped))
+  assert.equal(shown(), 0.04)
+  now += 5000 // nobody was looking, or the computer stood still
+  runtime.frame()
+  assert.equal(shown(), 0.04)
+  now += 10
   runtime.event(([...allNodes(store)].find((n) => n.type === 'Button').props.onClick as { $h: string }).$h, [])
   runtime.flush()
   assert.deepEqual(moving, [true, false])
-  // How long the click took says nothing but how fast the computer is.
-  const shown = t()
-  assert.ok(shown >= stopped, String(shown))
-  await new Promise((r) => setTimeout(r, 20))
+  assert.equal(shown(), 0.05)
+  now += 20
   runtime.frame()
   runtime.flush()
-  assert.equal(t(), shown, 'it stops at what was on screen')
+  assert.equal(shown(), 0.05, 'it stops at what was on screen')
   runtime.dispose()
 })
 
@@ -327,7 +331,8 @@ ${stats('rows[0].gdp')}`)
   assert.deepEqual(meta.value, { origin: 'data', from: ['District?{"where":{"name":"东湾区"}}'] })
 })
 
-test('a program too large to look through says nothing about origins instead of something wrong', () => {
+test('a program too large to look through says nothing about origins instead of something wrong', (t) => {
+  timeByWork(t.mock)
   const layers = Array.from({ length: 10 }, (_, i) => `const g${i + 1} = x => g${i}(x) + g${i}(x + 1)`)
   const steps = Array.from({ length: 30 }, (_, i) => `const s${i + 1} = g10(s${i}) % 7`)
   const h = harness()

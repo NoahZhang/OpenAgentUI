@@ -1,6 +1,7 @@
 import type { QuickJSContext, QuickJSHandle, QuickJSRuntime, QuickJSWASMModule } from 'quickjs-emscripten-core'
 import type { layout as Layout } from './layout.ts'
 import { PRELUDE } from './prelude.ts'
+import { Stopwatch } from './stopwatch.ts'
 import type { Json } from './types.ts'
 
 /**
@@ -10,7 +11,7 @@ import type { Json } from './types.ts'
  */
 
 export interface Limits {
-  /** Milliseconds for working everything out once, or for one event. */
+  /** Milliseconds for working everything out once, or for one event. A moment in which the computer stands still does not count. */
   time: number
   /** Bytes a program may use, with its data. */
   memory: number
@@ -137,7 +138,7 @@ export class Sandbox {
   private readonly vm: QuickJSContext
   private readonly api: QuickJSHandle
   private readonly limits: Limits
-  private deadline = Infinity
+  private readonly watch = new Stopwatch()
   private closed = false
 
   constructor(engine: Engine, rt: QuickJSRuntime, options: SandboxOptions) {
@@ -146,7 +147,7 @@ export class Sandbox {
     this.limits = options.limits
     rt.setMemoryLimit(options.limits.memory)
     rt.setMaxStackSize(STACK)
-    rt.setInterruptHandler(() => performance.now() > this.deadline)
+    rt.setInterruptHandler(() => this.watch.isOver())
     const vm = (this.vm = rt.newContext())
     const people = speak(options.locale)
     const host = vm.newObject()
@@ -179,9 +180,9 @@ export class Sandbox {
   /** Take in a program. Returns what is wrong with it, or null. */
   load(program: string): string | null {
     return this.engine.guard(() => {
-      this.deadline = Infinity
+      this.watch.start(Infinity)
       this.call('clear')
-      this.deadline = performance.now() + this.limits.time
+      this.watch.start(this.limits.time)
       const r = this.vm.evalCode(program, 'program.js')
       if (!r.error) {
         r.value.dispose()
@@ -206,16 +207,16 @@ export class Sandbox {
   /** Work everything out. What takes too long is left out, the rest goes on. */
   run(now: Now): Outcome {
     return this.engine.guard(() => {
-      this.deadline = Infinity
+      this.watch.start(Infinity)
       this.call('begin', JSON.stringify(now))
       for (let tries = 1; ; tries++) {
         // After a few of them there is not much time left for the others.
-        this.deadline = performance.now() + (tries <= 3 ? this.limits.time : this.limits.time / 10)
+        this.watch.start(tries <= 3 ? this.limits.time : this.limits.time / 10)
         try {
           return JSON.parse(this.call('go')) as Outcome
         } catch (err) {
           if (!(err instanceof Stopped) || tries > 200) throw err instanceof Stopped ? new Error(err.message) : err
-          this.deadline = Infinity
+          this.watch.start(Infinity)
           this.call('skip', tooMuch(err.message))
         }
       }
@@ -225,7 +226,7 @@ export class Sandbox {
   /** Let a handler answer an event. While a pointer only passes, it cannot ask for an action. */
   event(handler: number, args: unknown[], passing: boolean): { asked: [string, Json][]; error?: Failure } {
     return this.engine.guard(() => {
-      this.deadline = performance.now() + this.limits.time
+      this.watch.start(this.limits.time)
       try {
         return JSON.parse(this.call('event', handler, JSON.stringify(args), passing ? 1 : 0))
       } catch (err) {
@@ -263,7 +264,7 @@ export class Sandbox {
 
   private set(name: string, ...args: string[]) {
     this.engine.guard(() => {
-      this.deadline = Infinity // our own work, not the program's
+      this.watch.start(Infinity) // our own work, not the program's
       this.call(name, ...args)
     })
   }

@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { checkDocument, defineCatalog } from '@openagentui/core'
+import { timeByWork } from '../../../packages/core/test/clock.ts'
 import { SAMPLES } from '../src/samples/index.ts'
+
+timeByWork()
 
 for (const [language, { catalog, query, samples }] of Object.entries(SAMPLES))
   for (const { name, source, invented } of samples)

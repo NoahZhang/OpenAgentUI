@@ -11,11 +11,13 @@ import {
   UiSession,
   UiStore,
 } from '@openagentui/core'
+import { timeByWork } from '../../../packages/core/test/clock.ts'
 import { cityCatalog, type Kind } from '../shared/catalog.ts'
 import { sampleCity } from '../shared/sample/data.ts'
 
 const engine = await loadEngine()
 await loadLayout()
+timeByWork()
 
 /** Everything that is drawn, from the top. */
 export function* walk(store: UiStore, id = 'root'): Generator<UiNode> {

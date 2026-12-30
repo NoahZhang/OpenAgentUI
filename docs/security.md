@@ -20,7 +20,7 @@ We assume that the model may write anything: by mistake, because somebody asked 
 
 **Send data away through an address.** Links and pictures only take addresses that the model wrote as fixed text (links) or that are in your data as they are. An address put together from data is refused. Links open only after a click, in a new tab, without a way back to your page.
 
-**Block the page.** One calculation may take 250 milliseconds, 64 MB of memory and 2,000 elements. What goes beyond is stopped, and the rest goes on. If the engine itself gets stuck, it is replaced.
+**Block the page.** One calculation may take 250 milliseconds, 64 MB of memory and 2,000 elements. What goes beyond is stopped, and the rest goes on. One pause of up to a second does not count, because then it is usually the computer that stood still. If the engine itself gets stuck, it is replaced.
 
 **Pass off an invented number as data.** Numbers without a source are marked, and numbers from the web are looked up on the page they are said to be from. This finds what is made up. It does not find what is misunderstood: a real number can still stand under the wrong heading. Let people look at the source of whatever matters.
 

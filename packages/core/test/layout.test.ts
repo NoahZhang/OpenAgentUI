@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { checkDocument, compile, defineCatalog, type PropMeta } from '../src/index.ts'
+import { checkDocument, compile, defineCatalog, loadLayout, type PropMeta } from '../src/index.ts'
 import {
   type Layout,
   type LayoutKind,
@@ -330,7 +330,7 @@ test('the part that needs layout() waits for it like for data', async () => {
   const h = harness()
   h.runtime.apply(compile('Text\n\n{layout([1, 2], [[1, 2]]).height}', catalog).ops)
   h.runtime.flush()
-  await new Promise((r) => setTimeout(r, 300))
+  await loadLayout()
   h.runtime.flush()
   assert.match(h.store.text(), /Text120/)
 })

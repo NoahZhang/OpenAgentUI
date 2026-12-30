@@ -676,10 +676,11 @@ test('the connection ends when nobody listens any more, and a later listener get
 
 test('pages from elsewhere are turned away, and other paths are left to whoever serves them', async () => {
   const { server, port } = await shop()
-  const attempt = (path: string, origin?: string) =>
+  // Silence is only expected from the last one. The others have time to answer, also on a busy computer.
+  const attempt = (path: string, origin?: string, ms = 4000) =>
     new Promise<string>((done) => {
       const c = new Client(`ws://127.0.0.1:${port}${path}`, { origin })
-      const timer = setTimeout(() => (c.terminate(), done('silent')), 200)
+      const timer = setTimeout(() => (c.terminate(), done('silent')), ms)
       c.on('open', () => (clearTimeout(timer), c.close(), done('open')))
       c.on('error', (e) => (clearTimeout(timer), done(e.message)))
     })
@@ -688,7 +689,7 @@ test('pages from elsewhere are turned away, and other paths are left to whoever 
   assert.match(await attempt('/ws', 'https://evil.example'), /403/)
   assert.match(await attempt('/hmr'), /404/)
   server.on('upgrade', () => {}) // a dev server, say
-  assert.equal(await attempt('/hmr'), 'silent')
+  assert.equal(await attempt('/hmr', undefined, 200), 'silent')
 })
 
 test('nonsense on the socket is ignored', async () => {
@@ -779,6 +780,7 @@ test('what a page finds wrong reaches the model through a socket, unless there i
     await until(() => finished === n)
     await talk.settled()
   }
+  await until(() => asked.length > 2)
   assert.equal(asked.length, 3)
   assert.match(asked[2], /^- wrong in 2$/m)
 })

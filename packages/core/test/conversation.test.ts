@@ -444,7 +444,7 @@ test('history is written in order and read back', async () => {
   talk.ask('二')
   await settled(s, 2)
   talk.undo()
-  await tick(60)
+  await talk.saved()
   assert.deepEqual(log, ['add 1 一 District', 'add 2 二 ', 'undo 2'])
 
   kept.push({ ask: '一', source: DOC, by: 'model' })
