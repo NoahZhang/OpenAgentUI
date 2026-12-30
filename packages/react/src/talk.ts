@@ -27,6 +27,8 @@ export interface Answer {
   lookups: readonly string[]
   /** What data it reads that was not there before, as people call it. Known while there is nothing to see yet. */
   reads: readonly string[]
+  /** What the model thought, where the conversation lets people read it. Plain text, and somebody else's. */
+  thoughts: string
 }
 
 /** A question in a chat, with its answer. */
@@ -47,6 +49,14 @@ export interface ChatMessage {
   lookups: readonly string[]
   /** What data it reads, as people call it. Known while there is nothing to see yet. */
   reads: readonly string[]
+  /**
+   * What the model thought before it wrote, where the conversation lets people read it. Plain text. It is not kept
+   * with the answer, so it is gone when the page is opened again.
+   */
+  thoughts: string
+  /** Times from performance.now(): of the question, and of the first word of the answer. Only of what was asked since the page was opened. */
+  startedAt?: number
+  firstAt?: number
   /** Why there is no answer, or only part of one. */
   failed?: string
 }
@@ -87,6 +97,9 @@ export interface TalkOptions {
   words?: { stopped?: string; missed?: string }
 }
 
+/** Milliseconds between two looks at what is being thought. Every word would be more than anybody can read. */
+const THOUGHTS = 80
+
 const START: TalkState = {
   phase: 'connecting',
   doing: null,
@@ -114,6 +127,9 @@ export class Talk {
   /** Updates drawn for the current answer so far. */
   updates = 0
   options: TalkOptions
+  /** What was thought for the current answer so far. The state hears of it now and then. */
+  private thoughts = ''
+  private later: ReturnType<typeof setTimeout> | undefined
   private state = START
   private readonly port: ConversationPort
   private readonly listeners = new Set<() => void>()
@@ -227,10 +243,13 @@ export class Talk {
     if (step.pages?.length) surface.setPages(step.pages)
     surface.write(step.source)
     const { ask, by, source, pages = [] } = step
-    return { number, ask, by, source, pages, surface, live: false, lookups: [], reads: [] }
+    return { number, ask, by, source, pages, surface, live: false, lookups: [], reads: [], thoughts: '' }
   }
 
   private close() {
+    this.thoughts = ''
+    clearTimeout(this.later)
+    this.later = undefined
     for (const m of new Set([...this.before, ...this.state.messages])) m.surface.close()
     this.state.surface?.close()
     this.before = []
@@ -242,9 +261,27 @@ export class Talk {
     return this.state.messages.map((m) => (m.live ? { ...m, ...change } : m))
   }
 
+  /** Tells of what was thought since the last time. */
+  private think() {
+    clearTimeout(this.later)
+    this.later = undefined
+    const { thoughts } = this
+    const { answer } = this.state
+    if (answer && answer.thoughts !== thoughts)
+      this.set({ answer: { ...answer, thoughts }, messages: this.live({ thoughts }) })
+  }
+
   // --- What the conversation says -------------------------------------------------------
 
   private hear(e: ConversationEvent) {
+    if (e.t === 'thought') {
+      this.thoughts += e.delta
+      // The first of it at once: until then nothing happens on the page.
+      if (this.thoughts === e.delta) return this.think()
+      this.later ??= setTimeout(() => this.think(), THOUGHTS)
+      return
+    }
+    if (this.later) this.think() // it was thought before whatever comes now
     const { state } = this
     const answer = (change: Partial<Answer>) => (state.answer ? { ...state.answer, ...change } : null)
     switch (e.t) {
@@ -273,32 +310,34 @@ export class Talk {
         return this.set({ open: e.open, app: e.app })
       case 'begin': {
         this.text = ''
+        this.thoughts = ''
         this.program = []
         this.updates = 0
         this.asked = null
         this.before = state.messages.filter((m) => m.source !== undefined)
         for (const m of state.messages) if (m.source === undefined) m.surface.close()
         const { number, ask, by } = e
+        const fresh = { ask, by, startedAt: performance.now(), lookups: [], reads: [], thoughts: '' }
         return this.set({
           phase: 'thinking',
           doing: null,
           notice: null,
           unanswered: null,
-          answer: { ask, by, startedAt: performance.now(), lookups: [], reads: [] },
+          answer: fresh,
           messages: this.chat
-            ? [
-                ...this.before.slice(0, number - 1),
-                { number, ask, by, pages: [], surface: this.open(), live: true, lookups: [], reads: [] },
-              ]
+            ? [...this.before.slice(0, number - 1), { ...fresh, number, pages: [], surface: this.open(), live: true }]
             : [],
         })
       }
       case 'text': {
         const first = this.text === ''
         this.text += e.delta
-        if (state.phase !== 'writing')
-          this.set({ phase: 'writing', ...(first ? { answer: answer({ firstAt: performance.now() }) } : {}) })
-        return
+        if (state.phase === 'writing') return
+        const firstAt = performance.now()
+        return this.set({
+          phase: 'writing',
+          ...(first ? { answer: answer({ firstAt }), messages: this.live({ firstAt }) } : {}),
+        })
       }
       case 'program':
         if (e.fresh) this.program = [...e.ops]

@@ -71,6 +71,29 @@ test('a model answer that breaks is repaired once and stored as repaired', async
   assert.deepEqual(back.steps(), chat.steps())
 })
 
+test('whoever waits can read what the model thinks, and nobody can later', async () => {
+  const write: Writer = async function* () {
+    yield { thought: 'They only ' }
+    yield { thought: 'say hello.' }
+    yield '## Hello\n'
+  }
+  const dir = await folder()
+  const name = `${unique}-thoughts`
+  const city = await start(settings(dir), { write })
+  const chat = visit(city, name)
+  chat.port.ask('Hello')
+  await chat.finished()
+  const thoughts = chat.events.flatMap((e) => (e.t === 'thought' ? e.delta : []))
+  assert.equal(thoughts.join(''), 'They only say hello.')
+  assert.equal(chat.steps()[0].source, '## Hello\n')
+  await city.close()
+
+  const back = visit(await start(settings(dir)), name)
+  await until(() => back.events.length > 0)
+  assert.deepEqual(back.steps(), chat.steps())
+  assert.doesNotMatch(JSON.stringify(back.events), /They only/)
+})
+
 test('an answer that never comes to an end holds up nobody, and is repaired', async () => {
   const good = '## Every company, sorted\n'
   const endless = `${good}
@@ -426,7 +449,7 @@ test('the environment describes one service, and a protocol that nobody knows is
 // --- Setting up a model on screen ------------------------------------------------------------
 
 /** A model service that knows one key, and both protocols. Remembers what it was sent. */
-async function service(key: string, says = '## Hello\n') {
+async function service(key: string, says = '## Hello\n', thinks?: string) {
   const seen: { path: string; key?: string; body: any }[] = []
   const server = createServer(async (request, response) => {
     let raw = ''
@@ -438,7 +461,8 @@ async function service(key: string, says = '## Hello\n') {
         .writeHead(401, { 'content-type': 'application/json' })
         .end(`{"error":{"message":"your key ${got} is wrong"}}`)
     response.writeHead(200, { 'content-type': 'text/event-stream' })
-    response.end(request.url === '/v1/messages' ? message(says) : completion({ content: says }))
+    const delta = { content: says, reasoning_content: thinks }
+    response.end(request.url === '/v1/messages' ? message(says) : completion(delta))
   })
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
   cleanup.push(() => new Promise((r) => server.close(r)))
@@ -517,6 +541,15 @@ for (const use of PROTOCOLS)
     const without = await call(again, '/api/settings', { ...other, forget: true })
     assert.equal(without.body.services[use].key, null)
   })
+
+test('a model that only thinks and says nothing does not count as connected', async () => {
+  const api = await service('the-key', '', 'They want to hear one word.')
+  const city = await start(settings(await folder()))
+  const form = { use: 'openai', baseURL: api.baseURL, model: 'm', key: 'the-key' }
+  const { body } = await call(city, '/api/settings/test', form)
+  assert.deepEqual([body.ok, /They want/.test(JSON.stringify(body))], [false, false])
+  assert.match(body.message, /did not answer/)
+})
 
 test('a saved key never goes to another address', async () => {
   const dir = await folder()

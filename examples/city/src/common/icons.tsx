@@ -39,5 +39,6 @@ export const ICONS = {
   settings: icon(<path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5" />),
   stop: icon(<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" />),
   trash: icon(<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" />),
+  unfold: icon(<path d="M6 9.5l6 6 6-6" />),
   undo: icon(<path d="M8.5 5L4 9.5 8.5 14M4 9.5h10.5a5.25 5.25 0 0 1 0 10.5H9" />),
 }

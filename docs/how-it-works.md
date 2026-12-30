@@ -14,7 +14,7 @@ model ──text──▶ compiler ──JavaScript──▶ QuickJS ──chang
 
 ### 1. The model writes
 
-[The format](format.md) is close to what models write anyway: Markdown and JSX. If there is a web search, the model looks things up first, and every page it finds gets a number that it has to quote.
+[The format](format.md) is close to what models write anyway: Markdown and JSX. If there is a web search, the model looks things up first, and every page it finds gets a number that it has to quote. What it thinks before it writes [can be shown](chat.md#while-the-model-thinks) to those who wait, and is never part of the document.
 
 ### 2. The compiler reads along ([`compiler.ts`](../packages/core/src/compiler.ts), [`emit.ts`](../packages/core/src/emit.ts))
 

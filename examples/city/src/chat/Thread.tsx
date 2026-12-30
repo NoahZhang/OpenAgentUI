@@ -77,7 +77,7 @@ export function Thread({
     if (chat.notice) setSaid(null)
   }, [chat.notice])
 
-  const { box, content, away, toEnd } = useFollowEnd()
+  const { box, content, away, toEnd, stay } = useFollowEnd()
   const ask = (text: string) => {
     if (!text.trim() || busy) return
     setSaid(null)
@@ -122,6 +122,7 @@ export function Thread({
               begun={m.live && chat.phase === 'writing'}
               onRetry={() => (m.failed ? chat.ask(m.ask, { search: online }) : chat.retry({ search: online }))}
               onEdit={(text) => chat.edit(m.number, text, { search: online })}
+              onRead={stay}
             />
           ))}
         </div>

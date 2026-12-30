@@ -69,20 +69,46 @@ export function Messages({ connection }: { connection: ConversationPort }) {
 | `open`       | Whether anything can be asked, or only the prepared questions                        |
 | `app`        | Whatever your server sends along: the name of the user, settings, the catalog itself |
 
-| In a message    | Meaning                                                             |
-| --------------- | ------------------------------------------------------------------- |
-| `number`, `ask` | Its place, counted from 1, and the question                         |
-| `surface`       | Draws the answer, while it is written and afterwards                |
-| `live`          | It is being written                                                 |
-| `source`        | The answer as it was written, once it is finished. Undefined before |
-| `pages`         | Web pages it refers to                                              |
-| `lookups`       | What was looked up for it                                           |
-| `reads`         | Which data it uses. Known before the first of it can be drawn       |
-| `failed`        | Why there is no answer                                              |
+| In a message           | Meaning                                                             |
+| ---------------------- | ------------------------------------------------------------------- |
+| `number`, `ask`        | Its place, counted from 1, and the question                         |
+| `surface`              | Draws the answer, while it is written and afterwards                |
+| `live`                 | It is being written                                                 |
+| `source`               | The answer as it was written, once it is finished. Undefined before |
+| `pages`                | Web pages it refers to                                              |
+| `lookups`              | What was looked up for it                                           |
+| `reads`                | Which data it uses. Known before the first of it can be drawn       |
+| `thoughts`             | [What the model thought](#while-the-model-thinks) before it wrote   |
+| `startedAt`, `firstAt` | When it was asked, and when the first word came                     |
+| `failed`               | Why there is no answer                                              |
 
 And what people can do: `ask(text)`, `stop()`, `retry()` for the last answer, `edit(number, text)` to change an earlier question, which replaces everything after it, and `undo()`.
 
 When people stop an answer halfway, what is there stays. When a new try at the last answer fails, the old one comes back. When a changed question fails, so does everything it was to replace.
+
+## While the model thinks
+
+Many models think before they write, some for a minute or longer. Until then there is nothing of the answer to see, and the page looks stuck. With `thoughts: true` in the `Conversation`, every message has in `thoughts` what the model thinks, while it does:
+
+```tsx
+import type { ChatMessage } from '@openagentui/react'
+
+export function Thoughts({ message }: { message: ChatMessage }) {
+  const { thoughts, live, firstAt } = message
+  if (!thoughts) return null
+  return (
+    <details open={live && firstAt === undefined}>
+      <summary>What it thought</summary>
+      <p style={{ whiteSpace: 'pre-wrap' }}>{thoughts}</p>
+    </details>
+  )
+}
+```
+
+- Show it as plain text, apart from the answer. Nothing in it was checked.
+- It is not kept. Whoever opens the page later only sees the answer.
+- It is off by default, because the model may [give something away](security.md#what-is-left-to-you) there.
+- Not every model [shows what it thinks](models.md#while-it-thinks). Then say at least how long it has been at it: `performance.now() - startedAt`. Answers from before the page was opened have no `startedAt` and no `firstAt`.
 
 ## The model knows what was set
 
@@ -110,6 +136,8 @@ export function Scroll({ children }: { children: ReactNode }) {
   )
 }
 ```
+
+There is also `stay()`, for when somebody opens something further up, such as what the model thought. The page then stays where it is, although there is more below.
 
 ## Many chats, kept for later
 

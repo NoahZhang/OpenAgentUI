@@ -1,4 +1,4 @@
-import { runTool, type Writer, WriterError } from '@openagentui/core'
+import { type Piece, runTool, type Writer, WriterError } from '@openagentui/core'
 import { post } from './http.ts'
 import { serviceWords } from './words.ts'
 
@@ -52,7 +52,7 @@ export function openaiWriter(options: OpenAIOptions): Writer {
         const unable = offer.length > 0 && err instanceof WriterError && /^Error: 4\d\d .*tool/i.test(String(err.cause))
         throw unable ? new WriterError(words.tools, { cause: err.cause }) : err
       })
-      const spoken = withoutThinking()
+      const apart = thinkingApart()
       const said = { content: '', reasoning_content: '' }
       const calls: { id: string; type: 'function'; function: { name: string; arguments: string } }[] = []
       let end: string | null = null
@@ -61,9 +61,11 @@ export function openaiWriter(options: OpenAIOptions): Writer {
           const choice = chunk.choices?.[0]
           const delta = choice?.delta ?? {}
           said.content += delta.content ?? ''
-          said.reasoning_content += delta.reasoning_content ?? '' // not for the screen
-          const text = delta.content ? spoken(delta.content) : ''
-          if (text) yield text
+          said.reasoning_content += delta.reasoning_content ?? ''
+          // The protocol has no word for thinking. Services use one of these two, or both with the same in them.
+          const thought = delta.reasoning_content || delta.reasoning
+          if (thought && typeof thought === 'string') yield { thought }
+          if (delta.content) yield* apart(delta.content)
           for (const part of delta.tool_calls ?? []) {
             // The name comes first, then the arguments bit by bit. Not everyone numbers their calls.
             const at = part.index ?? (part.function?.name ? calls.length : Math.max(0, calls.length - 1))
@@ -107,22 +109,30 @@ export function openaiWriter(options: OpenAIOptions): Writer {
 }
 
 /** Models served at home often put their thinking into the text, between <think> and </think>. */
-function withoutThinking(): (part: string) => string {
+function thinkingApart(): (part: string) => Piece[] {
+  const [open, close] = ['<think>', '</think>']
   let state: 'start' | 'thinking' | 'text' = 'start'
   let held = ''
   return (part) => {
-    if (state === 'text') return part
+    if (state === 'text') return [part]
     held += part
     if (state === 'start') {
       const start = held.trimStart()
-      if ('<think>'.startsWith(start)) return '' // too early to tell
-      state = start.startsWith('<think>') ? 'thinking' : 'text'
-      if (state === 'text') return held
+      if (open.startsWith(start)) return [] // too early to tell
+      state = start.startsWith(open) ? 'thinking' : 'text'
+      if (state === 'text') return [held]
+      held = start.slice(open.length)
     }
-    const end = held.indexOf('</think>')
-    if (end < 0) return ''
+    const end = held.indexOf(close)
+    let cut = end < 0 ? Math.max(0, held.length - close.length + 1) : end
+    if (end < 0) while (!close.startsWith(held.slice(cut))) cut++ // half of </think> waits for the rest of it
+    const thought = held.slice(0, cut)
+    held = held.slice(cut)
+    const pieces: Piece[] = thought ? [{ thought }] : []
+    if (end < 0) return pieces
     state = 'text'
-    return held.slice(end + '</think>'.length).trimStart()
+    const text = held.slice(close.length).trimStart()
+    return text ? [...pieces, text] : pieces
   }
 }
 

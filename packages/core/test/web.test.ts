@@ -9,6 +9,7 @@ import {
   defineCatalog,
   type FoundPage,
   type Page,
+  type Piece,
   Runtime,
   type Search,
   type Tool,
@@ -222,14 +223,14 @@ const search = (): Search & { asked: string[] } => {
   }
 }
 
-/** A model that calls tools: a list of [tool, input] or text. */
-function acting(...answers: (string | [name: string, input: object])[][]) {
+/** A model that calls tools: a list of [tool, input], or of what it writes and thinks. */
+function acting(...answers: (Piece | [name: string, input: object])[][]) {
   const calls: Parameters<Writer>[0][] = []
   const heard: string[] = []
   const write: Writer = async function* (input) {
     calls.push({ ...input, turns: structuredClone(input.turns) })
     for (const step of answers.shift() ?? []) {
-      if (typeof step === 'string') yield step
+      if (!Array.isArray(step)) yield step
       else heard.push(await input.tools!.find((t) => t.name === step[0])!.run(step[1], input.signal))
     }
   }
@@ -299,6 +300,26 @@ test('the model searches, writes, and what it used is kept with the answer', asy
   )
   const firstDrawn = events.findIndex((e) => e.t === 'program')
   assert.ok(events.findLastIndex((e) => e.t === 'doing') < firstDrawn)
+})
+
+test('what it thinks after a search is another thought, and does not stand in for the answer', async () => {
+  const model = acting([
+    { thought: 'I have to ' },
+    { thought: 'look that up.' },
+    ['web_search', { query: '甲市' }],
+    { thought: '\nThere it is: ' },
+    { thought: '5200.' },
+    '## 甲市 5200[^1]\n',
+  ])
+  const { talk, of } = start({ write: model.write, search: search(), thoughts: true })
+  talk.ask('旅游')
+  await talk.settled()
+  assert.deepEqual(
+    of('thought').map((e) => e.delta),
+    ['I have to ', 'look that up.', '\n\nThere it is: ', '5200.'],
+  )
+  assert.equal(talk.steps[0].source, '## 甲市 5200[^1]\n')
+  assert.equal(model.calls.length, 1, 'nothing to repair')
 })
 
 test('someone who joins later gets the pages, and undoing brings the earlier ones back', async () => {

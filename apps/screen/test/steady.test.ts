@@ -71,6 +71,13 @@ test('the last picture stays until there is something in the new scene', () => {
   assert.deepEqual(on.heard(), [panel], 'and from then on everything comes as it is written')
 })
 
+test('what is thought on the way to the next picture is heard at once', () => {
+  const on = stage()
+  const thought: ConversationEvent = { t: 'thought', delta: 'First the globe.' }
+  on.say(hello(1), begin, thought)
+  assert.deepEqual(on.heard(), [hello(1), begin, thought])
+})
+
 test('without a scene it shows once it is whole, and the model hears about it', () => {
   const on = stage()
   on.say(hello(0), begin, program([el('l', 'Left'), kids('root', 'l')], true, 4))

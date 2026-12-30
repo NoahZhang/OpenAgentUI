@@ -37,7 +37,7 @@ async function fakeApi(
   answer: (
     body: any,
     request: IncomingMessage,
-  ) => { status?: number; says?: string; text?: string[]; stop?: string; breaks?: 'off' | 'down' },
+  ) => { status?: number; says?: string; thinks?: string[]; text?: string[]; stop?: string; breaks?: 'off' | 'down' },
 ) {
   const server = createServer(async (request, response) => {
     let raw = ''
@@ -62,12 +62,16 @@ async function fakeApi(
         usage: { input_tokens: 1, output_tokens: 0 },
       },
     })
-    send({ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } })
-    send({ type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'not for the screen' } })
-    send({ type: 'content_block_stop', index: 0 })
-    send({ type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } })
+    let index = 0
+    for (const thinking of r.thinks ?? []) {
+      send({ type: 'content_block_start', index, content_block: { type: 'thinking', thinking: '', signature: '' } })
+      send({ type: 'content_block_delta', index, delta: { type: 'thinking_delta', thinking } })
+      send({ type: 'content_block_delta', index, delta: { type: 'signature_delta', signature: 'SIGNED' } })
+      send({ type: 'content_block_stop', index: index++ })
+    }
+    send({ type: 'content_block_start', index, content_block: { type: 'text', text: '' } })
     for (const text of r.text ?? []) {
-      send({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text } })
+      send({ type: 'content_block_delta', index, delta: { type: 'text_delta', text } })
       await tick(2)
     }
     if (r.breaks === 'off') return response.destroy()
@@ -75,7 +79,7 @@ async function fakeApi(
       send({ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } })
       return response.end()
     }
-    send({ type: 'content_block_stop', index: 1 })
+    send({ type: 'content_block_stop', index })
     send({
       type: 'message_delta',
       delta: { stop_reason: r.stop ?? 'end_turn', stop_sequence: null },
@@ -99,14 +103,14 @@ async function drain(write: Writer, signal = new AbortController().signal, tools
   }
 }
 
-test('the writer streams text, caches the instructions and leaves thinking out', async () => {
+test('the writer streams text, caches the instructions and keeps thinking apart', async () => {
   let seen: any
   const { baseURL } = await fakeApi((body, request) => {
     seen = { ...body, url: request.url, key: request.headers.authorization }
-    return { text: ['## 你', '好\n'] }
+    return { thinks: ['先想想', '再想想'], text: ['## 你', '好\n'] }
   })
   const r = await drain(anthropicWriter({ baseURL, key: 'test-key', model: 'm' }))
-  assert.deepEqual(r, { out: ['## 你', '好\n'], end: undefined })
+  assert.deepEqual(r, { out: [{ thought: '先想想' }, { thought: '\n\n再想想' }, '## 你', '好\n'], end: undefined })
   assert.deepEqual(seen, {
     url: '/v1/messages',
     key: 'Bearer test-key',
@@ -143,6 +147,33 @@ test('a service of the Anthropic protocol can be anywhere, and only gets the key
   }
   const same = { url: '/v1/messages', keys: [undefined, undefined], effort: { effort: 'high' } }
   assert.deepEqual(seen, [same, same, same])
+})
+
+test('a model that hides its thinking is asked to show it, and nobody else is', async () => {
+  const asked: unknown[] = []
+  const { baseURL } = await fakeApi(({ model, thinking }) => {
+    asked.push(thinking)
+    return { thinks: model === 'quick' ? [] : [thinking ? '先想想' : ''], text: ['好'] }
+  })
+  const ask = async (model: string) => (await drain(anthropicWriter({ baseURL, model }))).out
+  assert.deepEqual(await ask('quick'), ['好'])
+  assert.deepEqual(await ask('quick'), ['好'])
+  assert.deepEqual(await ask('slow'), ['好']) // that is how one finds out
+  // It thinks anyway, so this only changes what can be seen of it. The writer is another one, as in another chat.
+  assert.deepEqual(await ask('slow'), [{ thought: '先想想' }, '好'])
+  const show = { type: 'adaptive', display: 'summarized' }
+  assert.deepEqual(asked, [undefined, undefined, undefined, show])
+})
+
+test('a service that does not know the question about its thinking is not asked again', async () => {
+  const asked: unknown[] = []
+  const { client } = await fakeApi(({ thinking }) => {
+    asked.push(Boolean(thinking))
+    return thinking ? { status: 400, says: 'thinking: extra inputs are not permitted' } : { thinks: [''], text: ['好'] }
+  })
+  const write = anthropicWriter({ client, model: 'm' })
+  for (let i = 0; i < 3; i++) assert.deepEqual((await drain(write)).out, ['好'])
+  assert.deepEqual(asked, [false, true, false, false])
 })
 
 test('an answer that ran out of room says so', async () => {
@@ -195,7 +226,7 @@ async function chatApi(answer: (body: any, request: IncomingMessage, times: numb
 const chunk = (delta: object, end: string | null = null) =>
   `data: ${JSON.stringify({ object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: end }] })}\n\n`
 
-test('a service of the OpenAI protocol writes text, and its thinking stays off the screen', async () => {
+test('a service of the OpenAI protocol writes text, and its thinking is kept apart', async () => {
   let seen: any
   let headers: any
   const { baseURL } = await chatApi((body, request) => {
@@ -217,7 +248,7 @@ test('a service of the OpenAI protocol writes text, and its thinking stays off t
     }
   })
   const r = await drain(openaiWriter({ baseURL: `${baseURL}/`, key: 'test-key', model: 'm', effort: 'none' }))
-  assert.deepEqual(r, { out: ['## 你', '好\n'], end: undefined })
+  assert.deepEqual(r, { out: [{ thought: '先想想' }, '## 你', '好\n'], end: undefined })
   assert.equal(headers.authorization, 'Bearer test-key')
   assert.deepEqual(seen, {
     url: '/chat/completions',
@@ -246,19 +277,42 @@ test('a model on your own machine needs no key', async () => {
   assert.equal('reasoning_effort' in seen, false) // it may not know this one
 })
 
-test('thinking written into the text is left out as well', async () => {
-  const speak = async (...parts: string[]) => {
-    const { baseURL } = await chatApi(() => ({
-      async send(write) {
-        for (const content of parts) await write(chunk({ content }))
-      },
-    }))
-    return (await drain(openaiWriter({ baseURL, model: 'm' }))).out.join('')
-  }
-  assert.equal(await speak('<th', 'ink>先想', '想</thi', 'nk>\n\n## 你好\n', '正文'), '## 你好\n正文')
-  assert.equal(await speak('\n<script>\n', 'const a = 1\n</script>'), '\n<script>\nconst a = 1\n</script>')
-  assert.equal(await speak('<', 'Stat label="a" value={1} />'), '<Stat label="a" value={1} />')
-  assert.equal(await speak('## 说说 <think> 标签'), '## 说说 <think> 标签')
+/** What a service sends as one delta after the other, and what comes of it. */
+async function speak(...deltas: object[]) {
+  const { baseURL } = await chatApi(() => ({
+    async send(write) {
+      for (const delta of deltas) await write(chunk(delta))
+    },
+  }))
+  return (await drain(openaiWriter({ baseURL, model: 'm' }))).out
+}
+
+test('thinking written into the text is found as well', async () => {
+  const write = (...parts: string[]) => speak(...parts.map((content) => ({ content })))
+  assert.deepEqual(await write('<th', 'ink>先想', '想</thi', 'nk>\n\n## 你好\n', '正文'), [
+    { thought: '先想' },
+    { thought: '想' },
+    '## 你好\n',
+    '正文',
+  ])
+  // What looks like the end of it for a moment is not lost.
+  assert.deepEqual(await write('<think>1 <', ' 2 </', 'b> 3</think>', '好'), [
+    { thought: '1 ' },
+    { thought: '< 2 ' },
+    { thought: '</b> 3' },
+    '好',
+  ])
+  assert.deepEqual(await write('<think></think>好'), ['好'])
+  assert.deepEqual(await write('\n<script>\n', 'const a = 1\n</script>'), ['\n<script>\n', 'const a = 1\n</script>'])
+  assert.deepEqual(await write('<', 'Stat label="a" value={1} />'), ['<Stat label="a" value={1} />'])
+  assert.deepEqual(await write('## 说说 <think> 标签'), ['## 说说 <think> 标签'])
+})
+
+test('services have different names for thinking', async () => {
+  assert.deepEqual(await speak({ reasoning: '想' }, { content: '好', reasoning: null }), [{ thought: '想' }, '好'])
+  const both = { reasoning: '想', reasoning_content: '想' }
+  assert.deepEqual(await speak(both, { content: '好' }), [{ thought: '想' }, '好'], 'once')
+  assert.deepEqual(await speak({ reasoning: { effort: 'low' } }, { content: '好' }), ['好'], 'no text at all')
 })
 
 test('a busy service is tried again, and other failures come with a message for people', async () => {
@@ -355,7 +409,7 @@ test('a model looks things up, and gets its thinking back with the answer', asyn
   })
   const { tool, asked } = weather()
   const r = await drain(openaiWriter({ baseURL, key: 'k', model: 'm' }), undefined, [tool])
-  assert.deepEqual(r, { out: ['我查一下。', '## 晴\n'], end: undefined })
+  assert.deepEqual(r, { out: [{ thought: '要先' }, { thought: '查两地' }, '我查一下。', '## 晴\n'], end: undefined })
   assert.deepEqual(asked, [{ city: '青岛' }, { city: '烟台' }])
   assert.deepEqual(bodies[0].tools, [
     { type: 'function', function: { name: 'weather', description: 'the weather in a city', parameters: tool.input } },
@@ -497,7 +551,7 @@ test('by the Anthropic protocol, a model looks things up the same way', async ()
   })
   const { tool, asked } = weather()
   assert.deepEqual(await drain(anthropicWriter({ client, model: 'm' }), undefined, [tool]), {
-    out: ['## 晴\n'],
+    out: [{ thought: '先查' }, '## 晴\n'],
     end: undefined,
   })
   assert.deepEqual(asked, [{ city: '青岛' }])

@@ -14,8 +14,11 @@ export interface Turn {
   content: string
 }
 
-/** Some model APIs send only what is new, others everything written so far. Both are fine. */
-export type Piece = string | { whole: string }
+/**
+ * Some model APIs send only what is new, others everything written so far. Both are fine. A `thought` is a
+ * bit of what the model thinks before it writes. It never becomes part of the answer.
+ */
+export type Piece = string | { whole: string } | { thought: string }
 
 /**
  * Whatever turns a request into text, a piece at a time. This is all the library asks of a
@@ -77,6 +80,8 @@ export type ConversationEvent =
   | { t: 'update'; open: boolean; app?: Json }
   /** Step `number`, counted from 1, is being written. It takes the place of the one that had this number, and of all after it. */
   | { t: 'begin'; number: number; ask: string; by: Step['by'] }
+  /** What the model thinks before it writes, for the people who wait. Only with `thoughts`, and never kept. */
+  | { t: 'thought'; delta: string }
   /** Raw text, for showing how it is made. */
   | { t: 'text'; delta: string }
   /** Every `fresh` one is another `version`. Whoever has something to say in problems() has to say about which. */
@@ -130,6 +135,11 @@ export interface ConversationOptions {
   tools?: Tool[]
   /** How often it may look something up for one answer. 6 by default. */
   lookups?: number
+  /**
+   * Let people read along what the model thinks before it writes. Off by default: it may repeat its instructions
+   * there, or what a tool has found.
+   */
+  thoughts?: boolean
   prepared?: Prepared[]
   store?: StepStore
   /** Sent along to every screen that joins: whatever the app needs to know to draw. */
@@ -164,6 +174,10 @@ interface Live {
   session: UiSession
   /** Everything written so far. */
   text: string
+  /** What it has thought so far, if people may read that. */
+  thoughts: string
+  /** A thought was the last that came, and the next one goes on with it. */
+  thinking?: boolean
   /** What it is looking up. */
   doing?: string
   /** It has looked something up since the last piece of text. */
@@ -248,6 +262,7 @@ export class Conversation implements ConversationPort {
     listen(this.hello())
     const { live } = this
     if (live) listen({ t: 'begin', number: live.number, ask: live.ask, by: live.by })
+    if (live?.thoughts) listen({ t: 'thought', delta: live.thoughts })
     if (live?.doing) listen({ t: 'doing', what: live.doing })
     // In a chat, every answer that is finished is drawn from its source.
     if (live || this.mode === 'screen') {
@@ -493,6 +508,7 @@ export class Conversation implements ConversationPort {
       ...tool,
       run: async (input, signal) => {
         live.looked = true
+        live.thinking = false
         if (left-- <= 0) return this.prompt.tools.enough
         const what = (live.doing = tool.say?.(input) ?? tool.name)
         this.emit({ t: 'doing', what })
@@ -536,6 +552,10 @@ export class Conversation implements ConversationPort {
         void pieces.return()
         return false
       }
+      if (typeof r.value === 'object' && 'thought' in r.value) {
+        this.think(live, r.value.thought) // it changes nothing about the picture
+        continue
+      }
       if (live.looked) {
         live.looked = false
         startOver()
@@ -572,7 +592,7 @@ export class Conversation implements ConversationPort {
   }
 
   private open(number: number, ask: string, by: Step['by'], base: string[], signal: AbortSignal): Live {
-    return { number, ask, by, base, signal, text: '', session: this.session(base) }
+    return { number, ask, by, base, signal, text: '', thoughts: '', session: this.session(base) }
   }
 
   private session(base: string[]): UiSession {
@@ -584,8 +604,20 @@ export class Conversation implements ConversationPort {
     })
   }
 
+  private think(live: Live, thought: string) {
+    if (!this.o.thoughts) return
+    const part = live.thinking ? thought : thought.trimStart()
+    if (!part) return
+    // After a lookup, or some words, it is another thought.
+    const delta = live.thoughts && !live.thinking ? `\n\n${part}` : part
+    live.thinking = true
+    live.thoughts += delta
+    this.emit({ t: 'thought', delta })
+  }
+
   private feed(live: Live, part: string) {
     if (!part) return
+    live.thinking = false
     live.text += part
     this.emit({ t: 'text', delta: part })
     live.session.push(part)

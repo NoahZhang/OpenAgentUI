@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Conversation, type ConversationOptions, loadEngine, type Writer, WriterError } from '@openagentui/core'
+import {
+  Conversation,
+  type ConversationOptions,
+  loadEngine,
+  type Piece,
+  type Writer,
+  WriterError,
+} from '@openagentui/core'
 import { Surface } from '../src/surface.ts'
 import { Talk } from '../src/talk.ts'
 
@@ -49,7 +56,7 @@ async function until(check: () => unknown) {
   }
 }
 
-type Answer = string | Error | ((signal: AbortSignal) => AsyncGenerator<string>)
+type Answer = string | Error | ((signal: AbortSignal) => AsyncGenerator<Piece>)
 function start(answers: Answer[], options: Partial<ConversationOptions> = {}) {
   const write: Writer = async function* ({ signal }) {
     const answer = answers.shift()
@@ -294,6 +301,57 @@ test('on a screen there is one surface for everything', async () => {
   await idle()
   assert.match(now().notice!, /did not fit/)
   leave()
+})
+
+test('what is thought before an answer can be read along, and stays with the message', async () => {
+  let goOn!: () => void
+  const read = new Promise<void>((r) => (goOn = r))
+  const words = 'I should say yes, and why. '.match(/\S+\s/g)!
+  const thinking = async function* () {
+    for (const thought of words) yield { thought }
+    await read
+    yield { thought: 'Done.' }
+    yield '**Yes**'
+  }
+  const { talk, now, said, idle, leave } = start([thinking, 'no'], { thoughts: true })
+  const heard: string[] = []
+  talk.subscribe(() => {
+    const { thoughts } = now().messages.at(-1)!
+    if (thoughts !== heard.at(-1)) heard.push(thoughts)
+  })
+  talk.ask('Really?')
+  await until(() => now().messages[0].thoughts === words.join(''))
+  assert.equal(now().phase, 'thinking')
+  assert.equal(now().answer!.thoughts, words.join(''))
+  assert.deepEqual(heard, ['', words[0], words.join('')], 'the first word at once, and then now and then')
+  goOn()
+  await idle()
+  const [first] = now().messages
+  assert.equal(first.thoughts, `${words.join('')}Done.`, 'all of it, however soon the answer comes')
+  assert.deepEqual(said(), [['Really?', 'Yes', 'done']])
+  assert.ok(first.firstAt! >= first.startedAt!)
+  talk.ask('And this?')
+  await idle()
+  assert.deepEqual(
+    now().messages.map((m) => m.thoughts),
+    [first.thoughts, ''],
+  )
+  leave()
+})
+
+test('leaving in the middle of a thought leaves nothing behind', async () => {
+  const thinking = async function* (signal: AbortSignal) {
+    yield { thought: 'one ' }
+    yield { thought: 'two' }
+    yield* silent(signal)
+  }
+  const { talk, conversation, now, leave } = start([thinking], { thoughts: true })
+  talk.ask('Really?')
+  await until(() => now().messages[0].thoughts === 'one ')
+  leave()
+  await new Promise((r) => setTimeout(r, 120))
+  assert.deepEqual([now().answer, now().messages], [null, []])
+  conversation.stop()
 })
 
 test('while there is nothing to see of an answer, it is known what data it reads', async () => {

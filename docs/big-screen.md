@@ -89,6 +89,7 @@ const here = airports.filter(a => !picked || a.name === picked)
 
 - **The scene stays.** The last picture is there until the new one has something in its scene. It is still the same globe then, and only the camera moves. A lost connection does not clear the screen either.
 - **The scene does not wait for the panels.** While a script is being written, nothing of it can be seen. So each stands right before the place that needs it, and until the scene is there, the app says which data is being prepared.
+- **It says what it is thinking about.** While the model thinks, one sentence of that stands above the field, and every few seconds the next one. "Behind the scenes" shows all of it.
 - **What matters is not covered.** The app tells the scene how much the panels take up at each edge, and the camera shows what matters in the rest.
 - **It goes round.** After a minute without anybody, it shows the whole earth, a city, the whole earth, the next city: the most important ones, from west to east. If all planes fly to one city, it goes to where they come from instead. The document hears of each stop as if somebody had clicked there, so the panels follow. As soon as somebody moves the mouse, touches the screen or presses a key, it stops where it is. `?tour=30` starts it after 30 seconds, and `?tour=0` turns it off.
 - **Every shape of screen.** Letters, lines and charts grow with its height. Two screens side by side get two columns at each side, an upright one has its panels below the scene, and a phone scrolls.

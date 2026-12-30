@@ -133,6 +133,7 @@ export async function startCity(
       pace: options.pace,
       read: (type, q) => platform.query(type, q as ObjectQuery),
       write: settings.model(id.language)?.write,
+      thoughts: true, // some think for a minute, and a page where nothing happens looks broken
       search: settings.search(id.language),
       check: checkInThread, // a program with slow steps would hold up all the others here
       store: new TalkStore(db, id),

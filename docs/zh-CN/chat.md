@@ -65,20 +65,46 @@ export function Messages({ connection }: { connection: ConversationPort }) {
 | `open`       | 能不能自由提问，还是只能问预置的问题                                      |
 | `app`        | 服务端附带的任何内容：用户名、配置，甚至登记表本身                        |
 
-| 每条消息里的    | 含义                                 |
-| --------------- | ------------------------------------ |
-| `number`、`ask` | 第几条（从 1 开始）和问题            |
-| `surface`       | 用来画回答，写的时候和写完之后都用它 |
-| `live`          | 正在写                               |
-| `source`        | 写完之后，回答的原文。写完之前没有   |
-| `pages`         | 引用了哪些网页                       |
-| `lookups`       | 为它查过什么                         |
-| `reads`         | 用到了哪些数据，画出来之前就知道     |
-| `failed`        | 没有回答的原因                       |
+| 每条消息里的           | 含义                                  |
+| ---------------------- | ------------------------------------- |
+| `number`、`ask`        | 第几条（从 1 开始）和问题             |
+| `surface`              | 用来画回答，写的时候和写完之后都用它  |
+| `live`                 | 正在写                                |
+| `source`               | 写完之后，回答的原文。写完之前没有    |
+| `pages`                | 引用了哪些网页                        |
+| `lookups`              | 为它查过什么                          |
+| `reads`                | 用到了哪些数据，画出来之前就知道      |
+| `thoughts`             | 模型动笔前[想了什么](#模型思考的时候) |
+| `startedAt`、`firstAt` | 提问的时间，和写出第一个字的时间      |
+| `failed`               | 没有回答的原因                        |
 
 用户能做的有：`ask(text)` 提问，`stop()` 停下，`retry()` 重写最后一条回答，`edit(number, text)` 改前面的某个问题（它后面的内容会被替换），`undo()` 撤回。
 
 写到一半停下，已经写的会留着。重写最后一条回答时如果失败了，原来的回答会回来。改前面的问题时如果失败了，要被替换的内容也都会回来。
+
+## 模型思考的时候
+
+很多模型动笔前要先思考，有的要想一分钟以上。这段时间里回答还没有任何内容，页面看起来像卡住了。在 `Conversation` 里写上 `thoughts: true`，每条消息的 `thoughts` 里就有模型正在想的内容，边想边更新：
+
+```tsx
+import type { ChatMessage } from '@openagentui/react'
+
+export function Thoughts({ message }: { message: ChatMessage }) {
+  const { thoughts, live, firstAt } = message
+  if (!thoughts) return null
+  return (
+    <details open={live && firstAt === undefined}>
+      <summary>思考过程</summary>
+      <p style={{ whiteSpace: 'pre-wrap' }}>{thoughts}</p>
+    </details>
+  )
+}
+```
+
+- 按纯文本显示，和回答分开。里面的内容没有核对过。
+- 它不会保存。以后再打开页面，只看得到回答。
+- 默认关闭，因为模型可能在里面[说出不该给人看的内容](security.md#要由你负责的)。
+- 不是每个模型都会[给出思考内容](models.md#模型思考的时候)。没有的话，至少显示已经想了多久：`performance.now() - startedAt`。打开页面之前就有的回答，没有 `startedAt` 和 `firstAt`。
 
 ## 模型知道用户调了什么
 
@@ -106,6 +132,8 @@ export function Scroll({ children }: { children: ReactNode }) {
   )
 }
 ```
+
+另外还有 `stay()`：用户展开上面的内容时调用它，例如思考过程。这样下面的内容变多了，页面也停在原处。
 
 ## 保存多个聊天
 

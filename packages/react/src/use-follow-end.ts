@@ -8,6 +8,8 @@ export interface FollowEnd {
   /** The end is well out of sight: time for a button that leads there. */
   away: boolean
   toEnd: () => void
+  /** For when somebody opens something further up. It stays where it is, whatever is below it by then. */
+  stay: () => void
 }
 
 /**
@@ -25,6 +27,9 @@ export function useFollowEnd(): FollowEnd {
     const el = box.current
     el?.scrollTo({ top: el.scrollHeight, behavior: 'instant' })
   }, [])
+  const stay = useCallback(() => {
+    following.current = false
+  }, [])
 
   useEffect(() => {
     const el = box.current!
@@ -38,11 +43,11 @@ export function useFollowEnd(): FollowEnd {
       last = el.scrollTop
       setAway(below > el.clientHeight / 2)
     }
-    const stay = () => {
+    const resized = () => {
       if (following.current) toEnd()
       else moved()
     }
-    const watch = new ResizeObserver(stay)
+    const watch = new ResizeObserver(resized)
     watch.observe(el)
     watch.observe(content.current!)
     const hands = ['wheel', 'touchmove', 'pointerdown', 'keydown']
@@ -54,5 +59,5 @@ export function useFollowEnd(): FollowEnd {
       el.removeEventListener('scroll', moved)
     }
   }, [toEnd])
-  return { box, content, away, toEnd }
+  return { box, content, away, toEnd, stay }
 }

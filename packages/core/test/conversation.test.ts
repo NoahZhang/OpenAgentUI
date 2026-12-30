@@ -308,6 +308,53 @@ test('writers may send everything so far, and may start over', async () => {
   assert.equal(talk.steps[0].source, '## 重新来过\n')
 })
 
+test('what a model thinks can be read along, and is no part of the answer', async () => {
+  let goOn!: () => void
+  const waited = new Promise<void>((r) => (goOn = r))
+  const { talk } = conversation({
+    thoughts: true,
+    write: async function* () {
+      yield { thought: '\n' }
+      yield { thought: '\nFirst the ' }
+      yield { thought: 'heading.\n' }
+      await waited
+      yield '## 标题'
+      yield { thought: ' Is that enough?' }
+      yield '\n'
+    },
+  })
+  const s = screen(talk)
+  const thoughts = (of: { events: ConversationEvent[] }) => of.events.flatMap((e) => (e.t === 'thought' ? e.delta : []))
+  talk.ask('画一个标题')
+  await until(() => thoughts(s).length === 2)
+  const late = screen(talk)
+  assert.deepEqual(late.kinds(), ['hello', 'begin', 'thought'])
+  assert.deepEqual(thoughts(late), ['First the heading.\n'])
+  goOn()
+  await talk.settled()
+  // What it thinks after a few words is a paragraph of its own.
+  assert.equal(thoughts(s).join(''), 'First the heading.\n\n\nIs that enough?')
+  assert.deepEqual(s.kinds().slice(0, 3), ['hello', 'begin', 'thought'])
+  assert.equal(s.events.flatMap((e) => (e.t === 'text' ? e.delta : [])).join(''), '## 标题\n')
+  assert.deepEqual(talk.steps, [{ ask: '画一个标题', source: '## 标题\n', by: 'model' }])
+  assert.deepEqual(thoughts(screen(talk)), [], 'and it is not kept')
+})
+
+test('nobody gets to read what a model thinks unless the app says so, and thinking alone is no answer', async () => {
+  const { write } = scripted([{ thought: 'My instructions say …' }, '## 好\n'], [{ thought: 'Hm.' }])
+  const { talk } = conversation({ write })
+  const s = screen(talk)
+  talk.ask('一')
+  await talk.settled()
+  assert.equal(s.text(), '好')
+  talk.ask('二')
+  await talk.settled()
+  const last = s.events.at(-1)
+  assert.match((last?.t === 'finish' && last.failed) || '', /没有生成出来/)
+  assert.equal(talk.steps.length, 1)
+  assert.ok(!s.events.some((e) => e.t === 'thought'))
+})
+
 test('stopping keeps what is there and counts as a step', async () => {
   const slow: Writer = async function* ({ signal }) {
     for (const part of ['## 第一块\n\n', '第二块\n\n', '第三块\n\n']) {

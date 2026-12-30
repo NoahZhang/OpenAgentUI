@@ -58,6 +58,18 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* What it thought before it wrote */
+.making-thoughts {
+  display: block;
+  margin-bottom: 1rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--color-border);
+  font-family: var(--font-family-body);
+  color: var(--color-text-secondary);
+}
+.making-thoughts:last-child {
+  border: 0;
+}
 /* What was looked up before writing, and what of it was used */
 .looked {
   margin: 0;

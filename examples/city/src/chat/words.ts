@@ -26,6 +26,10 @@ export interface ChatWords {
   replaces: string
   cancel: string
   thinking(seconds: number): string
+  /** Above an answer: opens what the model thought before it. */
+  thought(seconds: number): string
+  /** The same where nobody knows for how long. */
+  thoughts: string
   /** While it writes and there is nothing to see yet, with the data it reads as far as that is known. */
   preparing(data: readonly string[]): string
   copy: string
@@ -77,6 +81,8 @@ export const CHAT_WORDS: Record<Language, ChatWords> = {
     replaces: 'This replaces the answer and everything after it.',
     cancel: 'Cancel',
     thinking: (s) => (s >= 2 ? `Thinking, ${s} s` : 'Thinking …'),
+    thought: (s) => `Thought for ${s} s`,
+    thoughts: 'What it thought',
     preparing: (data) => (data.length ? `Preparing data: ${data.join(', ')} …` : 'Writing …'),
     copy: 'Copy',
     copied: 'Copied',
@@ -123,6 +129,8 @@ export const CHAT_WORDS: Record<Language, ChatWords> = {
     replaces: '发出后，这个回答和后面的内容都会被替换。',
     cancel: '取消',
     thinking: (s) => (s >= 2 ? `正在想，${s} 秒` : '正在想…'),
+    thought: (s) => `想了 ${s} 秒`,
+    thoughts: '思考过程',
     preparing: (data) => (data.length ? `正在准备数据：${data.join('、')}…` : '正在写…'),
     copy: '复制',
     copied: '已复制',

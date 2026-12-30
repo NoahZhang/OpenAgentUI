@@ -312,6 +312,23 @@ html:lang(en) .screen {
 .dock-status:empty {
   display: none;
 }
+/* With a sentence of what is being thought it is as wide as the field below. That way it stays where it is with the next one. */
+.dock-status:has(.dock-thought) {
+  justify-self: stretch;
+  display: flex;
+  gap: 1rem;
+}
+.dock-status span:has(+ .dock-thought) {
+  flex: none;
+}
+.dock-thought {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--color-text-secondary);
+  animation: screen-in 0.6s;
+}
 .dock form {
   display: flex;
   align-items: center;
@@ -658,6 +675,13 @@ html:lang(en) .screen {
   }
   .dock {
     inset-inline: var(--edge);
+  }
+  .dock-status:has(.dock-thought) {
+    display: block;
+    border-radius: 1rem;
+  }
+  .dock-thought {
+    display: block;
   }
   .screen > .making {
     position: fixed;

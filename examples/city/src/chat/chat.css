@@ -331,6 +331,87 @@ p:where(.chat *) {
   margin: 0;
   color: var(--color-text-error);
 }
+/* What the model thinks before it writes. The end of it runs along, and then there is one line left to open it. */
+.thinking {
+  margin: 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 1.7rem;
+  background: none;
+  border: 0;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.chat button.thinking {
+  color: var(--color-text-secondary);
+}
+.chat button.thinking:hover {
+  color: var(--color-text-primary);
+}
+.thinking .icon {
+  width: 0.95rem;
+  margin-left: -0.25rem;
+  transition: transform 0.25s;
+}
+.thoughts[data-open] .thinking .icon {
+  transform: rotate(180deg);
+}
+.thoughts-room {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 0.28s ease,
+    opacity 0.2s,
+    visibility 0s 0.28s;
+}
+/* It opens at once. What is below would only be on the move for longer. */
+.thoughts[data-open] .thoughts-room {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.2s;
+}
+.thoughts-text {
+  min-height: 0;
+  max-height: 9.7rem;
+  overflow-y: auto;
+  scrollbar-width: none;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+  line-height: 1.7;
+  /* A line that is cut fades. */
+  --above: 0rem;
+  --below: 0rem;
+  mask-image: linear-gradient(transparent, #000 var(--above) calc(100% - var(--below)), transparent);
+}
+.thoughts-text[data-cut] {
+  --above: 2rem;
+}
+.thoughts-text[data-all] {
+  --below: 1.4rem;
+  max-height: 24rem;
+  padding-right: 0.9rem;
+  scrollbar-width: thin;
+}
+.thoughts-text p {
+  margin: 0 0 0.6rem;
+  color: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.thoughts-text p:first-child {
+  padding-top: 0.6rem;
+}
+.thoughts-text p:last-child {
+  margin: 0;
+}
+.thoughts-text[data-all] p:last-child {
+  padding-bottom: 1rem;
+}
 .lookups {
   margin: 0;
   padding: 0;
@@ -640,5 +721,9 @@ p:where(.chat *) {
   }
   .pulse {
     animation: none;
+  }
+  .thoughts-room,
+  .thinking .icon {
+    transition: none;
   }
 }

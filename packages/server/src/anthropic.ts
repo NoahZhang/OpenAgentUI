@@ -25,6 +25,12 @@ export interface AnthropicOptions {
 /** After this many rounds of looking things up, it has to write. */
 const ROUNDS = 8
 
+/**
+ * Whether to ask for the text of the thinking, by address and model. Some models think and do not show it until they
+ * are asked. Nobody is asked before that was seen: another one might only then begin to think, or not know the question.
+ */
+const asks = new Map<string, boolean>()
+
 /** Writes with any service that speaks the Anthropic protocol. The instructions are the same every time, so they are cached. */
 export function anthropicWriter(options: AnthropicOptions): Writer {
   const client =
@@ -37,17 +43,20 @@ export function anthropicWriter(options: AnthropicOptions): Writer {
       ...(options.key ? {} : { defaultHeaders: { Authorization: null } }),
     })
   const words = serviceWords(options.language)
+  const service = `${client.baseURL} ${options.model}`
   return async function* ({ system, turns, signal, tools = [] }) {
     const messages: Anthropic.MessageParam[] = [...turns]
     const offer = tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.input }))
     try {
       for (let round = 0; ; round++) {
         const last = round >= ROUNDS
+        const asking = asks.get(service) === true
         const stream = client.messages.stream(
           {
             model: options.model,
             max_tokens: options.maxTokens ?? 16_000,
             ...(options.effort ? { output_config: { effort: options.effort as Effort } } : {}),
+            ...(asking ? { thinking: { type: 'adaptive' as const, display: 'summarized' as const } } : {}),
             system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
             messages,
             ...(offer.length ? { tools: offer, ...(last ? { tool_choice: { type: 'none' as const } } : {}) } : {}),
@@ -55,10 +64,27 @@ export function anthropicWriter(options: AnthropicOptions): Writer {
           { signal },
         )
         let reason: string | null = null
-        for await (const event of stream) {
-          if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') yield event.delta.text
-          else if (event.type === 'message_delta') reason = event.delta.stop_reason ?? reason
+        let thinks = false
+        let shown: number | undefined // the last block of thinking with something to read in it
+        try {
+          for await (const event of stream) {
+            if (event.type === 'message_delta') reason = event.delta.stop_reason ?? reason
+            else if (event.type === 'content_block_start') thinks ||= event.content_block.type === 'thinking'
+            else if (event.type !== 'content_block_delta') continue
+            else if (event.delta.type === 'text_delta') yield event.delta.text
+            else if (event.delta.type === 'thinking_delta' && event.delta.thinking) {
+              const another = shown !== undefined && shown !== event.index
+              shown = event.index
+              yield { thought: (another ? '\n\n' : '') + event.delta.thinking }
+            }
+          }
+        } catch (err) {
+          if (!asking || !(err instanceof Anthropic.APIError && (err.status === 400 || err.status === 422))) throw err
+          asks.set(service, false) // it does not know the question after all
+          round--
+          continue
         }
+        if (thinks && shown === undefined && !asks.has(service)) asks.set(service, true)
         if (reason === 'refusal') throw new WriterError(words.refused)
         if (reason === 'max_tokens') return 'truncated'
         if (reason !== 'tool_use' || last) return

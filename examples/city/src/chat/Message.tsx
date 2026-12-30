@@ -1,12 +1,24 @@
 import type { CatalogInput } from '@openagentui/core'
 import { type ChatMessage, LiveSurface } from '@openagentui/react'
-import { type ComponentProps, type KeyboardEvent, lazy, Suspense, useEffect, useRef, useState } from 'react'
+import {
+  type ComponentProps,
+  type KeyboardEvent,
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import type { CityMap } from '../common/CityMap.tsx'
 import { ICONS } from '../common/icons.tsx'
+import { habit } from '../common/keep.ts'
 import type { Language } from '../common/language.tsx'
+import { plain } from '../common/thoughts.ts'
 import { useSeconds } from '../common/use-seconds.ts'
 import { useSettled } from '../common/use-settled.ts'
-import { CHAT_WORDS } from './words.ts'
+import { CHAT_WORDS, type ChatWords } from './words.ts'
 
 /** The map is larger than everything else together, and most answers have none. */
 const LazyMap = lazy(() => import('../common/CityMap.tsx').then((m) => ({ default: m.CityMap })))
@@ -37,10 +49,23 @@ export interface MessageProps {
   begun: boolean
   onRetry: () => void
   onEdit: (text: string) => void
+  /** Something above the answer is opened, and should not go out of sight. */
+  onRead: () => void
 }
 
 /** A question and its answer. */
-export function Message({ language, message: m, catalog, last, busy, doing, begun, onRetry, onEdit }: MessageProps) {
+export function Message({
+  language,
+  message: m,
+  catalog,
+  last,
+  busy,
+  doing,
+  begun,
+  onRetry,
+  onEdit,
+  onRead,
+}: MessageProps) {
   const words = CHAT_WORDS[language]
   const [draft, setDraft] = useState<string | null>(null)
   const [showCode, setShowCode] = useState(false)
@@ -109,9 +134,23 @@ export function Message({ language, message: m, catalog, last, busy, doing, begu
 
       <div className="answer" ref={answer}>
         <h2 className="sr">{words.answer}</h2>
+        {m.live ? (
+          // Said once. The seconds next to it would be read out one by one.
+          <p className="sr" role="status">
+            {begun || doing ? '' : words.thinking(0)}
+          </p>
+        ) : null}
+        <Thinking
+          key={m.startedAt}
+          words={words}
+          message={m}
+          quiet={doing !== null}
+          live={m.live && !begun}
+          onRead={onRead}
+        />
         {m.live ? <Lookups done={doing ? m.lookups.slice(0, -1) : m.lookups} doing={doing} /> : null}
         <LiveSurface surface={m.surface} parts={PARTS} />
-        {m.live ? <Writing language={language} message={m} quiet={doing !== null} begun={begun} /> : null}
+        {m.live ? <Writing words={words} message={m} quiet={doing !== null || !begun} /> : null}
         {m.failed ? <p className="sorry">{m.failed}</p> : null}
       </div>
 
@@ -170,12 +209,92 @@ export function Message({ language, message: m, catalog, last, busy, doing, begu
   )
 }
 
-/** The answer as people see it, without what is only there for screen readers. */
+/** The answer as people see it, without what stands around it. */
 function readable(answer: HTMLElement): string {
-  const skip = answer.querySelector('h2.sr')?.textContent ?? ''
   // biome-ignore lint/performance/useDomNodeTextContent: textContent has no line breaks, and what is hidden
-  const text = answer.innerText.trim()
-  return (skip && text.startsWith(skip) ? text.slice(skip.length) : text).trim()
+  return answer.querySelector<HTMLElement>('.oaui')!.innerText.trim()
+}
+
+/**
+ * The time until an answer begins. Where the model lets people read what it thinks, that goes along with it, and
+ * afterwards one line is left to open it again.
+ */
+function Thinking({
+  words,
+  message: { thoughts, startedAt = 0, firstAt },
+  live,
+  quiet,
+  onRead,
+}: {
+  words: ChatWords
+  message: ChatMessage
+  live: boolean
+  quiet: boolean
+  onRead: () => void
+}) {
+  // While it thinks. Whoever does not want to see it does not want to see it the next time either.
+  const [along, setAlong] = useState(() => habit('thoughts') !== 'off')
+  // Afterwards. Null is for not touched yet.
+  const [open, setOpen] = useState<boolean | null>(null)
+  const now = live && !quiet ? <Seconds words={words} since={startedAt} /> : null
+  if (!thoughts) return now ? <p className="thinking">{now}</p> : null
+  const shown = live ? along : Boolean(open)
+  const toggle = () => {
+    if (live) return setAlong(habit('thoughts', along ? 'off' : 'on') !== 'off')
+    if (!open) onRead()
+    setOpen(!open)
+  }
+  return (
+    <section className="thoughts" data-open={shown || undefined}>
+      <button type="button" className="thinking" aria-expanded={shown} onClick={toggle}>
+        {now ?? (firstAt ? words.thought(Math.max(1, Math.round((firstAt - startedAt) / 1000))) : words.thoughts)}
+        {ICONS.unfold}
+      </button>
+      <div className="thoughts-room">
+        <Thoughts text={thoughts} live={live} all={open !== null} />
+      </div>
+    </section>
+  )
+}
+
+function Seconds({ words, since }: { words: ChatWords; since: number }) {
+  return (
+    <>
+      <i className="pulse" />
+      {words.thinking(useSeconds(since))}
+    </>
+  )
+}
+
+/** Plain text, whatever stands in it. While there is more to come, the end of it stays in sight. `all` is for reading. */
+function Thoughts({ text, live, all }: { text: string; live: boolean; all: boolean }) {
+  const box = useRef<HTMLDivElement>(null)
+  const following = useRef(true)
+  const [cut, setCut] = useState(false) // at the top, there is more above
+  const parts = useMemo(() => plain(text).split(/\n{2,}/), [text])
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `parts` says when there is more to see
+  useLayoutEffect(() => {
+    if (live && following.current) box.current!.scrollTop = box.current!.scrollHeight
+  }, [live, parts])
+  useLayoutEffect(() => {
+    if (all) box.current!.scrollTop = 0
+  }, [all])
+  return (
+    <div
+      ref={box}
+      className="thoughts-text"
+      data-all={all || undefined}
+      data-cut={cut || undefined}
+      onScroll={(e) => {
+        const { scrollHeight, scrollTop, clientHeight } = e.currentTarget
+        following.current = scrollHeight - scrollTop - clientHeight < 24
+        setCut(scrollTop > 0)
+      }}>
+      {parts.map((part, i) => (
+        <p key={i}>{part}</p>
+      ))}
+    </div>
+  )
 }
 
 function Lookups({ done, doing }: { done: readonly string[]; doing: string | null }) {
@@ -200,20 +319,16 @@ function Lookups({ done, doing }: { done: readonly string[]; doing: string | nul
 
 /** Something moves for as long as more is to come. Until there is something to see, it also says what is going on. */
 function Writing({
-  language,
+  words,
   message: { surface, reads },
   quiet,
-  begun,
 }: {
-  language: Language
+  words: ChatWords
   message: ChatMessage
   quiet: boolean
-  begun: boolean
 }) {
-  const words = CHAT_WORDS[language]
-  const [since] = useState(() => performance.now())
-  const seconds = useSeconds(since)
-  const label = useSettled(begun ? words.preparing(reads) : words.thinking(seconds))
+  // The first of the data is often known right after the first word.
+  const label = useSettled(quiet ? '' : words.preparing(reads), 400)
   const [empty, setEmpty] = useState(surface.store.size === 0)
   useEffect(() => surface.store.watch(() => setEmpty(surface.store.size === 0)), [surface])
   if (quiet) return null

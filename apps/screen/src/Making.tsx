@@ -5,6 +5,7 @@ import { ICONS } from '../../../examples/city/src/common/icons.tsx'
 import type { Language } from '../../../examples/city/src/common/language.tsx'
 import { paint } from '../../../examples/city/src/common/paint.tsx'
 import type { Info } from '../../../examples/city/src/common/port.ts'
+import { plain } from '../../../examples/city/src/common/thoughts.ts'
 import { MAKING_WORDS } from './making-words.ts'
 import './making.css'
 
@@ -75,6 +76,12 @@ export function Making({ language, talk, onClose }: { language: Language; talk: 
           else if (el.scrollTop < last.current) follow.current = false // somebody is reading further up
           last.current = el.scrollTop
         }}>
+        {answer?.thoughts && !compiled ? (
+          <span className="making-thoughts">
+            {plain(answer.thoughts).trim()}
+            {phase === 'thinking' ? <i className="caret" /> : null}
+          </span>
+        ) : null}
         {paint(shown)}
         {phase === 'writing' ? <i className="caret" /> : null}
       </pre>

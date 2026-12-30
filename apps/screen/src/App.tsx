@@ -22,6 +22,7 @@ import { Frame, Over, PLACE_PARTS } from './frame.tsx'
 import { Making } from './Making.tsx'
 import { useAway } from './presence.ts'
 import { steady } from './steady.ts'
+import { Thought } from './Thought.tsx'
 import { byItself, type Sign, Tour } from './tour.ts'
 import { SCREEN_WORDS, type ScreenWords } from './words.ts'
 
@@ -196,7 +197,12 @@ export function App({ about, kind, parts: own, language, onLanguage, kept }: Scr
 function Progress({ words, thinking, answer }: { words: ScreenWords; thinking: boolean; answer: Answer }) {
   const seconds = useSeconds(answer.startedAt)
   const writing = answer.drawnAt ? words.writing : words.preparing(answer.reads)
-  return <>{useSettled(thinking ? words.thinking(seconds) : writing)}</>
+  return (
+    <>
+      <span>{useSettled(thinking ? words.thinking(seconds) : writing)}</span>
+      {thinking ? <Thought thoughts={answer.thoughts} /> : null}
+    </>
+  )
 }
 
 /** The time and the day, and how old the numbers are. */

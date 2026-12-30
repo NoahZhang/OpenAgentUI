@@ -14,7 +14,7 @@
 
 ### 1. 模型写
 
-[文档格式](format.md)和模型本来就常写的东西很接近：Markdown 和 JSX。有联网搜索时，模型先查，找到的每个网页都有编号，引用时必须写明。
+[文档格式](format.md)和模型本来就常写的东西很接近：Markdown 和 JSX。有联网搜索时，模型先查，找到的每个网页都有编号，引用时必须写明。模型动笔前的思考[可以给等待的用户看](chat.md#模型思考的时候)，但不会成为文档的一部分。
 
 ### 2. 编译器跟着读（[`compiler.ts`](../../packages/core/src/compiler.ts)、[`emit.ts`](../../packages/core/src/emit.ts)）
 

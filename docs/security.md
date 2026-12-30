@@ -36,6 +36,8 @@ We assume that the model may write anything: by mistake, because somebody asked 
 
 **What the model learns.** The model gets the question, what was said before, what controls are set to, the description of your data, and web pages it looked up. It does not get the rows of your data. If a control offers names out of your data, a picked name is part of what controls are set to. Search queries go to the search service.
 
+**What its thinking gives away.** With `thoughts: true`, which is off by default, people can read what the model thinks before it writes. It may repeat your instructions there, or what a tool has found, or something it then decided not to say, and its numbers are not looked up. Nothing of it is ever run. Show it as plain text, apart from the answer.
+
 **What stands on web pages.** Pages can contain text that is meant for the model. It is told not to follow it, which helps and guarantees nothing. That is why the list above does not depend on the model behaving well: the worst such a page can do is to make the model write something wrong or misleading, in an interface that can still do no more than what is said here.
 
 ## HTML pages

@@ -245,6 +245,7 @@ async function tryOut(
       signal,
     })) {
       const seconds = Math.round((performance.now() - from) / 100) / 10
+      if (typeof piece !== 'string' && 'thought' in piece) continue // people wait for the first word
       if (typeof piece === 'string' ? piece : piece.whole)
         return { ok: true, model: model.name, seconds, search: await looked }
     }

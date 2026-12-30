@@ -32,6 +32,14 @@ A key never belongs in a page. Everything here runs on a server.
 
 To change the model while people are looking, call `talk.update({ write })`. An answer that is being written is finished by the old one.
 
+### While it thinks
+
+Many models think before they write, some for a minute or longer. With `thoughts: true` in the conversation, people can [read along](chat.md#while-the-model-thinks).
+
+- Not every service sends what its model thinks. Then there is only the time to show.
+- With the Anthropic protocol, some models think and do not show it until they are asked. `anthropicWriter` notices that with the first answer, and asks from the next one on. What comes then is a summary, with some models only when they are done thinking.
+- For a shorter wait, set a lower `effort`.
+
 ### Another protocol
 
 A writer is one function. It gets the instructions and the messages, and yields text:
@@ -51,6 +59,8 @@ export const own: Writer = async function* ({ system, turns, signal }) {
   // When it ran out of room: return 'truncated'
 }
 ```
+
+If the service also sends what the model thinks, yield that as `{ thought: '…' }`, bit by bit like the text.
 
 ### How good is it at this?
 
