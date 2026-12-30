@@ -18,7 +18,7 @@ import {
   type Way,
 } from './chart-note-column.ts'
 import { type Around, crosses } from './chart-notes.ts'
-import { ROWS } from './chart-room.ts'
+import { ROWS, scaleOf, TO_PLOT } from './chart-room.ts'
 
 /** Letters become smaller step by step, but 12 pixels not smaller than 10. */
 const SMALLER = [0.92, 0.84, 0.77, 0.7]
@@ -191,7 +191,7 @@ export function legendGoes(
   /** So many rows are above the notes beside the plot. */
   const reach = Math.min(ROWS, rows.findLastIndex((width) => width > x - letter) + 1)
   const beside = height - (long ? below : 0) - air - reach * row + 8
-  const inPlot = height - below - air - Math.min(ROWS, rows.length) * row - 4
+  const inPlot = height - below - air - Math.min(ROWS, rows.length) * row + 8 - TO_PLOT * scaleOf(letter)
   // Nobody sees that letters are one step smaller.
   const sizes = sizesFor(letter)
   const need = TIGHT * (sizes[1] ?? letter)

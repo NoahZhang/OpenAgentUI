@@ -5,7 +5,8 @@ import { createRequire } from 'node:module'
 import { beforeEach, test } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 import { keepOff, legendAbove, legendOfRing, type Off, someOff } from '../src/chart-legend.ts'
-import { ringRoom } from '../src/chart-room.ts'
+import { legendGoes } from '../src/chart-note-places.ts'
+import { legendRows, ringRoom } from '../src/chart-room.ts'
 import { drawn, ruler } from './draw.ts'
 
 // The legend of the library itself, because it says what a press means. Node.js 22 cannot import it.
@@ -187,13 +188,14 @@ async function legendIn(letter: number, { legend: color, ...mark }: any, options
   const large = { itemMarkerSize: 10 * k, colPadding: 22 * k, itemLabelLineHeight: lineOf(letter) }
   const own = { itemSpacing: [8, 0, 0], itemLabelFontSize: letter, itemLabelFontFamily: 'Figtree' }
   const theme = { legendCategory: { ...THEME, ...own, ...(k > 1 && large) } }
-  const [items, [back], [number], [on], [plot]] = await drawn(
+  const [items, [back], [number], [on], [plot], numbers] = await drawn(
     { ...options, margin: 0, theme, children: [{ ...mark, legend: { color } }] },
     'g2-legend-item',
     'g2-legend-prev-btn',
     'g2-legend-page-info',
     'g2-legend-next-btn',
     'plot',
+    'axis-label-item',
   )
   const names = items.map(({ shape, ...at }) => {
     const { page, row, x, width } = shape.__layout__ as { page: number; row: number; x: number; width: number }
@@ -219,6 +221,7 @@ async function legendIn(letter: number, { legend: color, ...mark }: any, options
       says: number.shape.style.text as string,
     },
     plot,
+    numbers,
   }
 }
 
@@ -226,12 +229,13 @@ const look = (letter: number) => ({ fontSize: letter, fontFamily: 'Figtree' })
 const HEIGHT = 400
 
 /** Lines with their names above them. */
-async function above(names: string[], width: number, letter = 12, more: object = {}) {
+async function above(names: string[], width: number, letter = 12, more: object = {}, axis = false, height = HEIGHT) {
   const data = names.flatMap((name, i) => ['a', 'b'].map((time) => ({ time, name, value: i })))
   const { color, rows } = legendAbove(names, width, look(letter), ruler(letter))
   const encode = { x: 'time', y: 'value', color: 'name' }
-  const line = { type: 'line', data, encode, axis: false, legend: { ...color, ...more } }
-  const legend = await legendIn(letter, line, { width, height: HEIGHT })
+  const words = axis && { labelFontSize: letter, labelFontFamily: 'Figtree', title: false }
+  const line = { type: 'line', data, encode, axis: { x: words, y: words }, legend: { ...color, ...more } }
+  const legend = await legendIn(letter, line, { width, height })
   assert.equal(legend.rows, rows, 'as many rows as we say')
   return legend
 }
@@ -299,7 +303,7 @@ test('names and arrows of a legend have their room, whatever the size of the let
         assert.equal(legend.rows, legend.pages > 1 ? 3 : Math.min(3, legend.rows), where)
         // No row stays empty above the plot.
         const free = legend.plot.top - Math.max(...legend.names.map(({ bottom }) => bottom))
-        assert.ok(Math.abs(free - 12) < 0.01, `${where}: ${free} are free below the names`)
+        assert.ok(Math.abs(free - 12 * scaleOf(letter)) < 0.01, `${where}: ${free} are free below the names`)
         // A radar tells the library how high its legend is.
         const known = { size: legend.rows * letter * 1.9, crossPadding: 0 }
         const radar = await above(names, wide, letter, known)
@@ -317,7 +321,33 @@ test('a legend has other pages only when there is no room for all names', async 
   assert.deepEqual([two.pages, one.pages, one.rows, one.plot.top], [2, 1, 2, 2 * 24 - 8 + 12])
   // The same with larger letters: two names of 290 pixels, with 44 between them.
   const large = await above(four, 626, 26)
-  assert.deepEqual([large.pages, large.rows, large.plot.top], [1, 2, 2 * 42 - 8 + 12])
+  assert.deepEqual([large.pages, large.rows, large.plot.top], [1, 2, 2 * 42 - 8 + 24])
+})
+
+test('the highest number along an axis stands clear of the legend, whatever the size of the letters', async () => {
+  for (const letter of [10, 12, 13, 21, 28, 56])
+    for (const count of [3, 8, 60]) {
+      const { names, numbers } = await above(lines(count), 30 * letter, letter, {}, true, 20 * letter)
+      const highest = Math.min(...numbers.map(({ top }) => top))
+      const free = highest - Math.max(...names.map(({ bottom }) => bottom))
+      assert.ok(free > letter / 4, `${count} names, letters of ${letter}: ${free} are free above the number`)
+    }
+})
+
+test('a legend takes as much from the notes in the plot as we count', async () => {
+  for (const letter of [12, 28, 56])
+    for (const count of [3, 8, 60]) {
+      const [names, width] = [lines(count), 30 * letter]
+      const { rows } = legendRows(names, width, letter, ruler(letter))
+      const goes = (height: number) => legendGoes([1, 8], rows, { x: 2 * width, height, long: false }, letter)
+      // Just high enough for eight notes below the legend, with letters one step smaller.
+      let height = 40 * letter
+      while (height > 0 && !goes(height - 1)) height--
+      const { plot } = await above(names, width, letter, {}, true, height)
+      const there = plot.bottom - plot.top - Math.max(8, letter / 2) // the air above everything
+      const needed = 8 * 1.1 * 0.92 * letter
+      assert.ok(Math.abs(there - needed) < 3, `${count} names, letters of ${letter}: ${there} instead of ${needed}`)
+    }
 })
 
 test('the arrows and the number of the page grow with the letters', async () => {

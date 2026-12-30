@@ -3,7 +3,7 @@
  * somebody has switched off in it stays off when the data change, the size or the colours: the library begins every drawing
  * with a new chart, and so with everything in it.
  */
-import { APART, type Box, legendRows, PAGER, type RingRoom, ROWS, type Ruler, scaleOf } from './chart-room.ts'
+import { APART, type Box, legendRows, PAGER, type RingRoom, ROWS, type Ruler, scaleOf, TO_PLOT } from './chart-room.ts'
 
 interface Letters {
   fontSize: number
@@ -34,12 +34,15 @@ function pagerFor({ fontSize, fontFamily }: Letters, stacked = false) {
 export function legendAbove(names: readonly string[], width: number, look: Letters, wide: Ruler) {
   const { rows, names: cut, width: taken, over } = legendRows(names, width, look.fontSize, wide)
   const said = new Map(names.map((name, i) => [name, cut[i]]))
+  const k = scaleOf(look.fontSize)
   const color = {
     ...pagerFor(look),
     labelFormatter: (name: string) => said.get(name) ?? name,
     width: width - over,
     // It counts the rows with this one, and there also the last name of a row has a distance behind it.
-    length: width + APART * scaleOf(look.fontSize),
+    length: width + APART * k,
+    // With the same distance for all letters, large numbers along the axis would touch the names.
+    crossPadding: TO_PLOT * k,
   }
   return { color, rows: Math.min(rows.length, ROWS), width: taken }
 }

@@ -256,7 +256,7 @@ test('a legend goes if it takes the room of the notes', () => {
   assert.deepEqual([goes([12], undefined, long), goes([13], undefined, long)], [true, false])
   // In the plot, there is always the whole legend above the notes, and the names below. All may have to move beside it.
   const inPlot = (...counts: number[]) => goes(counts, [500, 500])
-  assert.deepEqual([inPlot(1, 6), inPlot(1, 7), inPlot(1, 11), inPlot(1, 12)], [false, true, true, false])
+  assert.deepEqual([inPlot(1, 5), inPlot(1, 6), inPlot(1, 11), inPlot(1, 12)], [false, true, true, false])
   const further = (count: number) => goes([1, count], [500, 500, 500, 500, 500])
   assert.deepEqual([further(4), further(5)], [false, true])
   // Letters of a usual size have room.

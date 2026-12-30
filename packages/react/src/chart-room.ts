@@ -29,6 +29,8 @@ export const scaleOf = (letter: number) => Math.max(1, letter / LETTERS)
 
 /** From one name in a legend to the next one, for letters of a usual size. */
 export const APART = 22
+/** From a legend to the plot, for letters of a usual size. Half of the highest number along the axis stands there. */
+export const TO_PLOT = 12
 
 /** The library puts a tenth of a pixel between two letters of a legend. */
 const spaced = (wide: Ruler) => (line: string) => wide(line) + line.length / 10
