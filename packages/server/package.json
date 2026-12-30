@@ -27,10 +27,13 @@
   "exports": {
     ".": "./src/index.ts",
     "./anthropic": "./src/anthropic.ts",
+    "./check": "./src/check.ts",
     "./openai": "./src/openai.ts",
     "./socket": "./src/socket.ts"
   },
-  "sideEffects": false,
+  "sideEffects": [
+    "./src/check-thread.ts"
+  ],
   "engines": {
     "node": ">=22.18"
   },

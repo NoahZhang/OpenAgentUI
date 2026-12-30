@@ -12,7 +12,7 @@ Not on npm yet. For now, [build it from the repository](../../docs/getting-start
 import { createServer } from 'node:http'
 import { Conversation, defineCatalog, systemPrompt } from '@openagentui/core'
 import { standardCatalog } from '@openagentui/react/catalog'
-import { openaiWriter, serveConversation } from '@openagentui/server'
+import { checkInThread, openaiWriter, serveConversation } from '@openagentui/server'
 
 const conversation = new Conversation({
   mode: 'chat',
@@ -20,6 +20,7 @@ const conversation = new Conversation({
   system: systemPrompt({ mode: 'chat', catalog: defineCatalog(standardCatalog) }),
   read: async () => [],
   write: openaiWriter({ baseURL: 'https://models.example.com/v1', model: 'its name', key: process.env.MODEL_API_KEY }),
+  check: checkInThread,
 })
 const server = createServer()
 serveConversation(server, { conversation })
@@ -33,6 +34,9 @@ server.listen(8080, '127.0.0.1')
 | `anthropicWriter({ baseURL, model, key })`    | Writes with any service that speaks the Anthropic protocol |
 | `deepseekSearch({ key })`                     | Searches the web with DeepSeek, for whichever model writes |
 | `openversePictures()`                         | Finds openly licensed pictures                             |
+| `checkInThread`                               | Tries out finished answers without holding up the server   |
+
+`checkInThread` starts a file of its own. A server that is bundled into one file has to leave this package out of the bundle.
 
 [Models, web search and tools](../../docs/models.md) has the details. **Who may open which conversation is up to you**: pass a function as `conversation`, look at the request, and return `null` to turn somebody away.
 

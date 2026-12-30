@@ -24,6 +24,9 @@ export interface CheckResult {
   store: UiStore
 }
 
+/** Tries a document out and says what goes wrong. checkDocument() is one. */
+export type Check = (source: string, options: CheckOptions) => Promise<Pick<CheckResult, 'problems'>>
+
 /**
  * Runs a document once with its data, away from any screen, and says what goes wrong.
  * Conversations do this after every answer. It is just as useful in tests, and for finding

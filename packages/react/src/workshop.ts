@@ -2,6 +2,8 @@ import type { Envelope, FromRuntime, ToRuntime } from './protocol.ts'
 
 /** Someone whose program runs in the worker. */
 export interface Tenant {
+  /** Milliseconds without an answer after which its program counts as stuck. */
+  readonly patience: number
   receive(m: FromRuntime): void
   /**
    * The worker is gone.
@@ -17,7 +19,16 @@ export interface Line {
   close(): void
 }
 
-const PATIENCE = 3000
+/** Something the worker is busy with, and whose it is. */
+interface Work {
+  id: number
+  n?: number
+}
+
+/** Milliseconds for the worker to start. */
+const STARTING = 3000
+/** How often to look whether it goes on. */
+const LOOK = 1000
 /** How long an empty worker is kept for whoever comes next. */
 const SPARE = 20_000
 
@@ -30,7 +41,9 @@ class Workshop {
   private readonly worker: Worker
   private readonly tenants = new Map<number, Tenant>()
   /** Pings that were not answered yet, the oldest first. */
-  private waiting: { id: number; n: number }[] = []
+  private waiting: Required<Work>[] = []
+  /** What the worker has begun by itself. It does one thing at a time, so whatever waits, waits for this. */
+  private busy: Work | undefined
   private started = false
   private timer: ReturnType<typeof setTimeout> | undefined
   private spare: ReturnType<typeof setTimeout> | undefined
@@ -46,13 +59,17 @@ class Workshop {
         this.watch()
       }
       if (m.t === 'broken') return this.end('unavailable')
+      if (m.t === 'busy') {
+        this.busy = m.on ? { id } : undefined
+        return this.watch()
+      }
       if (m.t === 'pong') this.waiting = this.waiting.filter((w) => w.id !== id || w.n > m.n)
       this.tenants.get(id)?.receive(m)
     }
     this.worker.onerror = () => {
       if (!this.started) this.end('unavailable')
     }
-    this.timer = setTimeout(() => this.started || this.end('unavailable'), PATIENCE)
+    this.timer = setTimeout(() => this.started || this.end('unavailable'), STARTING)
   }
 
   connect(tenant: Tenant): Line {
@@ -68,27 +85,33 @@ class Workshop {
         this.watch()
       },
       close: () => {
+        // Its pings stay. If it is what the worker is stuck with, closing it changes nothing about that.
         if (!this.tenants.delete(id)) return
-        this.waiting = this.waiting.filter((w) => w.id !== id)
         this.worker.postMessage({ id, m: { t: 'close' } } satisfies Envelope<ToRuntime>)
         if (this.tenants.size === 0) this.spare = setTimeout(() => this.end('restart'), SPARE)
       },
     }
   }
 
+  /** Unless it has begun something by itself, the worker is busy with what the oldest ping belongs to. */
+  private get work(): Work | undefined {
+    return this.busy ?? this.waiting[0]
+  }
+
   /**
-   * The oldest ping belongs to what the worker is busy with. When it is still the oldest the
-   * next time, and the time after that, it will not be answered. A computer that was asleep
-   * in between gets the chance to catch up.
+   * When the worker is still busy with the same thing one look after the other, it will not come to an end. Looks are
+   * counted and not time, so that a computer that was asleep in between gets the chance to catch up.
    */
-  private watch(seen?: { id: number; n: number }, strikes = 0) {
-    if (this.timer !== undefined || !this.started || this.waiting.length === 0) return
+  private watch(seen?: Work, looks = 0) {
+    if (this.timer !== undefined || !this.started || !this.work) return
     this.timer = setTimeout(() => {
       this.timer = undefined
-      const [oldest] = this.waiting
-      if (oldest && oldest === seen && strikes > 0) return this.end('stuck', oldest.id)
-      this.watch(oldest, oldest === seen ? strikes + 1 : 0)
-    }, PATIENCE / 3)
+      const { work } = this
+      const now = work === seen ? looks + 1 : 1
+      const patience = this.tenants.get(work?.id ?? 0)?.patience ?? 0
+      if (work && now >= Math.max(3, patience / LOOK)) return this.end('stuck', work.id)
+      this.watch(work, now)
+    }, LOOK)
   }
 
   private end(why: 'unavailable' | 'stuck' | 'restart', culprit?: number) {

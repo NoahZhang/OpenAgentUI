@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type RequestListener, type Server, 
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { Conversation, type Json, nearest, type Search, type Writer } from '@openagentui/core'
-import { serveConversation } from '@openagentui/server'
+import { checkInThread, serveConversation } from '@openagentui/server'
 import { CHAT, cityCatalog, cityPrompt, type Kind } from '../shared/catalog.ts'
 import type { ObjectQuery, Ontology } from '../shared/ontology.ts'
 import type { Config } from './config.ts'
@@ -134,6 +134,7 @@ export async function startCity(
       read: (type, q) => platform.query(type, q as ObjectQuery),
       write: settings.model(id.language)?.write,
       search: settings.search(id.language),
+      check: checkInThread, // a program with slow steps would hold up all the others here
       store: new TalkStore(db, id),
       onError: (err, what) => console.error(`[city] ${key}: ${what}:`, err instanceof Error ? err.message : err),
     })

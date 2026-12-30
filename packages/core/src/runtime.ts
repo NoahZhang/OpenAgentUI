@@ -323,6 +323,11 @@ export class Runtime {
     return this.last.state
   }
 
+  /** Something has changed since the last picture, and the next one is on its way. */
+  get behind(): boolean {
+    return this.scheduled && !this.disposed
+  }
+
   private again() {
     this.stale = true
     this.schedule()

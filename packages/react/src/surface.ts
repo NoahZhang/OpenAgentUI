@@ -8,6 +8,7 @@ import {
   localize,
   type Page,
   type ProgramOp,
+  stuckAfter,
   UiStore,
 } from '@openagentui/core'
 import { hostRuntime } from './host.ts'
@@ -76,6 +77,9 @@ export class Surface {
   private readonly handlers = new Map<string, Handler>()
   private pings = 0
   private answered = 0
+  /** How many programs this worker was given, and the ping after the last of them. */
+  private programs = 0
+  private begun = 0
   /** The newest of what comes faster than it can be worked out, one for each turn, the oldest first. */
   private readonly waiting = new Map<string, { h: string; args: () => unknown[] }>()
   /** The ping after the last event of a turn. When it is answered, the next one may go. */
@@ -98,7 +102,7 @@ export class Surface {
     if (fresh) this.release(true)
     if (fresh || !this.running || !('ops' in this.running)) this.running = { ops: [...ops], version }
     else this.running.ops.push(...ops)
-    this.work({ t: 'program', ops, fresh, version })
+    this.hand({ t: 'program', ops, fresh, version })
   }
 
   /** The document itself, as far as it has been written. For whoever has no compiler elsewhere. */
@@ -108,7 +112,7 @@ export class Surface {
     const goesOn = before !== null && !before.done && text.startsWith(before.text)
     if (!goesOn) this.release(true)
     this.running = { text, done }
-    this.work({ t: 'source', text: goesOn ? text.slice(before.text.length) : text, fresh: !goesOn, end: done })
+    this.hand({ t: 'source', text: goesOn ? text.slice(before.text.length) : text, fresh: !goesOn, end: done })
   }
 
   /** Start a request before the program asks for it. The compiler sees it first. */
@@ -267,11 +271,14 @@ export class Surface {
       this.o.worker === false
         ? null
         : connect({
+            patience: stuckAfter(this.o.limits),
             receive: (m) => this.receive(m),
             lost: (why) => {
+              // It may be stuck with the program before, and never have come to this one.
+              const older = this.programs > 1 && this.answered < this.begun
               this.line = null
               this.stop()
-              if (why !== 'stuck') return this.again()
+              if (why !== 'stuck' || older) return this.again()
               this.mode = 'crashed'
               this.o.onCrash?.('timeout')
             },
@@ -280,6 +287,7 @@ export class Surface {
       this.mode = 'inline'
       this.inline = hostRuntime((m) => this.receive(m))
     }
+    this.programs = 0
     const { locale, limits } = this.o
     this.post({ t: 'init', catalog: this.catalog, locale, limits, state: this.state })
   }
@@ -291,8 +299,17 @@ export class Surface {
     this.start()
     if (this.pages.size) this.work({ t: 'pages', pages: [...this.pages.values()] })
     const p = this.running
-    if (p && 'ops' in p) this.work({ t: 'program', ops: p.ops, fresh: true, version: p.version })
-    else if (p) this.work({ t: 'source', text: p.text, fresh: true, end: p.done })
+    if (p && 'ops' in p) this.hand({ t: 'program', ops: p.ops, fresh: true, version: p.version })
+    else if (p) this.hand({ t: 'source', text: p.text, fresh: true, end: p.done })
+  }
+
+  /** Hands over a program, or some more of it. A new one gets a new worker if the last one was shut down. */
+  private hand(m: Extract<ToRuntime, { t: 'program' | 'source' }>) {
+    if (m.fresh && this.mode === 'crashed') return this.again()
+    this.work(m)
+    if (!m.fresh) return
+    this.programs++
+    this.begun = this.pings
   }
 
   private clear() {

@@ -12,7 +12,7 @@ A `Conversation` with `mode: 'chat'` holds one chat. It calls the model, compile
 
 ```ts
 import { Conversation, defineCatalog, systemPrompt } from '@openagentui/core'
-import { openaiWriter } from '@openagentui/server'
+import { checkInThread, openaiWriter } from '@openagentui/server'
 import { catalog } from './catalog.ts'
 import { readBooks } from './data.ts'
 
@@ -26,8 +26,11 @@ export const talk = new Conversation({
   }),
   read: readBooks,
   write: openaiWriter({ baseURL: 'https://models.example.com/v1', model: 'its name', key: process.env.MODEL_API_KEY }),
+  check: checkInThread,
 })
 ```
+
+`check: checkInThread` tries a finished answer out in a thread of its own, so that a program that never ends holds up nobody else.
 
 `useChat` connects the page to it, here or at the other end of a WebSocket:
 
@@ -115,7 +118,7 @@ Return another conversation for every address, and give each a `store`:
 ```ts
 import { createServer } from 'node:http'
 import { Conversation, defineCatalog, type Step, type StepStore, systemPrompt } from '@openagentui/core'
-import { openaiWriter, serveConversation } from '@openagentui/server'
+import { checkInThread, openaiWriter, serveConversation } from '@openagentui/server'
 import { catalog } from './catalog.ts'
 import { readBooks } from './data.ts'
 
@@ -148,6 +151,7 @@ serveConversation(server, {
         system,
         read: readBooks,
         write,
+        check: checkInThread,
         store: storeOf(id),
       })
       open.set(id, talk)

@@ -21,6 +21,12 @@ export interface Limits {
   output: number
 }
 export const DEFAULT_LIMITS: Limits = { time: 250, memory: 64 * 1024 * 1024, elements: 2_000, output: 4_000_000 }
+/**
+ * Milliseconds without an answer after which a program counts as stuck, for whoever watches its thread from outside. By
+ * then the engine has stopped what takes too long and tried again without it, unless a single step is so slow that it
+ * does not get to look at the clock.
+ */
+export const stuckAfter = (limits?: Partial<Limits>): number => Math.max(3000, 4 * (limits?.time ?? 0))
 
 /** Deep enough for any sensible recursion, and far from what would hurt the engine itself. */
 const STACK = 64 * 1024

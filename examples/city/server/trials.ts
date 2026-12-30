@@ -1,14 +1,8 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
-import {
-  Conversation,
-  type ConversationEvent,
-  checkDocument,
-  defineCatalog,
-  nearest,
-  type ProgramOp,
-} from '@openagentui/core'
+import { Conversation, type ConversationEvent, defineCatalog, nearest, type ProgramOp } from '@openagentui/core'
+import { checkInThread } from '@openagentui/server'
 import { cityCatalog, cityPrompt, type Kind } from '../shared/catalog.ts'
 import type { ObjectQuery } from '../shared/ontology.ts'
 import { openPlatform } from './city.ts'
@@ -85,6 +79,7 @@ export async function tryModel({ kinds, config, folder, check = () => [] }: Tria
       read,
       write: model.write,
       search,
+      check: checkInThread,
       onError: (err) => console.error(`            ${err instanceof Error ? err.message : err}`),
     })
   const seconds = (ms: number | undefined) => (ms === undefined ? '    —' : `${(ms / 1000).toFixed(1)}s`.padStart(5))
@@ -100,7 +95,7 @@ export async function tryModel({ kinds, config, folder, check = () => [] }: Tria
     const r = await one(talk, ask, check)
     const step = r.failed ? undefined : talk.steps.at(-1)
     const source = step?.source ?? ''
-    const checked = await checkDocument(source, {
+    const checked = await checkInThread(source, {
       catalog: compiled,
       read,
       pages: step?.pages,

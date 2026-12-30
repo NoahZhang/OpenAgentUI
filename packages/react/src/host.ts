@@ -30,11 +30,21 @@ export function hostRuntime(send: (m: FromRuntime) => void): (m: ToRuntime) => v
     told = '{}'
     compiler = null
     catalog = defineCatalog(m.catalog)
-    runtime = new Runtime({
+    const mine = new Runtime({
       catalog,
       locale: m.locale,
       limits: m.limits,
       state: m.state,
+      defer: (run) =>
+        void setTimeout(() => {
+          if (!mine.behind) return // an event was faster
+          send({ t: 'busy', on: true })
+          try {
+            run()
+          } finally {
+            send({ t: 'busy', on: false })
+          }
+        }, 0),
       onUi(ops) {
         send({ t: 'ui', ops })
         tellState()
@@ -45,6 +55,7 @@ export function hostRuntime(send: (m: FromRuntime) => void): (m: ToRuntime) => v
       onDiagnostics: (list) => send({ t: 'problems', list, version }),
       onMoving: (on) => send({ t: 'moving', on }),
     })
+    runtime = mine
     send({ t: 'ready' })
   }
 
@@ -58,7 +69,7 @@ export function hostRuntime(send: (m: FromRuntime) => void): (m: ToRuntime) => v
   }
 
   const receive = (m: ToRuntime) => {
-    if (queue) return void queue.push(m)
+    if (queue && m.t !== 'ping') return void queue.push(m) // a slow network is not a program that got stuck
     if (m.t === 'init') return start(m)
     if (!runtime) return
     if (m.t === 'close') {

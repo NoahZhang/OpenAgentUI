@@ -26,6 +26,8 @@ export type FromRuntime =
   | { t: 'state'; state: Record<string, unknown> }
   | { t: 'moving'; on: boolean }
   | { t: 'pong'; n: number }
+  /** It works out a picture by itself: a moment after the message about it, or because a timer went off. No ping waits for that. */
+  | { t: 'busy'; on: boolean }
   /** A part of the library could not be loaded here. */
   | { t: 'broken'; why: string }
 

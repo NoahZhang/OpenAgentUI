@@ -100,6 +100,27 @@ console.log(`\n${pieces} pieces of code from ${documents.length} documents`)
 run('npx', ['tsc'], dir)
 run('npx', ['vite', 'build', '--logLevel', 'error'], dir) // Astryx marks its files for frameworks, and Vite warns about each
 
+// The thread is a file that nothing imports, so only running it tells whether it is there. What a server is started
+// with stays outside of it.
+writeFileSync(
+  join(dir, 'outside.mjs'),
+  `import { isMainThread } from 'node:worker_threads'\nif (!isMainThread) throw new Error('This is for the server')\n`,
+)
+writeFileSync(
+  join(dir, 'try.mjs'),
+  `
+import { defineCatalog } from '@openagentui/core'
+import { standardCatalog } from '@openagentui/react/catalog'
+import { checkInThread } from '@openagentui/server'
+const options = { catalog: defineCatalog(standardCatalog), read: async () => [] }
+const slow = 'let list = Array.from({ length: 10000 }, (_, i) => ({ i })); for (;;) list = JSON.parse(JSON.stringify(list))'
+const [fine, endless] = await Promise.all(['{6 * 7}', '{(() => { ' + slow + ' })()}'].map((d) => checkInThread(d, options)))
+console.log('Tried out in a thread:', fine.problems, endless.problems)
+if (fine.problems.length || !/did not come to an end/.test(endless.problems)) process.exit(1)
+`,
+)
+run(process.execPath, ['--import', './outside.mjs', 'try.mjs'], dir)
+
 console.log('\n> node server.ts')
 const server = spawn(process.execPath, ['server.ts'], {
   cwd: dir,

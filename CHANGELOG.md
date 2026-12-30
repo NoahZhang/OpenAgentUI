@@ -11,6 +11,7 @@ The first public version.
 - 32 standard components for React 19, among them charts and heat maps, relation graphs that arrange themselves, tables that can be sorted, timelines and controls. SVG drawings with events. HTML pages in a closed frame, when allowed.
 - Origins of numbers: from data, calculated, estimated, from a web page, or made up.
 - Connections to every model service that speaks the OpenAI or the Anthropic protocol. Web search with DeepSeek, pictures with Openverse, tools of your own.
+- A thread of its own for trying out answers on a server, so that a program that never ends holds up nobody.
 - English and Chinese.
 - An app for big screens, in `apps/screen`: a scene as large as the screen, panels around it, and a tour while nobody is there. It shows flights around a globe that can be turned, or a city with a map in three dimensions.
 - Examples: a chat about a city, a playground, and a minimal chat.

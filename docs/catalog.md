@@ -241,3 +241,5 @@ const { problems, store } = await checkDocument(source, { catalog: defineCatalog
 console.log(problems) // [] when all is well
 console.log(store.text()) // what stands on screen
 ```
+
+On a server that people are using, take `checkInThread` from `@openagentui/server` instead. It finds the same `problems` in a thread of its own, so that a program that never ends holds up nobody.

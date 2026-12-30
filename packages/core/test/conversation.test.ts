@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  type Check,
   Conversation,
   type ConversationEvent,
   type ConversationOptions,
@@ -531,6 +532,71 @@ test('a document can be checked away from any screen', async () => {
   // The data being away is not a mistake in the document.
   const away = await checkDocument(DOC, { catalog, read: () => Promise.reject(new Error('offline')) })
   assert.deepEqual(away.problems, [])
+})
+
+test('somebody else can try an answer out, and is told all there is to know', async () => {
+  const { write, calls } = scripted(DOC, `<<<<<<< SEARCH\n明细\n=======\n各区市\n>>>>>>> REPLACE\n`)
+  const given: Parameters<Check>[] = []
+  const limits = { time: 100 }
+  const { talk } = conversation({
+    write,
+    limits,
+    check: async (...all) => {
+      given.push(all)
+      return { problems: ['The title says too little'] }
+    },
+  })
+  const s = screen(talk)
+  talk.ask('超过 1000 的有哪些')
+  await settled(s, 2)
+  assert.match(calls[1].turns[2].content, /^- The title says too little$/m)
+  assert.equal(talk.steps[0].source, DOC.replace('明细', '各区市'))
+
+  assert.equal(given.length, 1)
+  const [source, { catalog, read, ...rest }] = given[0]
+  assert.equal(source, DOC)
+  assert.ok(catalog.components.has('Stat'))
+  assert.deepEqual(await read('District', { where: { name: DISTRICTS[1].name } }), [DISTRICTS[1]])
+  assert.deepEqual(rest, { pages: [], asked: '超过 1000 的有哪些', limits })
+})
+
+test('an answer that cannot be tried out stands, and screens still have a say', async () => {
+  const { write, calls } = scripted(DOC, `<<<<<<< SEARCH\n明细\n=======\n各区市\n>>>>>>> REPLACE\n`)
+  const why = new Error('no more threads')
+  const told: unknown[] = []
+  const { talk } = conversation({
+    write,
+    check: async () => {
+      for (const e of s.events) if (e.t === 'program') talk.problems(['画不出来'], e.version)
+      throw why
+    },
+    onError: (...all) => told.push(all),
+  })
+  const s = screen(talk)
+  talk.ask('看一下')
+  await settled(s, 2)
+  assert.deepEqual(told, [[why, 'check']])
+  assert.match(calls[1].turns[2].content, /^- 画不出来$/m)
+  assert.deepEqual(
+    talk.steps.map((x) => x.source),
+    [DOC.replace('明细', '各区市')],
+  )
+  assert.ok(!s.events.some((e) => e.t === 'fail'), 'nobody has to know')
+})
+
+test('it is not let go while an answer is tried out: there may be something to repair', async () => {
+  let say: ((problems: string[]) => void) | undefined
+  const { write, calls } = scripted(DOC, '## 改好了\n')
+  const { talk } = conversation({
+    write,
+    check: () => new Promise((done) => (say = (problems) => done({ problems }))),
+  })
+  talk.ask('一')
+  await until(() => say !== undefined)
+  assert.deepEqual([talk.steps.length, talk.idle], [1, false])
+  say!(['不对'])
+  await talk.settled()
+  assert.deepEqual([calls.length, talk.steps[0].source, talk.idle], [2, '## 改好了\n', true])
 })
 
 test('the model can be changed while people are looking', async () => {

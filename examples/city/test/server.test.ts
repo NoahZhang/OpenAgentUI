@@ -71,6 +71,36 @@ test('a model answer that breaks is repaired once and stored as repaired', async
   assert.deepEqual(back.steps(), chat.steps())
 })
 
+test('an answer that never comes to an end holds up nobody, and is repaired', async () => {
+  const good = '## Every company, sorted\n'
+  const endless = `${good}
+{(() => {
+  let list = Array.from({ length: 10000 }, (_, i) => ({ name: 'Company ' + i }))
+  for (;;) list = JSON.parse(JSON.stringify(list))
+})()}
+`
+  const asked: string[] = []
+  const write: Writer = async function* ({ turns }) {
+    yield asked.push(turns.at(-1)!.content) === 1 ? endless : good
+  }
+  const city = await start(settings(await folder()), { write })
+  const chat = visit(city, `${unique}-endless`)
+  chat.port.ask('Sort every company')
+  await chat.finished()
+  let others = 0
+  await until(async () => {
+    assert.equal((await call(city, '/api/health')).status, 200)
+    others++
+    return chat.events.filter((e) => e.t === 'finish').length > 1
+  })
+  assert.ok(others > 10, `only ${others} others got an answer in the meantime`)
+  assert.match(asked[1], /did not come to an end/)
+  assert.deepEqual(
+    chat.steps().map((x) => x.source),
+    [good],
+  )
+})
+
 /** Writes a line and then thinks for longer than anybody waits. */
 const slow: Writer = async function* ({ signal }) {
   yield '## So far\n\n'

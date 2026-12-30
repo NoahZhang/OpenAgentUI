@@ -12,7 +12,7 @@
 
 ```ts
 import { Conversation, defineCatalog, systemPrompt } from '@openagentui/core'
-import { openaiWriter } from '@openagentui/server'
+import { checkInThread, openaiWriter } from '@openagentui/server'
 import { catalog } from './catalog.ts'
 import { readBooks } from './data.ts'
 
@@ -22,8 +22,11 @@ export const talk = new Conversation({
   system: systemPrompt({ mode: 'chat', catalog: defineCatalog(catalog), purpose: '在这里提问的是书店的员工。' }),
   read: readBooks,
   write: openaiWriter({ baseURL: 'https://models.example.com/v1', model: '它的名称', key: process.env.MODEL_API_KEY }),
+  check: checkInThread,
 })
 ```
+
+`check: checkInThread` 让写完的回答在单独的线程里试运行，停不下来的程序就不会耽误别人。
 
 页面用 `useChat` 接上它。它可以就在页面里，也可以在 WebSocket 的另一端：
 
@@ -111,7 +114,7 @@ export function Scroll({ children }: { children: ReactNode }) {
 ```ts
 import { createServer } from 'node:http'
 import { Conversation, defineCatalog, type Step, type StepStore, systemPrompt } from '@openagentui/core'
-import { openaiWriter, serveConversation } from '@openagentui/server'
+import { checkInThread, openaiWriter, serveConversation } from '@openagentui/server'
 import { catalog } from './catalog.ts'
 import { readBooks } from './data.ts'
 
@@ -144,6 +147,7 @@ serveConversation(server, {
         system,
         read: readBooks,
         write,
+        check: checkInThread,
         store: storeOf(id),
       })
       open.set(id, talk)

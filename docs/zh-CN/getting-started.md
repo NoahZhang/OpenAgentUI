@@ -127,7 +127,7 @@ export const catalog: CatalogInput = mergeCatalogs(standardCatalog, {
 ```ts
 import { createServer } from 'node:http'
 import { Conversation, defineCatalog, systemPrompt } from '@openagentui/core'
-import { openaiWriter, serveConversation } from '@openagentui/server'
+import { checkInThread, openaiWriter, serveConversation } from '@openagentui/server'
 import { createServer as createVite } from 'vite'
 import { catalog } from './catalog.ts'
 
@@ -154,6 +154,8 @@ const chat = new Conversation({
   },
   // Without a model, only the prepared question is answered.
   write: MODEL_NAME ? openaiWriter({ model: MODEL_NAME, baseURL: MODEL_BASE_URL, key: MODEL_API_KEY }) : undefined,
+  // In a thread of its own, so that a program that never ends holds up nobody.
+  check: checkInThread,
   prepared: [
     {
       id: 'best',

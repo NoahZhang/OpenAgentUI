@@ -69,7 +69,7 @@ The model writes only [what to replace](format.md#changing-what-is-there). The c
 
 ### 6. Afterwards it is checked
 
-When an answer is complete, it runs once more on the side with real data. If something is wrong, the model gets the reasons and one chance to repair it. After that it is shown as it is, and what does not work says so.
+When an answer is complete, it runs once more on the side with real data, on a server in a thread of its own ([`check.ts`](../packages/server/src/check.ts)). If something is wrong, the model gets the reasons and one chance to repair it. After that it is shown as it is, and what does not work says so.
 
 ## Where numbers come from
 
@@ -79,11 +79,12 @@ A number from the web is looked up in the text of the page it is said to be from
 
 ## Where the code runs
 
-|                                        | Without a server | With one                       |
-| -------------------------------------- | ---------------- | ------------------------------ |
-| Model, compiler, reading data, history | In the page      | Node.js                        |
-| Sandbox and drawing                    | In the page      | In the browser of each visitor |
-| Between them                           | Function calls   | A WebSocket that reconnects    |
+|                                        | Without a server | With one                        |
+| -------------------------------------- | ---------------- | ------------------------------- |
+| Model, compiler, reading data, history | In the page      | Node.js                         |
+| Trying out a finished answer           | In the page      | Node.js, in a thread of its own |
+| Sandbox and drawing                    | In the page      | In the browser of each visitor  |
+| Between them                           | Function calls   | A WebSocket that reconnects     |
 
 It is the same `Conversation` in both cases.
 
@@ -91,7 +92,7 @@ It is the same `Conversation` in both cases.
 
 - **It is closed.** A worker belongs to the same site as the page. Taking `fetch` away from it is not enough, because `import()` still loads from anywhere. QuickJS has no network to begin with.
 - **It also runs on the server.** The check after every answer happens in the process that holds your keys. The same engine means the same protection, and the same results.
-- **It can be stopped.** Endless loops, too much memory and too deep recursion end the piece that caused them, and the rest goes on.
+- **It can be stopped.** Endless loops, too much memory and too deep recursion end the piece that caused them, and the rest goes on. When a single step is too slow for that, the thread is ended and a new one started.
 
 The price is a download of 264 KB (compressed) for the first interface, and an engine that is slower than the browser's own. Measured on a developer's computer:
 

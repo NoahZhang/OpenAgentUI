@@ -1,5 +1,5 @@
 import { type Catalog, type CatalogInput, checkParams, defineCatalog } from './catalog.ts'
-import { checkDocument } from './check.ts'
+import { type Check, checkDocument } from './check.ts'
 import type { Limits } from './engine.ts'
 import { citedIn, type Outline, outline } from './outline.ts'
 import type { Page, Search } from './pages.ts'
@@ -136,6 +136,11 @@ export interface ConversationOptions {
   app?: Json
   /** Give the model one chance to repair what went wrong. On by default. */
   repair?: boolean
+  /**
+   * How a finished answer is tried out, to find what went wrong. checkDocument() does it right here. On a server a program
+   * with slow steps would hold up everybody by that, and checkInThread() from @openagentui/server does not.
+   */
+  check?: Check
   /** Milliseconds between pieces of a prepared answer. 0 shows it at once. */
   pace?: number
   /** The same request within this many milliseconds gets the same answer. */
@@ -197,6 +202,7 @@ export class Conversation implements ConversationPort {
   private saving: Promise<unknown> = Promise.resolve()
   private unsaved = 0
   private working: Promise<void> = Promise.resolve()
+  private checking = 0
   private loading = false
 
   constructor(options: ConversationOptions) {
@@ -225,9 +231,10 @@ export class Conversation implements ConversationPort {
     return this.history
   }
 
-  /** Nobody listens, and everything is written and saved: it can be let go, and opened again from its store. */
+  /** Nobody listens, and everything is written, tried out and saved: it can be let go, and opened again from its store. */
   get idle(): boolean {
-    return this.listeners.size === 0 && this.live === null && !this.loading && this.unsaved === 0
+    const { listeners, live, loading, checking, unsaved } = this
+    return listeners.size === 0 && live === null && !loading && checking === 0 && unsaved === 0
   }
 
   join(listen: (event: ConversationEvent) => void): () => void {
@@ -669,15 +676,23 @@ export class Conversation implements ConversationPort {
 
   /** What there is to repair: edits that missed, mistakes in the document, and what screens had to say. */
   private async check(result: SessionResult, pages: Page[]): Promise<string[]> {
+    const { check = checkDocument, limits } = this.o
     const asked = this.history.map((s) => s.ask).join('\n')
-    const { problems } = await checkDocument(result.source, {
-      catalog: this.catalog,
-      read: (s, p) => this.query(s, p),
-      pages,
-      asked,
-      limits: this.o.limits,
-    })
+    let problems: string[] = []
+    this.checking++
+    try {
+      ;({ problems } = await check(result.source, {
+        catalog: this.catalog,
+        read: (s, p) => this.query(s, p),
+        pages,
+        asked,
+        limits,
+      }))
+    } catch (err) {
+      this.o.onError?.(err, 'check') // the answer is there all the same, and screens may still have something to say
+    }
     await sleep(150) // screens report what went wrong while drawing
+    this.checking--
     const known = [...new Set([...result.failed, ...problems])]
     // They know fewer pages and may say the same in fewer words.
     return [...known, ...[...this.reported].filter((r) => !known.some((k) => k.startsWith(r)))]

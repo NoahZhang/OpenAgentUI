@@ -1,4 +1,5 @@
 export { type AnthropicOptions, anthropicWriter } from './anthropic.ts'
+export { checkInThread } from './check.ts'
 export { type OpenAIOptions, openaiWriter } from './openai.ts'
 export { type FoundPicture, type OpenverseOptions, openversePictures, type PictureSearch } from './pictures.ts'
 export { type DeepSeekSearchOptions, deepseekSearch } from './search.ts'

@@ -242,3 +242,5 @@ const { problems, store } = await checkDocument(source, { catalog: defineCatalog
 console.log(problems) // 没有问题时是 []
 console.log(store.text()) // 界面上显示的文字
 ```
+
+如果服务器上同时有人在用，请改用 `@openagentui/server` 的 `checkInThread`。它找出的 `problems` 一样，但在单独的线程里运行，停不下来的程序不会耽误别人。
