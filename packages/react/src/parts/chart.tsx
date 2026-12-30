@@ -3,6 +3,7 @@ import { GPTVis } from '@antv/gpt-vis'
 import type { FieldSpec } from '@openagentui/core'
 import { useEffect, useMemo, useRef } from 'react'
 import { openAround } from '../chart-around.ts'
+import { paletteOf, rgb } from '../chart-colors.ts'
 import { numbersApart, type Pen } from '../chart-columns.ts'
 import { axesOf, type Cell, colorsOf, gridOf, nameIn, num, roomInGrid, rowsIn, text } from '../chart-grid.ts'
 import { keepOff, type Off, someOff } from '../chart-legend.ts'
@@ -113,7 +114,8 @@ export function toConfig(
     case 'pie':
     case 'funnel': {
       const { parts, made } = partsOf(p, nameOf, unitOf)
-      return { type: p.type, data: parts, made, ...(p.type === 'pie' ? { innerRadius: 0.62 } : {}) }
+      // The library gives up on names from the ninth slice on, and says so nowhere.
+      return { type: p.type, data: parts, made, ...(p.type === 'pie' ? { innerRadius: 0.62, label: true } : {}) }
     }
     case 'radar': {
       const { parts, made, filled } = cornersOf(p, nameOf, unitOf)
@@ -209,10 +211,19 @@ function roomForNames(options: any, ring: any, look: Look, size: Box, off: Off) 
   // The library says "Oslo: 40%".
   const shareOf = (d: Row) => String(theirs(d)).slice(String(d.category).length + 2)
   const shares = new Map<string, string>(ring.data.map((d: Row) => [String(d.category), shareOf(d)]))
-  const names = [...shares.keys()]
-  const { around, legend: room } = ringRoom(names, size, look.fontSize, ruler(look))
-  if (around && !someOff(names, off)) {
-    const { side, above, line } = around
+  const names = [...shares.keys()].filter(Boolean) // a legend leaves out the others
+  const { free, line, legend } = ringRoom(names, size, look.fontSize, ruler(look), someOff(names, off))
+  Object.assign(options, {
+    marginTop: 0,
+    marginRight: 0,
+    marginBottom: 0,
+    marginLeft: 0,
+    paddingTop: free.top,
+    paddingRight: free.right,
+    paddingBottom: free.bottom,
+    paddingLeft: free.left,
+  })
+  if (!legend) {
     const [connectorLength, connectorLength2, connectorDistance] = TO_SLICE
     Object.assign(ring.labels[0], {
       text: (d: Row) => `${d.category} ${shareOf(d)}`,
@@ -226,33 +237,24 @@ function roomForNames(options: any, ring: any, look: Look, size: Box, off: Off) 
     })
     // The engine keeps a fifth of the radius free for names. They have their own room now.
     ring.coordinate = { ...ring.coordinate, outerRadius: 0.98 }
-    Object.assign(options, {
-      marginLeft: 0,
-      marginRight: 0,
-      marginTop: 0,
-      marginBottom: 0,
-      paddingLeft: side,
-      paddingRight: side,
-      paddingTop: above,
-      paddingBottom: above,
-    })
     return
   }
   ring.labels = []
-  const said = new Map(names.map((name, i) => [name, `${room.names[i]} ${shares.get(name)}`]))
-  const legend = {
-    color: {
-      position: 'bottom',
-      itemMarker: 'square',
-      layout: { justifyContent: 'center' },
-      labelFormatter: (name: string) => said.get(name) ?? name,
-      itemWidth: (_: unknown, i: number) => room.items[i],
-      colPadding: room.between,
-      size: room.height,
-    },
+  const said = new Map(names.map((name, i) => [name, `${legend.names[i]} ${shares.get(name)}`]))
+  const color = {
+    position: legend.position,
+    itemMarker: 'square',
+    layout: { justifyContent: 'center' },
+    labelFormatter: (name: string) => said.get(name) ?? name,
+    itemWidth: (_: unknown, i: number) => legend.items[i],
+    colPadding: legend.between,
+    size: legend.size,
+    crossPadding: legend.away,
+    // Beside the ring it may be a little higher than that. The arrows for its pages always lie side by side.
+    length: legend.position === 'right' ? size.height : size.width,
+    navOrientation: 'horizontal',
   }
-  for (const part of [options, ring]) part.legend = legend
-  Object.assign(options, { marginTop: 4, marginBottom: 0, marginLeft: 0, marginRight: 0 })
+  for (const part of [options, ring]) part.legend = { color }
 }
 
 /** What stays free along the edges of a radar and of a funnel: letters and lines are a little wider than their measure. */
@@ -672,13 +674,12 @@ function tighten(options: any, look: Look, size: Box, format: Format, drawing: D
 }
 
 const SERIES = ['blue', 'orange', 'teal', 'brown', 'pink', 'green', 'purple', 'red']
-const channels = (color: string) => (color.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number)
 /** Whether a computed colour is a light one. `color-scheme` only says what a page could be. */
 const light = (color: string) => {
-  const [r, g, b] = channels(color)
+  const [r, g, b] = rgb(color)
   return (r * 299 + g * 587 + b * 114) / 1000 > 128
 }
-const invisible = (color: string) => `rgba(${channels(color).join(',')},0)`
+const invisible = (color: string) => `rgba(${rgb(color).join(',')},0)`
 
 /** Charts wear the page's theme. Canvas cannot read CSS variables, so resolve them here. */
 function themeFrom(el: HTMLElement) {
@@ -690,19 +691,24 @@ function themeFrom(el: HTMLElement) {
     probe.style.color = `var(${name})`
     return getComputedStyle(probe).color
   }
-  const palette = SERIES.map((c) => token(`--color-data-categorical-${c}`))
+  const [paper, ink] = [token('--color-background-card'), token('--color-text-primary')]
+  const palette = paletteOf(
+    SERIES.map((c) => token(`--color-data-categorical-${c}`)),
+    paper,
+    ink,
+  )
   const fontSize = Math.round(parseFloat(css.fontSize) * 0.86)
   // The library grows its letters, but not what goes with them. On a wall, lines were hairs and legends cut in half.
   const k = Math.max(1, fontSize / LETTERS)
   const theme = {
     id: 'openagentui',
     label: 'openagentui',
-    baseTheme: light(token('--color-text-primary')) ? 'dark' : 'default',
+    baseTheme: light(ink) ? 'dark' : 'default',
     tokens: {
       colorDefault: palette[0],
-      colorBackground: token('--color-background-card'), // the gaps between slices
+      colorBackground: paper, // the gaps between slices
       colorSurface: token('--color-background-popover'),
-      colorText: token('--color-text-primary'),
+      colorText: ink,
       colorTextSecondary: token('--color-text-secondary'),
       colorStroke: token('--color-border-emphasized'),
       category10: palette,

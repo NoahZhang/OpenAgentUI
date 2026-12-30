@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { paletteOf, rgb } from '../src/chart-colors.ts'
+
+/** The colours of the theme by day and by night, as a browser computes them. */
+const THEMES = [
+  {
+    colors: [
+      'rgb(30, 129, 240)',
+      'rgb(217, 112, 0)',
+      'rgb(0, 153, 134)',
+      'rgb(158, 85, 0)',
+      'rgb(226, 87, 150)',
+      'rgb(74, 152, 76)',
+      'rgb(159, 60, 181)',
+      'rgb(237, 87, 83)',
+    ],
+    paper: 'rgb(255, 255, 255)',
+    ink: 'rgb(10, 10, 10)',
+  },
+  {
+    colors: [
+      'rgb(90, 160, 248)',
+      'rgb(235, 147, 82)',
+      'rgb(79, 177, 160)',
+      'rgb(198, 126, 53)',
+      'rgb(253, 146, 189)',
+      'rgb(133, 187, 133)',
+      'rgb(184, 112, 201)',
+      'rgb(238, 115, 108)',
+    ],
+    paper: 'rgb(31, 31, 31)',
+    ink: 'rgb(245, 245, 245)',
+  },
+]
+
+/** How different two colours look: their distance in OKLab, times a hundred. From about ten on, nobody takes one for the other. */
+function distance(a: string, b: string): number {
+  const [p, q] = [a, b].map((color) => {
+    const [r, g, b] = rgb(color).map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+    return [
+      0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+      1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+      0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+    ]
+  })
+  return 100 * Math.hypot(...p.map((v, i) => v - q[i]))
+}
+
+test('up to eight groups have the colours of the theme, then come their pale and their deep ones', () => {
+  for (const { colors, paper, ink } of THEMES) {
+    const palette = paletteOf(colors, paper, ink)
+    assert.deepEqual(palette.slice(0, 8), colors)
+    const contrast = (i: number) => distance(palette[i], paper)
+    for (const i of colors.keys()) assert.ok(contrast(i + 8) < contrast(i) && contrast(i) < contrast(i + 16), colors[i])
+    assert.equal(new Set(palette).size, 24)
+    for (const color of palette) assert.match(color, /^rgb\(\d+, \d+, \d+\)$/)
+  }
+})
+
+test('a pale and a deep colour are not taken for the one they are made of, nor for their neighbours', () => {
+  for (const { colors, paper, ink } of THEMES) {
+    const palette = paletteOf(colors, paper, ink)
+    const least = (pairs: [number, number][]) => Math.min(...pairs.map(([i, j]) => distance(palette[i], palette[j])))
+    const eight = [...colors.keys()]
+    assert.ok(
+      least(
+        eight.flatMap((i) => [
+          [i, i + 8],
+          [i, i + 16],
+          [i + 8, i + 16],
+        ]),
+      ) > 9,
+    )
+    // In a pie each slice has two neighbours, and the last one stands beside the first.
+    for (let n = 9; n <= 24; n++) {
+      const ring = Array.from({ length: n }, (_, i): [number, number] => [i, (i + 1) % n])
+      assert.ok(least(ring) > 9, `${n} slices: ${least(ring)}`)
+    }
+    // And all of them can be told from the page.
+    for (const color of palette) assert.ok(distance(color, paper) > 9, color)
+  }
+})

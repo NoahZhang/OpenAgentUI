@@ -65,71 +65,125 @@ test('a name in a legend goes to the next row when it has no room beside the oth
 })
 
 /** Where the names of a pie go, after checking that every one has room there, whatever its share is. */
-function pie(names: string[], width: number, height: number, letter = 12) {
+function pie(names: string[], width: number, height: number, letter = 12, onlyLegend = false) {
   const wide = ruler(letter)
-  const { around, legend } = ringRoom(names, { width, height }, letter, wide)
+  const { free, line, legend } = ringRoom(names, { width, height }, letter, wide, onlyLegend)
   const where = `${names[0]} and ${names.length - 1} more, ${width}x${height}, letters of ${letter}`
   const longest = (name: string) => Math.max(...['0%', '7.1%', '88.8%', '100%'].map((s) => wide(`${name} ${s}`)))
-  if (around) {
-    const { side, above, line } = around
+  const ring = Math.min(width - free.left - free.right, height - free.top - free.bottom)
+  assert.ok(Math.min(...Object.values(free)) >= 0 && ring > 0, `${where}: no room for the ring`)
+  if (!legend) {
     const way = TO_SLICE.reduce((a, b) => a + b)
-    assert.ok(above >= letter * LINE, `${where}: a name at the top or the bottom runs out`)
-    for (const name of names) assert.ok(way + longest(name) <= side, `${where}: "${name}" runs out at the side`)
-    assert.ok(line >= letter * 1.2 && (names.length - 1) * line <= height - above, `${where}: one name on the other`)
-    return { ring: Math.min(width - 2 * side, height - 2 * above), names }
+    assert.deepEqual([free.left, free.bottom], [free.right, free.top], `${where}: the ring is not in the middle`)
+    assert.ok(free.top >= letter * LINE, `${where}: a name at the top or the bottom runs out`)
+    for (const name of names) assert.ok(way + longest(name) <= free.right, `${where}: "${name}" runs out at the side`)
+    assert.ok(line! >= letter * 1.2, `${where}: one name on the other`)
+    assert.ok((names.length - 1) * line! <= height - free.top, `${where}: no room for all on one side`)
+    return { place: 'around', ring, names, pages: 1 }
   }
+
+  const beside = legend.position === 'right'
+  const [across, down] = beside ? [legend.size, height] : [width, legend.size]
+  assert.ok((beside ? free.right : free.bottom) >= legend.away + legend.size, `${where}: the legend runs out`)
   const marker = 10 * Math.max(1, letter / 13) + 8
-  let [rows, at] = [1, 0]
-  legend.items.forEach((item, i) => {
-    const name = legend.names[i]
-    assert.ok(marker + longest(name) + name.length / 10 <= item, `${where}: "${name}" is wider than its room`)
-    const next = at ? at + legend.between + item : item
-    if (at && next > width) rows++
-    at = next > width ? item : next
-    assert.ok(at <= width, `${where}: "${name}" runs out at the side`)
+  // As the library does it: a name goes to the next row when it has no room, and all but some rows to further pages.
+  const fill = (across: number) => {
+    const rows: number[][] = [[]]
+    let at = 0
+    legend.items.forEach((item, i) => {
+      const next = at ? at + legend.between + item : item
+      if (at && next > across) rows.push([])
+      at = at && next > across ? item : next
+      assert.ok(at <= across, `${where}: "${legend.names[i]}" runs out at the side`)
+      rows[rows.length - 1].push(i)
+    })
+    return rows
+  }
+  const most = Math.floor((down + 8) / (Math.round(letter * LINE) + 8))
+  // Two arrows and a number take 55 pixels where there are several pages.
+  const whole = fill(across)
+  const rows = whole.length > most ? fill(across - 55) : whole
+  legend.names.forEach((name, i) => {
+    assert.ok(
+      marker + longest(name) + name.length / 10 <= legend.items[i],
+      `${where}: "${name}" is wider than its room`,
+    )
   })
-  const shown = (legend.height + 8) / (Math.round(letter * LINE) + 8)
-  return { ring: Math.min(width, height - 16 - legend.height), names: legend.names, rows, shown }
+  const pages = Math.ceil(rows.length / most)
+  return { place: beside ? 'beside' : 'below', ring, names: legend.names, rows, pages }
 }
 
-test('every name of a pie has room beside the ring or below it, whatever the shares are', () => {
+const NINE = ['伦敦', '巴黎', '东京', '纽约', '悉尼', '开罗', '里约热内卢', '开普敦', '新加坡']
+const TWELVE = [...NINE, '迪拜', '香港', '洛杉矶']
+const TWENTY = [...TWELVE, '法兰克福', '首尔', '多伦多', '孟买', '罗马', '曼谷', '上海', '北京']
+const PIES = [SHORT.slice(0, 2), SHORT.slice(0, 5), SHORT, LONG, ENGLISH, ['Only one'], NINE, TWELVE, TWENTY]
+
+test('every name of a pie has room around the ring, below it or beside it, whatever the shares are', () => {
   for (const letter of [12, 21])
     for (const width of [220, 260, 300, 340, 400, 520, 760])
       for (const height of [136, 240, 384])
-        for (const names of [SHORT.slice(0, 2), SHORT.slice(0, 5), SHORT, LONG, ENGLISH, ['Only one']]) {
-          const k = letter / 12
-          const { ring, rows, shown } = pie(names, width * k, height * k, letter)
-          const where = `${names[0]} and ${names.length - 1} more, ${width}x${height}`
-          assert.ok(ring >= 0.4 * Math.min(width, height) * k, `${where}: a ring of ${ring}`)
-          // Only a low card has names on a second page.
-          if (rows && height > 136) assert.equal(shown, rows, where)
-        }
+        for (const names of PIES)
+          for (const onlyLegend of [false, true]) {
+            const k = letter / 12
+            const { place, ring, pages } = pie(names, width * k, height * k, letter, onlyLegend)
+            const where = `${names[0]} and ${names.length - 1} more, ${width}x${height}`
+            assert.ok(ring >= 0.4 * Math.min(width, height) * k, `${where}: a ring of ${ring}`)
+            // A slice that is switched off has no name beside it, so nobody could switch it on again.
+            assert.ok(!onlyLegend || place !== 'around', where)
+            // Only a low card has names on a second page, or one with very many of them.
+            if (names.length < 10 && height > 136) assert.equal(pages, 1, where)
+          }
 })
+
+/** In a few words: where the names are, how large the ring is, and how many pages it takes. */
+const inShort = (names: string[], width: number, height: number, letter?: number) => {
+  const { place, ring, pages } = pie(names, width, height, letter)
+  return `${place} ${Math.round(ring)}${pages > 1 ? `, ${pages} pages` : ''}`
+}
 
 test('names stand around a ring, unless a legend leaves it much more room', () => {
   const five = SHORT.slice(0, 5)
-  const place = (names: string[], width: number, height: number, letter?: number) => {
-    const { rows, ring } = pie(names, width, height, letter)
-    return `${rows ? `${rows} rows below` : 'around'} ${Math.round(ring)}`
-  }
   assert.deepEqual(
-    [280, 300, 340].map((width) => place(five, width, 240)),
-    ['2 rows below 184', 'around 146', 'around 186'],
+    [280, 300, 340].map((width) => inShort(five, width, 240)),
+    ['below 184', 'around 146', 'around 186'],
   )
-  assert.deepEqual([place(five, 340, 384), place(five, 400, 384)], ['2 rows below 328', 'around 246'])
-  // In a low card, a legend would take more than the names at the sides, unless it is a single row.
-  assert.deepEqual([place(five, 220, 136), place(LONG, 330, 136)], ['around 66', '3 rows below 56'])
-  assert.equal(place(SHORT.slice(0, 2), 700, 136, 24), '1 rows below 88')
+  assert.deepEqual([inShort(five, 340, 384), inShort(five, 400, 384)], ['below 328', 'around 246'])
   // All but one of the names may come to stand on the same side. Eight have room there, but not with large letters.
-  assert.equal(place(SHORT, 300, 136), 'around 92')
-  assert.match(place(SHORT, 700, 200, 24), /below/)
+  assert.equal(inShort(SHORT, 300, 136), 'around 92')
+  assert.equal(inShort(SHORT, 700, 200, 24), 'beside 192')
+  // Where every ring is a small one, a legend is not worth it.
+  assert.equal(inShort(SHORT, 220, 136), 'around 66')
+})
+
+test('in a low card the names of a pie are beside the ring, in columns', () => {
+  // Three rows below it left a ring of 56 pixels.
+  assert.deepEqual([inShort(SHORT.slice(0, 5), 220, 136), inShort(LONG, 330, 136)], ['beside 109', 'beside 128'])
+  // In a higher one they stay below it, unless that makes the ring much smaller. Beside these names it would be 189.
+  assert.equal(inShort(ENGLISH, 420, 240), 'below 160')
+
+  const { free, legend } = ringRoom(NINE, { width: 460, height: 136 }, 12, ruler(12))
+  const [left, right] = [0, 1].map((column) => new Set(legend!.items.filter((_, i) => i % 2 === column)))
+  assert.deepEqual([left.size, right.size], [1, 1], 'names of a column begin and end at the same place')
+  assert.ok([...left][0] > [...right][0], 'a column is as wide as its longest name')
+  // The ring and the names are in the middle together.
+  assert.ok(Math.abs(free.right - legend!.away - legend!.size - free.left) < 1e-6)
+})
+
+test('more than eight slices keep their names, on several pages only where a card is small', () => {
+  const at = (names: string[], height: number) => [260, 340, 460, 600].map((width) => inShort(names, width, height))
+  assert.deepEqual(at(TWELVE, 240), ['below 112', 'below 136', 'around 196', 'around 196'])
+  assert.deepEqual(at(TWELVE, 136), ['beside 58, 2 pages', 'beside 92', 'beside 128', 'beside 128'])
+  // Rather a smaller ring than another page, as long as it has almost half of the height.
+  assert.deepEqual(at(TWENTY, 240), ['below 112, 3 pages', 'below 112, 2 pages', 'beside 212', 'beside 232'])
+  assert.equal(inShort(TWENTY, 380, 240), 'beside 132')
+  assert.equal(inShort(TWENTY, 360, 200), 'below 96, 2 pages')
 })
 
 test('all names of a pie are there at once, closer to each other if need be', () => {
   const legend = (names: string[], width: number, height: number, letter = 12) =>
-    ringRoom(names, { width, height }, letter, ruler(letter)).legend
+    ringRoom(names, { width, height }, letter, ruler(letter), true).legend!
   // Three rows are usual. A fourth and a fifth come before a second page, but not in a low card.
-  const rows = (width: number, height: number) => (legend(ENGLISH, width, height).height + 8) / 24
+  const rows = (width: number, height: number) => (legend(ENGLISH, width, height).size + 8) / 24
   assert.deepEqual([rows(420, 240), rows(300, 240), rows(260, 240), rows(260, 136)], [3, 4, 5, 3])
   const apart = [260, 300].map((width) => legend(SHORT.slice(0, 5), width, 240).between)
   assert.deepEqual([...apart, legend(SHORT.slice(0, 5), 650, 520, 26).between], [11, 22, 44])

@@ -3,6 +3,7 @@
  * out which field of the data is which, and in what order the names stand.
  */
 import { runsBack } from '@openagentui/core'
+import { css, mixed, type Rgb, rgb } from './chart-colors.ts'
 import { counted } from './chart-names.ts'
 import { type Box, LINE, type Ruler } from './chart-room.ts'
 import { addsUp, type How, type Item, together } from './chart-together.ts'
@@ -251,11 +252,6 @@ export function colorsBetween(values: readonly number[]): [number, number] {
 
 /** Where the colour of the data itself stands on its way from the palest to the deepest. */
 const HUE_AT = 0.68
-
-type Rgb = readonly [number, number, number]
-const rgb = (color: string): Rgb => (color.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number) as unknown as Rgb
-const mixed = (a: Rgb, b: Rgb, part: number) => a.map((v, i) => Math.round(v + (b[i] - v) * part)) as unknown as Rgb
-const css = (c: Rgb) => `rgb(${c.join(', ')})`
 
 export interface Paints {
   /** The colours of the data: for what is above zero, and for what is below it. */

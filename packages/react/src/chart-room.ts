@@ -69,26 +69,66 @@ export function cut(line: string, room: number, wide: Ruler): string {
 
 /** The line from a slice to its name: away from the ring, then to the side, and from its end to the name. In pixels. */
 export const TO_SLICE = [6, 6, 4]
-/** The library keeps so much free above a picture with a legend, between the two, and between the rows of the legend. */
-const [ABOVE, BELOW, BETWEEN] = [4, 12, 8]
+/** What stays free at the edges of a picture with a legend, between the two, and between the rows of the legend. */
+const [EDGES, BESIDE, BETWEEN] = [4, 12, 8]
 /** Two arrows and the number of the page, beside a legend that has several of them. */
 const PAGES = 55
+/** Without half of the box, or almost, a ring is hard to read. */
+const LEAST = 0.45
 
 export interface RingRoom {
-  /** If the names stand around the ring: what stays free beside it and above it, and how high each of them is. */
-  around?: { side: number; above: number; line: number }
-  /** If they do not, they are in a legend: how high it is, how wide each of its items, and how far they are apart. */
-  legend: { height: number; items: number[]; between: number; names: string[] }
+  /** What stays free around the ring. */
+  free: { top: number; right: number; bottom: number; left: number }
+  /** How high each of the names is, if they stand around it. */
+  line?: number
+  /** If not, they are in a legend: how large it is, how far from the ring, how wide its items are, and how far apart. */
+  legend?: {
+    position: 'bottom' | 'right'
+    size: number
+    away: number
+    items: number[]
+    between: number
+    names: string[]
+  }
 }
 
 /**
  * Where the names of a pie go, with their shares. A slider makes "40%" out of "40.6%" and back again, so every share has as
  * much room as the longest one. Otherwise the ring would change its size on the way, and the names their places.
  */
-export function ringRoom(names: readonly string[], box: Box, letter: number, wide: Ruler): RingRoom {
+export function ringRoom(
+  names: readonly string[],
+  box: Box,
+  letter: number,
+  wide: Ruler,
+  onlyLegend = false,
+): RingRoom {
   const [digit] = [...'0123456789'].sort((a, b) => wide(b) - wide(a))
   const share = ` ${digit}${digit}.${digit}%`
+  const small = Math.min(box.width, box.height)
+  const legends = legendsOf(names, share, box, letter, wide)
+  // Better a smaller ring than names on another page, as long as it has almost half of the box. A legend below the ring
+  // looks calmer than one beside it, but not where that makes the ring a lot smaller.
+  const { ring, free, legend } = legends.reduce((a, b) => {
+    if (a.ring < LEAST * small || b.ring < LEAST * small) return b.ring > a.ring ? b : a
+    return b.pages < a.pages || (b.pages === a.pages && b.ring > a.ring * 1.33) ? b : a
+  })
 
+  const longest = Math.max(...['', ...names].map((name) => wide(name + share)))
+  const side = Math.ceil(longest) + TO_SLICE.reduce((a, b) => a + b) + 4
+  const above = Math.ceil(letter * 1.8)
+  const line = letter * 1.2
+  // The first name is always at the right and the last one at the left. All others may come to stand on one side.
+  const inOneColumn = (names.length - 1) * line <= box.height - 2 * above + line
+  const around = Math.min(box.width - 2 * side, box.height - 2 * above)
+  // Names around a ring are read at once. But it should not look lost between them where a legend leaves it more room.
+  if (!onlyLegend && inOneColumn && around >= Math.min(0.55 * small, ring))
+    return { free: { top: above, right: side, bottom: above, left: side }, line }
+  return { free, legend }
+}
+
+/** A legend below the ring, and those beside it with one column, two columns, and so on. */
+function legendsOf(names: readonly string[], share: string, box: Box, letter: number, wide: Ruler) {
   // The library puts a tenth of a pixel between two letters of a legend.
   const spaced = (line: string) => wide(line) + line.length / 10
   const items = names.map((name) => itemWidth(name + share, letter, spaced))
@@ -97,31 +137,52 @@ export function ringRoom(names: readonly string[], box: Box, letter: number, wid
   const width = box.width - 1 // or a tiny error in their sum is enough for another row
   const rowsAt = (between: number) => inRows(items, width, between).length
   const between = rowsAt(close) < rowsAt(far) ? close : far
-  // Better a smaller ring than names on a second page, as long as it has almost half of the box.
-  const least = 0.45 * Math.min(box.width, box.height)
   const row = Math.round(letter * LINE) + BETWEEN
-  const most = Math.max(ROWS, Math.floor((box.height - ABOVE - least - BELOW + BETWEEN) / row))
+  const least = LEAST * Math.min(box.width, box.height)
+  const most = Math.max(ROWS, Math.floor((box.height - EDGES - least - BESIDE + BETWEEN) / row))
   const height = Math.min(rowsAt(between), most) * row - BETWEEN
   const room = width - (rowsAt(between) > most ? PAGES : 0)
-
-  const side = Math.ceil(Math.max(...names.map((name) => wide(name + share)))) + TO_SLICE.reduce((a, b) => a + b) + 4
-  const above = Math.ceil(letter * 1.8)
-  const line = letter * 1.2
-  // The first name is always at the right and the last one at the left. All others may come to stand on one side.
-  const inOneColumn = (names.length - 1) * line <= box.height - 2 * above + line
-  const ring = Math.min(box.width - 2 * side, box.height - 2 * above)
-  // Names around a ring are read at once. But it should not look lost between them where a legend leaves it more room.
-  const enough = Math.min(0.55 * Math.min(box.width, box.height), box.height - ABOVE - BELOW - height)
-  return {
-    around: inOneColumn && ring >= enough ? { side, above, line } : undefined,
+  const cutItems = items.map((item) => Math.min(item, room))
+  const below = {
+    ring: Math.min(box.width, box.height - EDGES - BESIDE - height),
+    pages: Math.ceil(inRows(cutItems, room, between).length / most),
+    free: { top: EDGES, right: 0, bottom: BESIDE + height, left: 0 },
     legend: {
-      height,
-      items: items.map((item) => Math.min(item, room)),
+      position: 'bottom' as const,
+      size: height,
+      away: BESIDE,
+      items: cutItems,
       between,
       // Rather half a name than one without its share.
       names: names.map((name) => cut(name, room - itemWidth(share, letter, spaced), spaced)),
     },
   }
+
+  // A low box has no height to give away.
+  const rows = Math.max(1, Math.floor((box.height + BETWEEN) / row))
+  const beside = Array.from({ length: Math.ceil(names.length / rows) }, (_, i) => {
+    const columns = i + 1
+    const pages = Math.ceil(names.length / (columns * rows))
+    const widths = Array.from({ length: columns }, (_, at) => Math.max(...items.filter((_, i) => i % columns === at)))
+    const size = widths.reduce((a, b) => a + b) + i * close + 1 + (pages > 1 ? PAGES : 0)
+    const away = 2 * BESIDE
+    const ring = Math.min(box.height - 2 * EDGES, box.width - 2 * EDGES - away - size)
+    const [left, top] = [(box.width - ring - away - size) / 2, (box.height - ring) / 2]
+    return {
+      ring,
+      pages,
+      free: { top, right: box.width - left - ring, bottom: top, left },
+      legend: {
+        position: 'right' as const,
+        size,
+        away,
+        items: items.map((_, i) => widths[i % columns]),
+        between: close,
+        names: [...names],
+      },
+    }
+  })
+  return [below, ...beside]
 }
 
 export interface RadarRoom {
