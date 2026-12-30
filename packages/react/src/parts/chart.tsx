@@ -32,8 +32,10 @@ import {
   ROWS,
   type Ruler,
   radarRoom,
+  ringRoom,
   type TileName,
   TO_NAMES,
+  TO_SLICE,
   tileName,
 } from '../chart-room.ts'
 import { addsUp, digitsIn, type Item, sayHow, sayHowAround } from '../chart-together.ts'
@@ -204,15 +206,24 @@ function penFor(look: Look): Pen {
 function roomForNames(options: any, ring: any, look: Look, size: Box, off: Off) {
   const theirs = ring.labels?.[0]?.text
   if (typeof theirs !== 'function' || !Array.isArray(ring.data)) return
-  const say = (d: Row) => String(theirs(d)).replace(': ', ' ')
-  const names = new Map<string, string>(ring.data.map((d: Row) => [String(d.category), say(d)]))
-  const line = { connectorLength: 8, connectorLength2: 8, connectorDistance: 4 }
-  const side = Math.ceil(Math.max(...[...names.values()].map(ruler(look)))) + 26
-  const above = Math.ceil(look.fontSize * 1.8)
-  const fits = Math.min(size.width - 2 * side, size.height - 2 * above) >= Math.min(size.width, size.height) * 0.5
-  if (fits && !someOff(names.keys(), off)) {
-    // In two columns the names step aside for each other. Around the ring, the ones that touch are left out.
-    Object.assign(ring.labels[0], line, { text: say, position: 'spider', transform: [] })
+  // The library says "Oslo: 40%".
+  const shareOf = (d: Row) => String(theirs(d)).slice(String(d.category).length + 2)
+  const shares = new Map<string, string>(ring.data.map((d: Row) => [String(d.category), shareOf(d)]))
+  const names = [...shares.keys()]
+  const { around, legend: room } = ringRoom(names, size, look.fontSize, ruler(look))
+  if (around && !someOff(names, off)) {
+    const { side, above, line } = around
+    const [connectorLength, connectorLength2, connectorDistance] = TO_SLICE
+    Object.assign(ring.labels[0], {
+      text: (d: Row) => `${d.category} ${shareOf(d)}`,
+      // In two columns the names step aside for each other. Around the ring, the ones that touch are left out.
+      position: 'spider',
+      transform: [],
+      labelHeight: line,
+      connectorLength,
+      connectorLength2,
+      connectorDistance,
+    })
     // The engine keeps a fifth of the radius free for names. They have their own room now.
     ring.coordinate = { ...ring.coordinate, outerRadius: 0.98 }
     Object.assign(options, {
@@ -228,12 +239,16 @@ function roomForNames(options: any, ring: any, look: Look, size: Box, off: Off) 
     return
   }
   ring.labels = []
+  const said = new Map(names.map((name, i) => [name, `${room.names[i]} ${shares.get(name)}`]))
   const legend = {
     color: {
       position: 'bottom',
       itemMarker: 'square',
       layout: { justifyContent: 'center' },
-      labelFormatter: (name: string) => names.get(name) ?? name,
+      labelFormatter: (name: string) => said.get(name) ?? name,
+      itemWidth: (_: unknown, i: number) => room.items[i],
+      colPadding: room.between,
+      size: room.height,
     },
   }
   for (const part of [options, ring]) part.legend = legend

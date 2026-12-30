@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { funnelRoom, LINE, legendRows, radarRoom, type Stage, tileName } from '../src/chart-room.ts'
+import { funnelRoom, LINE, legendRows, radarRoom, ringRoom, type Stage, TO_SLICE, tileName } from '../src/chart-room.ts'
 
 type Words = { text: string; left: number; right: number; top: number; bottom: number }
 
-/** Chinese letters are as wide as they are high, others about half of that. */
+/** Chinese letters are as wide as they are high, others about half of that, and a 1 is narrow. */
 const ruler = (letter: number) => (line: string) =>
-  [...line].reduce((sum, c) => sum + letter * (/[\u2e80-\uffef]/.test(c) ? 1 : /[a-z0-9]/i.test(c) ? 0.56 : 0.35), 0)
+  [...line].reduce((sum, c) => sum + letter * (/[\u2e80-\uffef]/.test(c) ? 1 : /[a-z02-9]/i.test(c) ? 0.56 : 0.35), 0)
 
 const over = (a: Words, b: Words) =>
   Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1
@@ -62,6 +62,85 @@ test('a name in a legend goes to the next row when it has no room beside the oth
   assert.deepEqual(rows([], 200), [0])
   // With larger letters, markers and gaps grow too.
   assert.deepEqual(rows(['Rome', 'Oslo'], 200, 26), [30 + 24 + 44 + 30 + 24])
+})
+
+/** Where the names of a pie go, after checking that every one has room there, whatever its share is. */
+function pie(names: string[], width: number, height: number, letter = 12) {
+  const wide = ruler(letter)
+  const { around, legend } = ringRoom(names, { width, height }, letter, wide)
+  const where = `${names[0]} and ${names.length - 1} more, ${width}x${height}, letters of ${letter}`
+  const longest = (name: string) => Math.max(...['0%', '7.1%', '88.8%', '100%'].map((s) => wide(`${name} ${s}`)))
+  if (around) {
+    const { side, above, line } = around
+    const way = TO_SLICE.reduce((a, b) => a + b)
+    assert.ok(above >= letter * LINE, `${where}: a name at the top or the bottom runs out`)
+    for (const name of names) assert.ok(way + longest(name) <= side, `${where}: "${name}" runs out at the side`)
+    assert.ok(line >= letter * 1.2 && (names.length - 1) * line <= height - above, `${where}: one name on the other`)
+    return { ring: Math.min(width - 2 * side, height - 2 * above), names }
+  }
+  const marker = 10 * Math.max(1, letter / 13) + 8
+  let [rows, at] = [1, 0]
+  legend.items.forEach((item, i) => {
+    const name = legend.names[i]
+    assert.ok(marker + longest(name) + name.length / 10 <= item, `${where}: "${name}" is wider than its room`)
+    const next = at ? at + legend.between + item : item
+    if (at && next > width) rows++
+    at = next > width ? item : next
+    assert.ok(at <= width, `${where}: "${name}" runs out at the side`)
+  })
+  const shown = (legend.height + 8) / (Math.round(letter * LINE) + 8)
+  return { ring: Math.min(width, height - 16 - legend.height), names: legend.names, rows, shown }
+}
+
+test('every name of a pie has room beside the ring or below it, whatever the shares are', () => {
+  for (const letter of [12, 21])
+    for (const width of [220, 260, 300, 340, 400, 520, 760])
+      for (const height of [136, 240, 384])
+        for (const names of [SHORT.slice(0, 2), SHORT.slice(0, 5), SHORT, LONG, ENGLISH, ['Only one']]) {
+          const k = letter / 12
+          const { ring, rows, shown } = pie(names, width * k, height * k, letter)
+          const where = `${names[0]} and ${names.length - 1} more, ${width}x${height}`
+          assert.ok(ring >= 0.4 * Math.min(width, height) * k, `${where}: a ring of ${ring}`)
+          // Only a low card has names on a second page.
+          if (rows && height > 136) assert.equal(shown, rows, where)
+        }
+})
+
+test('names stand around a ring, unless a legend leaves it much more room', () => {
+  const five = SHORT.slice(0, 5)
+  const place = (names: string[], width: number, height: number, letter?: number) => {
+    const { rows, ring } = pie(names, width, height, letter)
+    return `${rows ? `${rows} rows below` : 'around'} ${Math.round(ring)}`
+  }
+  assert.deepEqual(
+    [280, 300, 340].map((width) => place(five, width, 240)),
+    ['2 rows below 184', 'around 146', 'around 186'],
+  )
+  assert.deepEqual([place(five, 340, 384), place(five, 400, 384)], ['2 rows below 328', 'around 246'])
+  // In a low card, a legend would take more than the names at the sides, unless it is a single row.
+  assert.deepEqual([place(five, 220, 136), place(LONG, 330, 136)], ['around 66', '3 rows below 56'])
+  assert.equal(place(SHORT.slice(0, 2), 700, 136, 24), '1 rows below 88')
+  // All but one of the names may come to stand on the same side. Eight have room there, but not with large letters.
+  assert.equal(place(SHORT, 300, 136), 'around 92')
+  assert.match(place(SHORT, 700, 200, 24), /below/)
+})
+
+test('all names of a pie are there at once, closer to each other if need be', () => {
+  const legend = (names: string[], width: number, height: number, letter = 12) =>
+    ringRoom(names, { width, height }, letter, ruler(letter)).legend
+  // Three rows are usual. A fourth and a fifth come before a second page, but not in a low card.
+  const rows = (width: number, height: number) => (legend(ENGLISH, width, height).height + 8) / 24
+  assert.deepEqual([rows(420, 240), rows(300, 240), rows(260, 240), rows(260, 136)], [3, 4, 5, 3])
+  const apart = [260, 300].map((width) => legend(SHORT.slice(0, 5), width, 240).between)
+  assert.deepEqual([...apart, legend(SHORT.slice(0, 5), 650, 520, 26).between], [11, 22, 44])
+})
+
+test('a name in the legend of a pie that is too long gives way to its share', () => {
+  const [long, short] = pie(['Passengers who changed planes at least twice', 'All others'], 240, 240).names
+  assert.deepEqual([long, short], ['Passengers who changed plan…', 'All others'])
+  // The arrows to the next page need some of the width too.
+  assert.ok(pie(ENGLISH, 220, 136).names[0].length < ENGLISH[0].length)
+  assert.equal(pie(ENGLISH, 220, 240).names[0], ENGLISH[0])
 })
 
 test('the names around a radar are whole, inside of the box and clear of the legend', () => {
