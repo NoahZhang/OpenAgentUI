@@ -1,6 +1,26 @@
-/** Lines around a radar whose group has no number for some of the corners, or for all but one. */
+/** What goes around a radar: names of any kind, and lines whose group has no number for some corners, or for all but one. */
 type Row = Record<string, unknown>
 type Point = readonly number[]
+
+/**
+ * The library makes the names around a radar into the fields of a row, beside its own one, `group`, and those of the lines
+ * into the fields of an object. So a corner called "group" was gone, "7" came before all others, "{1 + 1}" was a formula and
+ * stood at 2, and with a line called "constructor" there was no picture. With a sign in front, a name is nothing but a name.
+ */
+export const asFields = (points: readonly Row[]): Row[] =>
+  points.map((d) => ({ ...d, name: `#${d.name}`, group: `#${d.group ?? ''}` }))
+
+/** Gives the lines their names back, for the legend and all that looks for them. A line that is the only one has none. */
+export function nameLines(options: any): void {
+  const [mark] = options.children
+  mark.data = mark.data.map((line: Row) => ({ ...line, group: String(line.group).slice(1) }))
+}
+
+/** The names of the corners. In the mark, they stay fields. */
+export const cornersIn = (mark: any): string[] => mark.encode.position.map((field: string) => field.slice(1))
+
+/** Tells the corners of all lines apart. */
+export const cornerOf = ({ group, name }: { group?: unknown; name?: unknown }) => JSON.stringify([group ?? '', name])
 
 const ring = ([x, y]: Point, r: number) => `M${x - r},${y}a${r},${r} 0 1 0 ${2 * r},0a${r},${r} 0 1 0 ${-2 * r},0Z`
 
@@ -33,12 +53,11 @@ export function wayAround(points: readonly Point[], has: readonly boolean[], wid
 /** The engine draws no line that lacks a number. So it has one for every corner, and `data` knows which of them are real. */
 export function openAround(options: any, data: readonly Row[]): void {
   const [mark] = options.children
-  /** A line that is the only one has no name. */
-  const corner = (group: unknown, name: unknown) => JSON.stringify([group ?? '', name])
-  const real = new Set(data.map((d) => corner(d.group, d.name)))
+  const corners = cornersIn(mark)
+  const real = new Set(data.map(cornerOf))
   mark.style = {
     ...mark.style,
-    has: ({ group }: Row) => mark.encode.position.map((name: string) => real.has(corner(group, name))),
+    has: ({ group }: Row) => corners.map((name) => real.has(cornerOf({ group, name }))),
     shape:
       ({ has, shape: _, ...style }: any, { document }: any) =>
       (points: readonly Point[], { color }: Row) =>

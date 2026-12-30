@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { openAround, wayAround } from '../src/chart-around.ts'
+import { asFields, cornersIn, nameLines, openAround, wayAround } from '../src/chart-around.ts'
+import { drawn, radarOf } from './draw.ts'
 
 /** The corners of a line, and the first one again, the way the engine hands them over. */
 const around = (corners: number) => [...Array.from({ length: corners }, (_, i) => i), 0].map((i) => [10 * i, i])
@@ -45,19 +46,19 @@ test('a corner without a neighbour is a dot', () => {
 })
 
 test('the engine has a number for every corner, and the line only goes to those of the data', () => {
-  const position = ['Taste', 'Price', 'Speed', 'Room']
+  const position = ['#Taste', '#Price', '#Speed', '#Room']
   const mark: any = { encode: { position, color: 'group' }, style: { lineWidth: 2.5, lineCap: 'round' } }
   const data = ['Bay Taste', 'Bay Speed', 'Bay Room', 'River Price', 'River Speed'].map((d) => {
     const [group, name] = d.split(' ')
     return { group, name, value: 7 }
   })
   openAround({ children: [mark] }, data)
-  const line = { Taste: 7, Price: 7, Speed: 7, Room: 7 }
+  const line = { '#Taste': 7, '#Price': 7, '#Speed': 7, '#Room': 7 }
   assert.deepEqual(mark.style.has({ ...line, group: 'Bay' }), has('x.xx'))
   assert.deepEqual(mark.style.has({ ...line, group: 'River' }), has('.xx.'))
-  const single: any = { encode: { position: ['Taste'], color: 'group' } }
+  const single: any = { encode: { position: ['#Taste'], color: 'group' } }
   openAround({ children: [single] }, [{ name: 'Taste', value: 7 }])
-  assert.deepEqual(single.style.has({ Taste: 7, group: '' }), [true])
+  assert.deepEqual(single.style.has({ '#Taste': 7, group: '' }), [true])
   // The engine asks for the looks of every line first. What it draws is a path that has them.
   const document = { createElement: (kind: string, { style }: any) => ({ kind, ...style }) }
   const draw = mark.style.shape({ ...mark.style, has: has('x.xx') }, { document })
@@ -68,4 +69,32 @@ test('the engine has a number for every corner, and the line only goes to those 
     stroke: 'red',
     d: 'M20,2L30,3L0,0',
   })
+})
+
+test('a radar has all corners and lines, whatever they are called', async () => {
+  const size = { width: 400, height: 300 }
+  /** Where the lines go, when the library draws it. */
+  const linesOf = async (corners: string[], groups: (string | undefined)[]) => {
+    const rows = groups.flatMap((group, j) => corners.map((name, i) => ({ name, group, value: 9 - i + 2 * j })))
+    const options: any = radarOf(asFields(rows), size)
+    nameLines(options)
+    const [mark] = options.children
+    assert.deepEqual(cornersIn(mark), corners)
+    assert.deepEqual(
+      mark.data.map((line: any) => line.group),
+      groups.map((group) => group ?? ''),
+    )
+    const [lines] = await drawn(options, 'element')
+    assert.equal(lines.length, groups.length)
+    return lines.map(({ shape }) => shape.__data__.points)
+  }
+  const usual = await linesOf(['Taste', 'Price', 'Speed'], ['Bay', 'River'])
+  // What the library calls the lines, what every object has, formulas, a number, which would come first, our sign, and nothing.
+  for (const name of ['group', 'constructor', '__proto__', '{1 + 1}', '{name}', '7', '#', '']) {
+    assert.deepEqual(await linesOf(['Taste', name, 'Speed'], ['Bay', 'River']), usual, `a corner called "${name}"`)
+    assert.deepEqual(await linesOf(['Taste', 'Price', 'Speed'], ['Bay', name]), usual, `a line called "${name}"`)
+  }
+  // A line that is the only one has no name.
+  const alone = await linesOf(['Taste', 'Price', 'Speed'], [undefined])
+  assert.deepEqual(await linesOf(['Taste', 'group', 'Speed'], [undefined]), alone)
 })

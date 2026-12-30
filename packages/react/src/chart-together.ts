@@ -4,6 +4,7 @@
  * far apart, or only the last one. So they are put together first, the way that the document should have done it: added up, or
  * averaged where a total says nothing.
  */
+import { cornerOf, cornersIn } from './chart-around.ts'
 import { digitsOf } from './format.ts'
 
 type Row = Record<string, unknown>
@@ -173,8 +174,8 @@ export function sayHow(options: any, say: Say, lines: readonly (Item & { time?: 
 }
 
 /**
- * Around a radar, the box is about all corners of a line. Its title says so, or every corner does where they differ. It does
- * not list a corner that the line lacks.
+ * Around a radar, the box is about all corners of a line. Where they are about several rows, its title says so, or every
+ * corner does if they differ. It does not list a corner that the line lacks.
  */
 export function sayHowAround(
   options: any,
@@ -182,8 +183,9 @@ export function sayHowAround(
   say: Say,
 ): void {
   const ofAll = saidOfAll(data, ({ group = '' }) => group, say)
+  const all = new Map(data.map((d) => [cornerOf(d), d]))
   const corner = (name: string) => (line: Row) => {
-    const d = data.find((d) => (d.group ?? '') === line.group && d.name === name)
+    const d = all.get(cornerOf({ group: line.group, name }))
     if (!d) return { there: false }
     const alone = d.how && ofAll(line.group) === undefined
     return { name: alone ? words(name, say(d.how!, d.of!)) : name, value: d.value, about: name, there: true }
@@ -191,7 +193,7 @@ export function sayHowAround(
   for (const mark of options.children ?? [options]) {
     if (!Array.isArray(mark.encode?.position)) continue
     const title = ({ group }: Row) => words(group, ofAll(group))
-    mark.tooltip = { ...mark.tooltip, title, items: mark.encode.position.map(corner) }
+    mark.tooltip = { ...mark.tooltip, title, items: cornersIn(mark).map(corner) }
     const tooltip = { ...mark.interaction?.tooltip, filter: ({ there }: Row) => there }
     mark.interaction = { ...mark.interaction, tooltip }
   }

@@ -2,7 +2,7 @@ import { Chart as G2Chart, selectPlotArea } from '@antv/g2'
 import { GPTVis } from '@antv/gpt-vis'
 import type { FieldSpec } from '@openagentui/core'
 import { useEffect, useMemo, useRef } from 'react'
-import { openAround } from '../chart-around.ts'
+import { asFields, cornersIn, nameLines, openAround } from '../chart-around.ts'
 import { colorByName, paletteOf, rgb, SERIES, type Worn } from '../chart-colors.ts'
 import { numbersApart, type Pen } from '../chart-columns.ts'
 import { axesOf, type Cell, colorsOf, gridOf, nameIn, num, roomInGrid, rowsIn, text } from '../chart-grid.ts'
@@ -260,8 +260,8 @@ const within = (size: Box): Box => ({ width: size.width - 2 * EDGE, height: size
 
 /** As large a radar as its names leave room for, beside its legend or below it. */
 function aroundRadar(options: any, look: Look, size: Box, format: Format) {
-  const mark = options.children?.[0]
-  const names: string[] = mark?.encode?.position ?? []
+  const mark = options.children[0]
+  const names = cornersIn(mark)
   if (!names.length || !mark.axis) return
   const legend = { width: 0, height: 0 }
   if (mark.legend?.color) {
@@ -826,6 +826,7 @@ export default function ChartBody(props: ChartProps & { off: Off; worn: Worn }) 
             g2.on('beforerender', () => lendPen(g2.getContext().canvas!, language))
             const options = g2.options() as any
             localNumbers(options, words.current, format)
+            if (drawing.type === 'radar') nameLines(options)
             const mouse: { row?: number } = {}
             const piles = current.current.several ? (current.current as unknown as Piles) : undefined
             if (piles) {
@@ -844,7 +845,7 @@ export default function ChartBody(props: ChartProps & { off: Off; worn: Worn }) 
             }
             if (type === 'radar') {
               if (filled) openAround(options, data)
-              if (filled || made?.length) sayHowAround(options, items, say.together)
+              sayHowAround(options, items, say.together)
             } else if (made?.length) sayHow(options, say.together, times && items)
             if (times) boxOnLines(options, levels)
             if (!piles) colorByName(options, { type, data: points }, worn, look!.tokens.category10)
@@ -874,7 +875,7 @@ export default function ChartBody(props: ChartProps & { off: Off; worn: Worn }) 
               // The library listens to the same two, and does so first.
               for (const event of ['tooltip:show', 'plot:pointermove']) g2.on(event, grow)
             }
-            const corners = options.children?.[0]?.encode?.position
+            const corners = type === 'radar' ? cornersIn(options.children[0]) : undefined
             const rowAt = (e: Press) => {
               const { document } = g2.getContext().canvas!
               const [shapes, letters] = ['element', 'label'].map((c) => document.getElementsByClassName(c) as Drawn[])
@@ -893,7 +894,7 @@ export default function ChartBody(props: ChartProps & { off: Off; worn: Worn }) 
               })
           },
           // A radar has no notes, which would count what was added as well.
-          () => vis.render(drawing.type === 'radar' ? { ...current.current, data: points } : current.current),
+          () => vis.render(drawing.type === 'radar' ? { ...current.current, data: asFields(points) } : current.current),
           (g2, err) => {
             if (g2 !== last) return
             // Where the picture is there, only something about it does not work, such as the box at the mouse.

@@ -247,7 +247,7 @@ test('around a radar, the title of the box says so, or each corner does', () => 
   ]
   /** What the library makes of them: a line has all of its corners in one, also those that are not in the data. */
   const line = (group: string) =>
-    Object.fromEntries([['Price', 4], ...items.flatMap((d) => (d.group === group ? [[d.name, d.value]] : []))])
+    Object.fromEntries([['#Price', 4], ...items.flatMap((d) => (d.group === group ? [[`#${d.name}`, d.value]] : []))])
   const box = (options: any, group: string) => {
     const { tooltip, interaction } = options.children?.[0] ?? options
     const d = { ...line(group), group }
@@ -258,7 +258,7 @@ test('around a radar, the title of the box says so, or each corner does', () => 
   }
   const mark = () => ({
     type: 'line',
-    encode: { position: ['Food', 'Price'], color: 'group' },
+    encode: { position: ['#Food', '#Price'], color: 'group' },
     interaction: { tooltip: { series: false }, elementHighlightByColor: true },
   })
   for (const options of [mark(), { children: [mark()] }] as any[]) {
@@ -274,5 +274,5 @@ test('around a radar, the title of the box says so, or each corner does', () => 
   const single: any = mark()
   const one = [{ name: 'Food', value: 7, $row: 3, how: 'sum', of: 3 } as const]
   sayHowAround(single, one, componentWords('zh-CN').together)
-  assert.equal(single.tooltip.title({ Food: 7, group: '' }), '3 行合计')
+  assert.equal(single.tooltip.title({ '#Food': 7, group: '' }), '3 行合计')
 })
