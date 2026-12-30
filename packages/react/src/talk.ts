@@ -1,14 +1,15 @@
-import type {
-  AskOptions,
-  CatalogInput,
-  ConversationEvent,
-  ConversationPort,
-  Hint,
-  Json,
-  Limits,
-  Page,
-  ProgramOp,
-  Step,
+import {
+  type AskOptions,
+  type CatalogInput,
+  type ConversationEvent,
+  type ConversationPort,
+  dataKey,
+  type Hint,
+  type Json,
+  type Limits,
+  type Page,
+  type ProgramOp,
+  type Step,
 } from '@openagentui/core'
 import { Surface } from './surface.ts'
 import { componentWords } from './words/index.ts'
@@ -17,13 +18,15 @@ import { componentWords } from './words/index.ts'
 export interface Answer {
   ask: string
   by: Step['by']
-  /** Times from performance.now(). */
+  /** Times from performance.now(). Until `drawnAt`, a screen still shows what was there before. */
   startedAt: number
   firstAt?: number
   drawnAt?: number
   endedAt?: number
   /** What was looked up for it, in order. */
   lookups: readonly string[]
+  /** What data it reads that was not there before, as people call it. Known while there is nothing to see yet. */
+  reads: readonly string[]
 }
 
 /** A question in a chat, with its answer. */
@@ -42,6 +45,8 @@ export interface ChatMessage {
   live: boolean
   /** What was looked up for it, in order. */
   lookups: readonly string[]
+  /** What data it reads, as people call it. Known while there is nothing to see yet. */
+  reads: readonly string[]
   /** Why there is no answer, or only part of one. */
   failed?: string
 }
@@ -206,10 +211,12 @@ export class Talk {
       onCrash: () => this.set({ notice: this.words().stopped }),
     })
     surface.store.watch((ops) => {
-      if (surface !== this.current()) return
+      // Until there is a program for it, what moves is still the picture from before.
+      if (surface !== this.current() || !this.program.length) return
       this.updates += ops.length
       const { answer } = this.state
-      if (answer && !answer.drawnAt && !answer.endedAt && ops.some((op) => op.op === 'put' || op.op === 'set'))
+      // To take something away is also something to see, unless nothing is left.
+      if (answer && !answer.drawnAt && !answer.endedAt && surface.store.size)
         this.set({ answer: { ...answer, drawnAt: performance.now() } })
     })
     return surface
@@ -220,7 +227,7 @@ export class Talk {
     if (step.pages?.length) surface.setPages(step.pages)
     surface.write(step.source)
     const { ask, by, source, pages = [] } = step
-    return { number, ask, by, source, pages, surface, live: false, lookups: [] }
+    return { number, ask, by, source, pages, surface, live: false, lookups: [], reads: [] }
   }
 
   private close() {
@@ -277,11 +284,11 @@ export class Talk {
           doing: null,
           notice: null,
           unanswered: null,
-          answer: { ask, by, startedAt: performance.now(), lookups: [] },
+          answer: { ask, by, startedAt: performance.now(), lookups: [], reads: [] },
           messages: this.chat
             ? [
                 ...this.before.slice(0, number - 1),
-                { number, ask, by, pages: [], surface: this.open(), live: true, lookups: [] },
+                { number, ask, by, pages: [], surface: this.open(), live: true, lookups: [], reads: [] },
               ]
             : [],
         })
@@ -305,8 +312,19 @@ export class Talk {
       case 'pages':
         this.current()?.setPages(e.pages)
         return this.set({ pages: e.pages, messages: this.live({ pages: e.pages }) })
-      case 'expect':
-        return this.current()?.expect(e.source, e.params)
+      case 'expect': {
+        const surface = this.current()
+        // With every change, all the data of a document is announced again.
+        const known = surface?.explain([dataKey(e.source, e.params)]).length
+        surface?.expect(e.source, e.params)
+        // Pictures that a component looks up are not data, and a step back reads nothing for the last answer.
+        const sources = surface?.catalog.sources ?? {}
+        if (known || !Object.hasOwn(sources, e.source) || !state.answer || state.phase === 'idle') return
+        const { label = e.source } = sources[e.source]
+        if (state.answer.reads.includes(label)) return
+        const reads = [...state.answer.reads, label]
+        return this.set({ answer: answer({ reads }), messages: this.live({ reads }) })
+      }
       case 'data':
         return this.current()?.provide(e.source, e.params, e.result)
       case 'note':

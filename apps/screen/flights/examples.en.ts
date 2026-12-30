@@ -9,18 +9,10 @@ export const examples: Example[] = [
     answer: `<script>
 const airports = useData('Airport', { sort: '-inbound' })
 const routes = useData('Route', { sort: '-inAir' })
-const flights = useData('Flight', { sort: 'left' })
-const hours = useData('Hour')
-const events = useData('Event')
 const [picked, setPicked] = useState(null)
-// With a city picked, the numbers and both sides are about that city only
-const here = airports.filter(a => !picked || a.name === picked)
-const total = key => here.reduce((s, a) => s + a[key], 0)
-const mean = key => here.reduce((s, a) => s + a[key] * a.departures, 0) / total('departures')
 const mine = r => !picked || r.source === picked || r.target === picked
 // The earth shows the 40 busiest routes, and those of the city that is picked
 const shown = routes.filter((r, i) => i < 40 || (picked && mine(r)))
-const day = [...new Set(hours.map(h => h.hour))].map(hour => ({ hour, departures: hours.filter(h => h.hour === hour && (!picked || h.airport === picked)).reduce((s, h) => s + h.departures, 0) }))
 </script>
 
 ## Most planes now head for {airports[0].name}: {airports[0].inbound}
@@ -29,12 +21,24 @@ const day = [...new Set(hours.map(h => h.hour))].map(hour => ({ hour, departures
   <Globe places={airports} size="departures" links={shown} focus={picked} onPick={hit => setPicked(hit.name)} />
 </Scene>
 
+<script>
+// With a city picked, the numbers and both sides are about that city only
+const here = airports.filter(a => !picked || a.name === picked)
+const total = key => here.reduce((s, a) => s + a[key], 0)
+const mean = key => here.reduce((s, a) => s + a[key] * a.departures, 0) / total('departures')
+</script>
+
 <Top>
   <Stat label={picked ? \`Heading for \${picked}\` : 'In the air now'} value={total('inbound')} unit="planes" size="lg" />
   <Stat label="Departures today" value={total('departures')} unit="flights" size="lg" />
   <Stat label="On time" value={mean('onTime')} unit="%" digits={0} size="lg" />
   <Stat label="Average delay" value={mean('delay')} unit="min" digits={0} size="lg" />
 </Top>
+
+<script>
+const hours = useData('Hour')
+const day = [...new Set(hours.map(h => h.hour))].map(hour => ({ hour, departures: hours.filter(h => h.hour === hour && (!picked || h.airport === picked)).reduce((s, h) => s + h.departures, 0) }))
+</script>
 
 <Left>
   <Panel title={\`\${picked ?? 'All cities'}: departures by the hour\`} note="Local time">
@@ -44,6 +48,11 @@ const day = [...new Set(hours.map(h => h.hour))].map(hour => ({ hour, departures
     <Chart type="bar" data={airports.slice(0, 6)} x="name" y="inbound" height="sm" onPick={row => setPicked(row.name)} />
   </Panel>
 </Left>
+
+<script>
+const flights = useData('Flight', { sort: 'left' })
+const events = useData('Event')
+</script>
 
 <Right>
   <Panel title="Landing next">
@@ -62,10 +71,8 @@ const day = [...new Set(hours.map(h => h.hour))].map(hour => ({ hour, departures
     teach: true,
     answer: `<<<<<<< SEARCH
 const routes = useData('Route', { sort: '-inAir' })
-const flights = useData('Flight', { sort: 'left' })
 =======
 const routes = useData('Route', { where: { target: 'Paris' }, sort: '-inAir' })
-const flights = useData('Flight', { where: { target: 'Paris' }, sort: 'left' })
 >>>>>>> REPLACE
 <<<<<<< SEARCH
 const [picked, setPicked] = useState(null)
@@ -88,6 +95,11 @@ onPick={hit => setPicked(hit.name ?? 'Paris')} />
 =======
   <Panel title="Where they come from">
     <Chart type="bar" data={routes.slice(0, 6)} x="source" y="inAir" height="sm" onPick={row => setPicked(row.source)} />
+>>>>>>> REPLACE
+<<<<<<< SEARCH
+const flights = useData('Flight', { sort: 'left' })
+=======
+const flights = useData('Flight', { where: { target: 'Paris' }, sort: 'left' })
 >>>>>>> REPLACE`,
   },
   {
@@ -99,14 +111,8 @@ const name = 'Shanghai'
 const airports = useData('Airport')
 const out = useData('Route', { where: { source: name }, sort: '-flights' })
 const back = useData('Route', { where: { target: name }, sort: '-inAir' })
-const flights = useData('Flight', { where: { target: name }, sort: 'left' })
-const hours = useData('Hour', { where: { airport: name } })
-const events = useData('Event', { where: { airport: name } })
 const [focus, setFocus] = useState(name)
 const here = airports.find(a => a.name === name)
-const peak = hours.reduce((top, h) => (h.departures > top.departures ? h : top), hours[0])
-// With another city picked, the right side is about the route to it. Shanghai itself, or next to it, leads back
-const way = out.find(r => r.target === focus)
 </script>
 
 ## {Math.abs(here.change)}% {here.change < 0 ? 'fewer' : 'more'} flights than last week, {here.onTime}% on time
@@ -122,6 +128,11 @@ const way = out.find(r => r.target === focus)
   <Stat label="Average delay" value={here.delay} unit="min" size="lg" />
 </Top>
 
+<script>
+const hours = useData('Hour', { where: { airport: name } })
+const peak = hours.reduce((top, h) => (h.departures > top.departures ? h : top), hours[0])
+</script>
+
 <Left>
   <Panel title={\`Busiest from \${peak.hour}:00, with \${peak.departures} flights in an hour\`}>
     <Chart type="column" data={hours} x="hour" y="departures" height="sm" />
@@ -130,6 +141,13 @@ const way = out.find(r => r.target === focus)
     <Chart type="bar" data={out.slice(0, 6)} x="target" y="flights" height="sm" onPick={row => setFocus(row.target)} />
   </Panel>
 </Left>
+
+<script>
+const flights = useData('Flight', { where: { target: name }, sort: 'left' })
+const events = useData('Event', { where: { airport: name } })
+// With another city picked, the right side is about the route to it. Shanghai itself, or next to it, leads back
+const way = out.find(r => r.target === focus)
+</script>
 
 <Right>
   {way
@@ -157,11 +175,9 @@ const pair = ['London', 'New York']
 const cities = useData('Airport', { where: { name: pair } })
 const planes = useData('Flight', { where: { source: pair, target: pair }, sort: 'left' })
 const both = useData('Route', { where: { source: pair, target: pair } })
-const others = useData('Route', { where: { target: pair[1] }, sort: '-onTime' })
 const [picked, setPicked] = useState(null)
 const go = both.find(r => r.source === pair[0])
 const back = both.find(r => r.source === pair[1])
-const place = others.findIndex(r => r.source === pair[0]) + 1
 </script>
 
 ## {go.hours} hours there, {Math.round((go.hours - back.hours) * 60)} minutes less on the way back
@@ -182,6 +198,11 @@ const place = others.findIndex(r => r.source === pair[0]) + 1
   </Panel>
 </Left>
 
+<script>
+const others = useData('Route', { where: { target: pair[1] }, sort: '-onTime' })
+const place = others.findIndex(r => r.source === pair[0]) + 1
+</script>
+
 <Right>
   <Panel title="There and back">
     <Table rows={[go, back].map(r => ({ way: \`To \${r.target}\`, hours: r.hours, onTime: r.onTime, delay: r.delay }))} columns={[{ key: 'way', label: 'Way' }, { key: 'hours', label: 'Time', unit: 'h' }, { key: 'onTime', label: 'On time', unit: '%' }, { key: 'delay', label: 'Delay', unit: 'min' }]} />
@@ -197,12 +218,8 @@ const place = others.findIndex(r => r.source === pair[0]) + 1
     ask: 'Which city is the most punctual?',
     answer: `<script>
 const airports = useData('Airport', { sort: 'delay' })
-const events = useData('Event')
 const [picked, setPicked] = useState(null)
 const [best, worst] = [airports[0], airports.at(-1)]
-const one = airports.find(a => a.name === picked) ?? best
-const busy = airports.toSorted((a, b) => b.departures - a.departures).slice(0, 5)
-const news = events.filter(e => e.airport === one.name)
 </script>
 
 ## {best.name} is the most punctual, {best.delay} minutes late
@@ -217,6 +234,10 @@ const news = events.filter(e => e.airport === one.name)
   <Stat label="Between their average delays" value={worst.delay - best.delay} unit="min" size="lg" />
 </Top>
 
+<script>
+const one = airports.find(a => a.name === picked) ?? best
+</script>
+
 <Left>
   <Panel title="Where they are">
     <Globe places={airports} size="onTime" focus={one.name} onPick={hit => setPicked(hit.name)} />
@@ -226,6 +247,12 @@ const news = events.filter(e => e.airport === one.name)
     <Stat label="Departures today" value={one.departures} unit="flights" size="lg" />
   </Panel>
 </Left>
+
+<script>
+const events = useData('Event')
+const busy = airports.toSorted((a, b) => b.departures - a.departures).slice(0, 5)
+const news = events.filter(e => e.airport === one.name)
+</script>
 
 <Right>
   <Panel title="The five busiest cities">

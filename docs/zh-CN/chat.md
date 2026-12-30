@@ -70,6 +70,7 @@ export function Messages({ connection }: { connection: ConversationPort }) {
 | `source`        | 写完之后，回答的原文。写完之前没有   |
 | `pages`         | 引用了哪些网页                       |
 | `lookups`       | 为它查过什么                         |
+| `reads`         | 用到了哪些数据，画出来之前就知道     |
 | `failed`        | 没有回答的原因                       |
 
 用户能做的有：`ask(text)` 提问，`stop()` 停下，`retry()` 重写最后一条回答，`edit(number, text)` 改前面的某个问题（它后面的内容会被替换），`undo()` 撤回。

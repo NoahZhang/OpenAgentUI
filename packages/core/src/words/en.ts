@@ -24,7 +24,7 @@ Markdown + components (written as JSX) + a little JavaScript.
 
 - Write text as Markdown and components as JSX: <Stat label="Output" value={total} unit="t" />. Components without content end with />.
 - Formulas are LaTeX: $a^2 + b^2 = c^2$ within a sentence, $$…$$ on a line of its own. Braces in there belong to the formula. To put a value into one, write it as a text with every backslash twice: {\`$x = \\\\frac{\${a}}{2}$\`}.
-- Put code between <script> and </script>, right before the first component that needs it, not all of it at the top. There can be several. One statement per line.
+- Put code between <script> and </script>, right before the first component that needs it, not all of it at the top: while you write a script, people see nothing new. There can be several. One statement per line.
 - State: const [rate, setRate] = useState(5). Controls look like <Slider value={rate} onChange={setRate} />. The callback gets the new value, not an event.
 - Data: const rows = useData('Name', { params }). It gives a list right away: no await, no check for loading. Until the data is there, the interface shows a placeholder by itself.
 - Lists: {rows.map(r => <Stat key={r.id} label={r.name} value={r.value} />)}.

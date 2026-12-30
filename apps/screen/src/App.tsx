@@ -15,6 +15,7 @@ import { LANGUAGES, type Language } from '../../../examples/city/src/common/lang
 import { type Info, localPort, remotePort, STANDALONE } from '../../../examples/city/src/common/port.ts'
 import { Settings } from '../../../examples/city/src/common/Settings.tsx'
 import { useSeconds } from '../../../examples/city/src/common/use-seconds.ts'
+import { useSettled } from '../../../examples/city/src/common/use-settled.ts'
 import { useVoice } from '../../../examples/city/src/common/voice.ts'
 import { Dock } from './Dock.tsx'
 import { Frame, Over, PLACE_PARTS } from './frame.tsx'
@@ -113,10 +114,8 @@ export function App({ about, kind, parts: own, language, onLanguage, kept }: Scr
       talk.notice
     ) : talk.phase === 'connecting' ? (
       words.connecting
-    ) : talk.phase === 'thinking' ? (
-      <Thinking words={words} answer={talk.answer!} />
-    ) : talk.phase === 'writing' ? (
-      words.writing
+    ) : busy ? (
+      <Progress words={words} thinking={talk.phase === 'thinking'} answer={talk.answer!} />
     ) : null)
 
   return (
@@ -193,8 +192,11 @@ export function App({ about, kind, parts: own, language, onLanguage, kept }: Scr
   )
 }
 
-function Thinking({ words, answer }: { words: ScreenWords; answer: Answer }) {
-  return <>{words.thinking(useSeconds(answer.startedAt))}</>
+/** What is going on, for as long as an answer is not finished. */
+function Progress({ words, thinking, answer }: { words: ScreenWords; thinking: boolean; answer: Answer }) {
+  const seconds = useSeconds(answer.startedAt)
+  const writing = answer.drawnAt ? words.writing : words.preparing(answer.reads)
+  return <>{useSettled(thinking ? words.thinking(seconds) : writing)}</>
 }
 
 /** The time and the day, and how old the numbers are. */

@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { cityPrompt } from '../../../examples/city/shared/catalog.ts'
 import { sampleCity } from '../../../examples/city/shared/sample/data.ts'
-import { drawsWell, play, walk } from '../../../examples/city/test/play.ts'
+import { drawsWell, play, tooEarly, walk } from '../../../examples/city/test/play.ts'
 import { CITY } from '../city/kind.ts'
 import { FLIGHTS } from '../flights/kind.ts'
 import { checkPlaces, PLACES } from '../shared/places.ts'
@@ -40,6 +40,16 @@ for (const [language, folder] of [
     const drawn = play(language, /^```jsx\n([\s\S]*?)^```$/m.exec(text)![1], undefined, FLIGHTS)
     drawsWell(drawn)
     assert.deepEqual(checkPlaces(drawn.program), [])
+    assert.deepEqual(tooEarly(drawn), [])
+  })
+
+for (const [name, subject] of subjects)
+  test(`${name}: the scene waits for nothing that only the panels need`, () => {
+    for (const language of ['en', 'zh-CN'])
+      for (const { ask, id, base } of subject.examples(language)) {
+        const { source } = draw(subject, language, id, base).result
+        assert.deepEqual(tooEarly(play(language, source, undefined, subject)), [], ask)
+      }
   })
 
 test('headlines are computed from the data, not written by the model', () => {

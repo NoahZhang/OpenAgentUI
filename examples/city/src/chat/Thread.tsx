@@ -119,6 +119,7 @@ export function Thread({
               last={i === messages.length - 1}
               busy={busy}
               doing={m.live ? chat.doing : null}
+              begun={m.live && chat.phase === 'writing'}
               onRetry={() => (m.failed ? chat.ask(m.ask, { search: online }) : chat.retry({ search: online }))}
               onEdit={(text) => chat.edit(m.number, text, { search: online })}
             />

@@ -28,6 +28,19 @@ const CATALOG = {
     },
   },
 }
+/** The same with data to read. */
+const WITH_DATA = {
+  ...CATALOG,
+  sources: {
+    Orders: {
+      desc: 'one row a day',
+      label: 'Orders by day',
+      fields: { cups: { type: 'number' as const } },
+      params: 'shop?: string',
+    },
+    Shops: { desc: 'one row a shop', fields: { cups: { type: 'number' as const } } },
+  },
+}
 async function until(check: () => unknown) {
   const end = Date.now() + 3000
   while (!check()) {
@@ -53,7 +66,7 @@ function start(answers: Answer[], options: Partial<ConversationOptions> = {}) {
     repair: false,
     ...options,
   })
-  const talk = new Talk(conversation, { catalog: CATALOG })
+  const talk = new Talk(conversation, { catalog: options.catalog ?? CATALOG })
   const leave = talk.follow()
   const now = () => talk.snapshot()
   // What went back into the input on the way counts, too. From a server every event comes by itself, and is drawn.
@@ -283,14 +296,104 @@ test('on a screen there is one surface for everything', async () => {
   leave()
 })
 
-test('how long an answer took does not change when it is taken back', async () => {
-  const { talk, now, idle, leave } = start(['one', 'two'], { mode: 'screen' })
+test('while there is nothing to see of an answer, it is known what data it reads', async () => {
+  let goOn!: () => void
+  const looked = new Promise<void>((r) => (goOn = r))
+  const answer = async function* () {
+    yield `<script>
+const here = useData('Orders', { shop: 'a' })
+const there = useData('Orders', { shop: 'b' })
+const shops = useData('Shops')
+const rows = [...here, ...there, ...shops]
+`
+    await looked
+    yield '</script>\n\n<Image find="a cup" />\n\n{rows.length} rows\n'
+    await until(() => now().answer!.drawnAt)
+  }
+  const { talk, now, said, idle, leave } = start([answer], { catalog: WITH_DATA })
+  talk.ask('How many?')
+  await until(() => now().answer?.reads.length === 2)
+  assert.deepEqual(said(), [['How many?', '', 'live']])
+  assert.equal(now().phase, 'writing')
+  assert.equal(now().answer!.drawnAt, undefined)
+  goOn()
+  await idle()
+  assert.equal(said()[0][1], '0 rows')
+  // Each once, by the name people know if there is one. What a component looks up is no data.
+  assert.deepEqual(now().answer!.reads, ['Orders by day', 'Shops'])
+  assert.deepEqual(now().messages[0].reads, ['Orders by day', 'Shops'])
+  leave()
+})
+
+test('what moves in the last picture is not taken for the next one', async () => {
+  let goOn!: () => void
+  const pressed = new Promise<void>((r) => (goOn = r))
+  const answers: Answer[] = [
+    `<script>
+const [size, setSize] = useState(1)
+</script>
+
+<svg viewBox="0 0 9 9">
+  <circle r={size} onClick={() => setSize(size + 1)} />
+</svg>
+`,
+    async function* () {
+      await pressed
+      yield '## Next\n'
+      await until(() => now().answer!.drawnAt)
+    },
+  ]
+  const { talk, now, idle, leave } = start(answers, { mode: 'screen' })
+  talk.ask('one')
+  await idle()
+  const surface = now().surface!
+  const circle = () => {
+    const [svg] = surface.store.get('root')!.kids
+    return surface.store.get(surface.store.get(svg)!.kids[0])!.props
+  }
+  talk.ask('two')
+  surface.handler((circle().onClick as { $h: string }).$h)({})
+  await until(() => circle().r === 2)
+  assert.equal(now().phase, 'thinking')
+  assert.equal(now().answer!.drawnAt, undefined)
+  assert.equal(talk.updates, 0)
+  goOn()
+  await idle()
+  assert.equal(surface.store.text(), 'Next')
+  leave()
+})
+
+test('an answer that only takes something away is drawn as well', async () => {
+  const answers: Answer[] = [
+    'One\n\nTwo\n',
+    async function* () {
+      yield '<<<<<<< SEARCH\nTwo\n=======\n>>>>>>> REPLACE\n'
+      await until(() => now().answer!.drawnAt)
+    },
+  ]
+  const { talk, now, idle, leave } = start(answers, { mode: 'screen' })
+  talk.ask('one')
+  await idle()
+  talk.ask('two')
+  await idle()
+  assert.equal(now().surface!.store.text(), 'One')
+  assert.ok(now().answer!.drawnAt)
+  leave()
+})
+
+test('how long an answer took and what it read does not change when it is taken back', async () => {
+  const answers = [
+    "{useData('Shops').length} shops\n",
+    "<<<<<<< SEARCH\n shops\n=======\n shops and {useData('Orders').length} orders\n>>>>>>> REPLACE\n",
+  ]
+  const { talk, now, idle, leave } = start(answers, { mode: 'screen', catalog: WITH_DATA })
   talk.ask('first')
   await idle()
   talk.ask('second')
   await idle()
   const { answer } = now()
   assert.ok(answer!.endedAt! >= answer!.startedAt)
+  assert.deepEqual(answer!.reads, ['Orders by day'], 'and not the shops, which were there')
   talk.undo()
   assert.equal(now().steps.length, 1)
   assert.deepEqual(now().answer, answer)

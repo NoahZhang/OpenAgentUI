@@ -9,16 +9,8 @@ export const examples: Example[] = [
     answer: `<script>
 const districts = useData('District', { sort: '-gdp' })
 const firms = useData('Enterprise', { sort: '-revenue' })
-const events = useData('Event')
-const projects = useData('Project', { sort: 'progress' })
 const [metric, setMetric] = useState('gdp')
 const [picked, setPicked] = useState(null)
-// With a company picked, the panels are about the district it is in
-const place = firms.find(f => f.name === picked)?.district ?? picked
-const here = districts.filter(d => !place || d.name === place)
-const near = firms.filter(f => !place || f.district === place)
-const news = events.filter(e => near.some(f => f.name === e.enterprise))
-const gdp = here.reduce((s, d) => s + d.gdp, 0)
 </script>
 
 ## \${districts.reduce((s, d) => s + d.gdp, 0).toLocaleString()}m from {districts.length} districts, most of it from {districts[0].name}
@@ -26,6 +18,16 @@ const gdp = here.reduce((s, d) => s + d.gdp, 0)
 <Scene>
   <CityMap regions={districts} height={metric} points={firms} focus={picked} onPick={hit => setPicked(hit.name)} />
 </Scene>
+
+<script>
+const events = useData('Event')
+// With a company picked, the panels are about the district it is in
+const place = firms.find(f => f.name === picked)?.district ?? picked
+const here = districts.filter(d => !place || d.name === place)
+const near = firms.filter(f => !place || f.district === place)
+const news = events.filter(e => near.some(f => f.name === e.enterprise))
+const gdp = here.reduce((s, d) => s + d.gdp, 0)
+</script>
 
 <Top>
   <Stat label={\`GDP, \${place ?? 'whole city'}\`} value={gdp} unit="$m" delta={here.reduce((s, d) => s + d.gdp * d.gdpGrowth, 0) / gdp} deltaLabel="on last year" size="lg" />
@@ -43,6 +45,10 @@ const gdp = here.reduce((s, d) => s + d.gdp, 0)
     <Chart type="bar" data={near.slice(0, 5)} x="name" y="revenue" height="sm" />
   </Panel>
 </Left>
+
+<script>
+const projects = useData('Project', { sort: 'progress' })
+</script>
 
 <Right>
   <Panel title="News">
@@ -68,10 +74,6 @@ const [focus, setFocus] = useState(name)
 const partners = [...up.map(s => s.source), ...down.map(s => s.target)]
 const news = events.filter(e => partners.includes(e.enterprise))
 const risky = partners.filter(p => news.some(e => e.enterprise === p && e.tone === 'Bad'))
-const bought = up.reduce((s, x) => s + x.value, 0)
-// With a partner picked, the right side is about it. With the company itself or nothing, about all of them
-const one = partners.includes(focus) ? firms.find(f => f.name === focus) : null
-const shown = one ? news.filter(e => e.enterprise === one.name) : news
 </script>
 
 ## {risky.length} of the {partners.length} partners of {name} had bad news lately
@@ -79,6 +81,10 @@ const shown = one ? news.filter(e => e.enterprise === one.name) : news
 <Scene>
   <CityMap points={firms} links={[...up, ...down]} focus={focus} onPick={hit => setFocus(hit.name)} />
 </Scene>
+
+<script>
+const bought = up.reduce((s, x) => s + x.value, 0)
+</script>
 
 <Top>
   <Stat label="Buys per year" value={bought} unit="$m" size="lg" />
@@ -94,6 +100,12 @@ const shown = one ? news.filter(e => e.enterprise === one.name) : news
     <Table rows={down} columns={['target', 'value']} />
   </Panel>
 </Left>
+
+<script>
+// With a partner picked, the right side is about it. With the company itself or nothing, about all of them
+const one = partners.includes(focus) ? firms.find(f => f.name === focus) : null
+const shown = one ? news.filter(e => e.enterprise === one.name) : news
+</script>
 
 <Right>
   <Panel title={one ? one.name : 'All partners'}>
@@ -117,22 +129,9 @@ const shown = one ? news.filter(e => e.enterprise === one.name) : news
 const names = ['Eastbay', 'Millfield']
 const pair = useData('District', { where: { name: names } })
 const trend = useData('DistrictTrend', { where: { district: names } })
-const firms = useData('Enterprise', { where: { district: names }, sort: '-revenue' })
 const [a, b] = pair
 const bigger = a.gdp >= b.gdp ? a : b
 const faster = a.gdpGrowth >= b.gdpGrowth ? a : b
-// The same on both sides, one district each
-const About = ({ d }) => (
-  <>
-    <Panel title={d.name}>
-      <Stat label="GDP" value={d.gdp} unit="$m" delta={d.gdpGrowth} deltaLabel="on last year" size="lg" />
-      <Stat label="Industrial growth" value={d.industryGrowth} unit="%" size="lg" />
-    </Panel>
-    <Panel title="Key companies">
-      <Chart type="bar" data={firms.filter(f => f.district === d.name)} x="name" y="revenue" height="sm" />
-    </Panel>
-  </>
-)
 </script>
 
 ## {bigger === faster ? \`\${bigger.name} is larger and grows faster, too\` : \`\${bigger.name} is larger, \${faster.name} grows faster\`}
@@ -147,6 +146,22 @@ const About = ({ d }) => (
   <Stat label="Retail apart" value={Math.abs(a.retail - b.retail)} unit="$m" size="lg" />
 </Top>
 
+<script>
+const firms = useData('Enterprise', { where: { district: names }, sort: '-revenue' })
+// The same on both sides, one district each
+const About = ({ d }) => (
+  <>
+    <Panel title={d.name}>
+      <Stat label="GDP" value={d.gdp} unit="$m" delta={d.gdpGrowth} deltaLabel="on last year" size="lg" />
+      <Stat label="Industrial growth" value={d.industryGrowth} unit="%" size="lg" />
+    </Panel>
+    <Panel title="Key companies">
+      <Chart type="bar" data={firms.filter(f => f.district === d.name)} x="name" y="revenue" height="sm" />
+    </Panel>
+  </>
+)
+</script>
+
 <Left><About d={a} /></Left>
 
 <Right><About d={b} /></Right>
@@ -160,8 +175,6 @@ const districts = useData('District', { sort: '-gdp' })
 const [extra, setExtra] = useState(1)
 const [picked, setPicked] = useState(null)
 const rows = districts.map(d => ({ name: d.name, gdp: d.gdp, share: d.industryShare, gain: d.gdp * d.industryShare / 100 * extra / 100 }))
-const here = rows.filter(r => !picked || r.name === picked)
-const gain = here.reduce((s, r) => s + r.gain, 0)
 </script>
 
 ## Every point of industrial growth is worth \${districts.reduce((s, d) => s + d.gdp * d.industryShare / 10000, 0).toFixed(1)}m
@@ -169,6 +182,11 @@ const gain = here.reduce((s, r) => s + r.gain, 0)
 <Scene>
   <CityMap regions={rows} height="gain" focus={picked} onPick={hit => setPicked(hit.name)} />
 </Scene>
+
+<script>
+const here = rows.filter(r => !picked || r.name === picked)
+const gain = here.reduce((s, r) => s + r.gain, 0)
+</script>
 
 <Top>
   <Stat label={\`More GDP, \${picked ?? 'whole city'}\`} value={gain} unit="$m" digits={1} size="lg" />
@@ -205,7 +223,6 @@ const mine = links.filter(l => l.source === picked || l.target === picked).sort(
 const near = [...new Set(mine.map(l => (l.source === picked ? l.target : l.source)))]
 const risky = near.filter(n => bad.includes(n))
 const linked = firms.filter(f => links.some(l => l.source === f.name || l.target === f.name))
-const news = events.filter(e => e.enterprise === picked || near.includes(e.enterprise))
 </script>
 
 ## {picked} depends on {near.length} others, {risky.length ? \`and \${risky.length} of them had bad news lately\` : 'none of them with bad news lately'}
@@ -224,6 +241,10 @@ const news = events.filter(e => e.enterprise === picked || near.includes(e.enter
     <Table rows={mine.map(l => ({ way: l.source === picked ? 'Supplies' : 'Buys from', name: l.source === picked ? l.target : l.source, value: l.value }))} columns={[{ key: 'way', label: '' }, { key: 'name', label: 'Company' }, { key: 'value', label: 'Per year', unit: '$m', digits: 1 }]} />
   </Panel>
 </Left>
+
+<script>
+const news = events.filter(e => e.enterprise === picked || near.includes(e.enterprise))
+</script>
 
 <Right>
   <Panel title="News about them" note="Yellow ones had bad news">
@@ -249,7 +270,6 @@ const lost = out.map(s => {
   return { target: s.target, value: s.value, gap, share: gap / total * 100 }
 })
 const worst = lost[0]
-const onward = worst ? all.filter(s => s.source === worst.target) : []
 </script>
 
 ## {worst ? \`\${worst.target} would lack \${worst.share.toFixed(0)}% of what it buys\` : 'Nobody buys from it directly'}
@@ -265,6 +285,10 @@ const onward = worst ? all.filter(s => s.source === worst.target) : []
     <Text tone="muted" size="sm">Only what is supplied directly. The time lost while waiting for parts is not counted.</Text>
   </Panel>
 </Left>
+
+<script>
+const onward = worst ? all.filter(s => s.source === worst.target) : []
+</script>
 
 <Right>
   <Panel title="Missing">
@@ -362,10 +386,13 @@ const flood = Math.min(1.6, Math.max(0, -spare))
     base: 'overview',
     ask: 'Add quality of life on the left, and mark what is behind',
     answer: `<<<<<<< SEARCH
-const gdp = here.reduce(
+<Left>
 =======
+<script>
 const goals = useData('Indicator')
-const gdp = here.reduce(
+</script>
+
+<Left>
 >>>>>>> REPLACE
 <<<<<<< SEARCH
 </Left>

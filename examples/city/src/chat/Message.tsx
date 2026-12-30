@@ -5,6 +5,7 @@ import type { CityMap } from '../common/CityMap.tsx'
 import { ICONS } from '../common/icons.tsx'
 import type { Language } from '../common/language.tsx'
 import { useSeconds } from '../common/use-seconds.ts'
+import { useSettled } from '../common/use-settled.ts'
 import { CHAT_WORDS } from './words.ts'
 
 /** The map is larger than everything else together, and most answers have none. */
@@ -32,12 +33,14 @@ export interface MessageProps {
   busy: boolean
   /** What is being looked up right now. */
   doing: string | null
+  /** The answer has begun, even if there is nothing to see of it yet. */
+  begun: boolean
   onRetry: () => void
   onEdit: (text: string) => void
 }
 
 /** A question and its answer. */
-export function Message({ language, message: m, catalog, last, busy, doing, onRetry, onEdit }: MessageProps) {
+export function Message({ language, message: m, catalog, last, busy, doing, begun, onRetry, onEdit }: MessageProps) {
   const words = CHAT_WORDS[language]
   const [draft, setDraft] = useState<string | null>(null)
   const [showCode, setShowCode] = useState(false)
@@ -108,7 +111,7 @@ export function Message({ language, message: m, catalog, last, busy, doing, onRe
         <h2 className="sr">{words.answer}</h2>
         {m.live ? <Lookups done={doing ? m.lookups.slice(0, -1) : m.lookups} doing={doing} /> : null}
         <LiveSurface surface={m.surface} parts={PARTS} />
-        {m.live ? <Writing language={language} quiet={doing !== null} surface={m.surface} /> : null}
+        {m.live ? <Writing language={language} message={m} quiet={doing !== null} begun={begun} /> : null}
         {m.failed ? <p className="sorry">{m.failed}</p> : null}
       </div>
 
@@ -195,25 +198,29 @@ function Lookups({ done, doing }: { done: readonly string[]; doing: string | nul
   )
 }
 
-/** Something moves for as long as more is to come. Before the first word, it also counts. */
+/** Something moves for as long as more is to come. Until there is something to see, it also says what is going on. */
 function Writing({
   language,
+  message: { surface, reads },
   quiet,
-  surface,
+  begun,
 }: {
   language: Language
+  message: ChatMessage
   quiet: boolean
-  surface: ChatMessage['surface']
+  begun: boolean
 }) {
+  const words = CHAT_WORDS[language]
   const [since] = useState(() => performance.now())
   const seconds = useSeconds(since)
+  const label = useSettled(begun ? words.preparing(reads) : words.thinking(seconds))
   const [empty, setEmpty] = useState(surface.store.size === 0)
   useEffect(() => surface.store.watch(() => setEmpty(surface.store.size === 0)), [surface])
   if (quiet) return null
   return (
     <p className="writing">
       <i className="pulse" />
-      {empty ? <span role="status">{CHAT_WORDS[language].thinking(seconds)}</span> : null}
+      {empty ? <span role="status">{label}</span> : null}
     </p>
   )
 }

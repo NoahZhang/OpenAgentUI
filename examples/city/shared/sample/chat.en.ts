@@ -20,12 +20,15 @@ const names = [...new Set(trend.map(t => t.district))]
 const of = name => trend.filter(t => t.district === name)
 const last = names.map(name => ({ name, now: of(name).at(-1).gdpGrowth, before: of(name)[0].gdpGrowth })).sort((a, b) => b.now - a.now)
 const [first, second] = last
-const rising = last.filter(d => d.now > d.before)
 </script>
 
 **{first.name}**, with {first.now}% in the last quarter. {second.name} comes next with {second.now}%.
 
 <Chart type="line" data={trend} x="quarter" y="gdpGrowth" group="district" unit="%" />
+
+<script>
+const rising = last.filter(d => d.now > d.before)
+</script>
 
 Whether it stays that way cannot be told from these figures. What they do show: growth is higher than two years ago in {rising.length} of {names.length} districts, and {first.name} {first.now > first.before ? \`has gained \${(first.now - first.before).toFixed(1)} points in that time\` : 'is slower than it was then'}.
 `,
@@ -36,12 +39,15 @@ Whether it stays that way cannot be told from these figures. What they do show: 
     teach: true,
     answer: `<script>
 const firm = useData('Enterprise', { where: { name: 'Headland Medical' } })[0]
+</script>
+
+What it pays its people is not in the data, only its revenue of \${firm.revenue}m. Set the share that goes into wages, and you see what a rise would cost:
+
+<script>
 const [share, setShare] = useState(30)
 const [rise, setRise] = useState(3)
 const cost = firm.revenue * share / 100 * rise / 100
 </script>
-
-What it pays its people is not in the data, only its revenue of \${firm.revenue}m. Set the share that goes into wages, and you see what a rise would cost:
 
 <Box tone="none" border>
   <Slider label="Wages, share of revenue" value={share} min={5} max={60} step={1} unit="%" onChange={setShare} />
@@ -58,19 +64,25 @@ In many factories wages come to somewhere between 15 and 35% of revenue. For thi
     answer: `<script>
 const name = 'Blue Bay Composites'
 const links = useData('Supply')
-const news = useData('Event', { where: { enterprise: name } })
 const direct = links.filter(l => l.source === name).sort((a, b) => b.value - a.value)
 const share = l => l.value / links.filter(x => x.target === l.target).reduce((s, x) => s + x.value, 0) * 100
-const next = links.filter(l => direct.some(d => d.target === l.source))
 </script>
 
 First of all **{direct[0].target}**: {share(direct[0]).toFixed(0)}% of what it buys in the city comes from {name}. {direct.length > 1 ? \`For \${direct[1].target} it is \${share(direct[1]).toFixed(0)}%.\` : ''}
+
+<script>
+const next = links.filter(l => direct.some(d => d.target === l.source))
+</script>
 
 <Graph
   links={[...direct, ...next].map(l => ({ ...l, label: \`$\${l.value}m\`, tone: l.source === name ? 'warn' : 'neutral' }))}
   picked={name}
   height="sm"
 />
+
+<script>
+const news = useData('Event', { where: { enterprise: name } })
+</script>
 
 {next.length ? \`After them it would reach \${[...new Set(next.map(l => l.target))].join(' and ')}, but only if they could not find another supplier.\` : 'It would end there.'} {news.length ? \`There is a reason to keep an eye on it: "\${news[0].title}" (\${news[0].date}).\` : ''}
 `,
@@ -80,13 +92,16 @@ First of all **{direct[0].target}**: {share(direct[0]).toFixed(0)}% of what it b
     ask: 'Help me prepare a visit to the four companies with bad news',
     answer: `<script>
 const bad = useData('Event', { where: { tone: 'Bad' } })
+</script>
+
+These are the {bad.length} of them, with what to ask about. Tick them off as you go:
+
+<script>
 const firms = useData('Enterprise')
 const stops = bad.map(e => ({ ...e, firm: firms.find(f => f.name === e.enterprise) }))
 const [done, setDone] = useState([])
 const tick = name => setDone(done.includes(name) ? done.filter(x => x !== name) : [...done, name])
 </script>
-
-These are the {stops.length} of them, with what to ask about. Tick them off as you go:
 
 <Grid>
   {stops.map(s => (

@@ -5,6 +5,8 @@ export interface ScreenWords {
   sample: string
   connecting: string
   thinking(seconds: number): string
+  /** While it writes and the picture is still the last one, with the data it reads as far as that is known. */
+  preparing(data: readonly string[]): string
   writing: string
   stale(time: string): string
   updated(time: string): string
@@ -35,6 +37,7 @@ export const SCREEN_WORDS: Record<Language, ScreenWords> = {
     sample: 'Sample data, all made up',
     connecting: 'Connecting …',
     thinking: (s) => (s >= 2 ? `Thinking, ${s} s` : 'Thinking …'),
+    preparing: (data) => (data.length ? `Preparing data: ${data.join(', ')} …` : 'Writing …'),
     writing: 'Drawing while it writes …',
     stale: (time) => `Not updated since ${time}`,
     updated: (time) => `Updated ${time}`,
@@ -62,6 +65,7 @@ export const SCREEN_WORDS: Record<Language, ScreenWords> = {
     sample: '示例数据，均为虚构',
     connecting: '正在连接…',
     thinking: (s) => (s >= 2 ? `正在想怎么画，${s} 秒` : '正在想怎么画…'),
+    preparing: (data) => (data.length ? `正在准备数据：${data.join('、')}…` : '正在写…'),
     writing: '边写边画…',
     stale: (time) => `${time} 之后没能更新`,
     updated: (time) => `${time} 更新`,

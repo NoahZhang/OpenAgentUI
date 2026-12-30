@@ -64,7 +64,6 @@ npm run dev -w screen    # 开发时用，改了代码页面会跟着变
 const airports = useData('Airport', { sort: '-inbound' })
 const routes = useData('Route', { sort: '-inAir', limit: 40 })
 const [picked, setPicked] = useState(null)
-const here = airports.filter(a => !picked || a.name === picked)
 </script>
 
 ## 此刻飞往{airports[0].name}的飞机最多
@@ -72,6 +71,10 @@ const here = airports.filter(a => !picked || a.name === picked)
 <Scene>
   <Globe places={airports} size="departures" links={routes} focus={picked} onPick={hit => setPicked(hit.name)} />
 </Scene>
+
+<script>
+const here = airports.filter(a => !picked || a.name === picked)
+</script>
 
 <Top>
   <Stat label={`正飞往${picked ?? '各个城市'}`} value={here.reduce((s, a) => s + a.inbound, 0)} unit="架" size="lg" />
@@ -85,6 +88,7 @@ const here = airports.filter(a => !picked || a.name === picked)
 ```
 
 - **主景一直在。** 新画面的主景写出来之前，屏上还是上一个画面；换过去之后也还是同一个地球，只有镜头在动。连接断了，画面也不会清空。
+- **主景不用等面板。** 写脚本的时候，画面上什么也看不到。所以每一段都写在用到它的位置前面。主景出来之前，页面会说明正在准备哪些数据。
 - **重要的内容不会被挡住。** 应用告诉主景每一边被面板占了多少，镜头把重要的内容放在露出的部分。
 - **没有人时自己巡视。** 一分钟没有人操作，就依次显示全球、一座城市、全球、下一座城市，从西到东，只去最重要的几座。如果飞机都飞往同一座城市，就改为逐个看它们从哪里来。每到一处，文档收到的和有人点击时一样，所以两边的面板会跟着变。有人动了鼠标、碰了屏幕或按了键，马上停在当前的位置。`?tour=30` 是 30 秒后开始，`?tour=0` 关掉巡视。
 - **适应各种形状的屏幕。** 文字、线条和图表随屏幕的高度变大。两块屏并排时，每边排成两列；竖着的屏幕，面板在主景下方；手机上可以滚动。

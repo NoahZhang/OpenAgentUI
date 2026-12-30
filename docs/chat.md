@@ -74,6 +74,7 @@ export function Messages({ connection }: { connection: ConversationPort }) {
 | `source`        | The answer as it was written, once it is finished. Undefined before |
 | `pages`         | Web pages it refers to                                              |
 | `lookups`       | What was looked up for it                                           |
+| `reads`         | Which data it uses. Known before the first of it can be drawn       |
 | `failed`        | Why there is no answer                                              |
 
 And what people can do: `ask(text)`, `stop()`, `retry()` for the last answer, `edit(number, text)` to change an earlier question, which replaces everything after it, and `undo()`.

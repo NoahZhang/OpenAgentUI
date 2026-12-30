@@ -4,7 +4,7 @@ import { CHAT, cityPrompt } from '../shared/catalog.ts'
 import { sampleCity } from '../shared/sample/data.ts'
 import { chatExamples } from '../shared/sample/examples.ts'
 import { MORE } from './more-answers.ts'
-import { drawsWell, play } from './play.ts'
+import { drawsWell, play, tooEarly } from './play.ts'
 
 const chat = (language: string, id: string) => chatExamples(language).find((e) => e.id === id)!.answer
 
@@ -19,6 +19,11 @@ test('both languages have the same examples', () => {
   const about = (language: string) => chatExamples(language).map((e) => [e.id, e.base, e.teach])
   assert.deepEqual(about('en'), about('zh-CN'))
   assert.doesNotMatch(JSON.stringify([chatExamples('en'), sampleCity('en').ontology]), /[\u4e00-\u9fff]/)
+})
+
+test('an example works out nothing before it is needed, as nothing new can be seen meanwhile', () => {
+  for (const language of ['en', 'zh-CN'])
+    for (const { ask, answer } of chatExamples(language)) assert.deepEqual(tooEarly(play(language, answer)), [], ask)
 })
 
 test('what a chat says is computed from the data, not written by the model', () => {

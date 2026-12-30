@@ -9,16 +9,8 @@ export const examples: Example[] = [
     answer: `<script>
 const districts = useData('District', { sort: '-gdp' })
 const firms = useData('Enterprise', { sort: '-revenue' })
-const events = useData('Event')
-const projects = useData('Project', { sort: 'progress' })
 const [metric, setMetric] = useState('gdp')
 const [picked, setPicked] = useState(null)
-// 点了一家企业，两边就看它所在的区
-const place = firms.find(f => f.name === picked)?.district ?? picked
-const here = districts.filter(d => !place || d.name === place)
-const near = firms.filter(f => !place || f.district === place)
-const news = events.filter(e => near.some(f => f.name === e.enterprise))
-const gdp = here.reduce((s, d) => s + d.gdp, 0)
 </script>
 
 ## 四个区合计 {districts.reduce((s, d) => s + d.gdp, 0).toLocaleString()} 亿元，{districts[0].name}最高
@@ -26,6 +18,16 @@ const gdp = here.reduce((s, d) => s + d.gdp, 0)
 <Scene>
   <CityMap regions={districts} height={metric} points={firms} focus={picked} onPick={hit => setPicked(hit.name)} />
 </Scene>
+
+<script>
+const events = useData('Event')
+// 点了一家企业，两边就看它所在的区
+const place = firms.find(f => f.name === picked)?.district ?? picked
+const here = districts.filter(d => !place || d.name === place)
+const near = firms.filter(f => !place || f.district === place)
+const news = events.filter(e => near.some(f => f.name === e.enterprise))
+const gdp = here.reduce((s, d) => s + d.gdp, 0)
+</script>
 
 <Top>
   <Stat label={\`\${place ?? '全市'} GDP\`} value={gdp} unit="亿元" delta={here.reduce((s, d) => s + d.gdp * d.gdpGrowth, 0) / gdp} deltaLabel="同比" size="lg" />
@@ -43,6 +45,10 @@ const gdp = here.reduce((s, d) => s + d.gdp, 0)
     <Chart type="bar" data={near.slice(0, 5)} x="name" y="revenue" height="sm" />
   </Panel>
 </Left>
+
+<script>
+const projects = useData('Project', { sort: 'progress' })
+</script>
 
 <Right>
   <Panel title="产业事件">
@@ -68,10 +74,6 @@ const [focus, setFocus] = useState(name)
 const partners = [...up.map(s => s.source), ...down.map(s => s.target)]
 const news = events.filter(e => partners.includes(e.enterprise))
 const risky = partners.filter(p => news.some(e => e.enterprise === p && e.tone === '负向'))
-const bought = up.reduce((s, x) => s + x.value, 0)
-// 选中一家伙伴，右边只看它；选中自己或者空白处，看全部
-const one = partners.includes(focus) ? firms.find(f => f.name === focus) : null
-const shown = one ? news.filter(e => e.enterprise === one.name) : news
 </script>
 
 ## {name}的 {partners.length} 家上下游里，{risky.length} 家近期有负向消息
@@ -79,6 +81,10 @@ const shown = one ? news.filter(e => e.enterprise === one.name) : news
 <Scene>
   <CityMap points={firms} links={[...up, ...down]} focus={focus} onPick={hit => setFocus(hit.name)} />
 </Scene>
+
+<script>
+const bought = up.reduce((s, x) => s + x.value, 0)
+</script>
 
 <Top>
   <Stat label="年采购额" value={bought} unit="亿元" size="lg" />
@@ -94,6 +100,12 @@ const shown = one ? news.filter(e => e.enterprise === one.name) : news
     <Table rows={down} columns={['target', 'value']} />
   </Panel>
 </Left>
+
+<script>
+// 选中一家伙伴，右边只看它；选中自己或者空白处，看全部
+const one = partners.includes(focus) ? firms.find(f => f.name === focus) : null
+const shown = one ? news.filter(e => e.enterprise === one.name) : news
+</script>
 
 <Right>
   <Panel title={one ? one.name : '全部上下游'}>
@@ -117,22 +129,9 @@ const shown = one ? news.filter(e => e.enterprise === one.name) : news
 const names = ['东湾区', '禾丰区']
 const pair = useData('District', { where: { name: names } })
 const trend = useData('DistrictTrend', { where: { district: names } })
-const firms = useData('Enterprise', { where: { district: names }, sort: '-revenue' })
 const [a, b] = pair
 const bigger = a.gdp >= b.gdp ? a : b
 const faster = a.gdpGrowth >= b.gdpGrowth ? a : b
-// 左右两边的内容一样，一边一个区
-const About = ({ d }) => (
-  <>
-    <Panel title={d.name}>
-      <Stat label="GDP" value={d.gdp} unit="亿元" delta={d.gdpGrowth} deltaLabel="同比" size="lg" />
-      <Stat label="工业增速" value={d.industryGrowth} unit="%" size="lg" />
-    </Panel>
-    <Panel title="重点企业">
-      <Chart type="bar" data={firms.filter(f => f.district === d.name)} x="name" y="revenue" height="sm" />
-    </Panel>
-  </>
-)
 </script>
 
 ## {bigger === faster ? \`\${bigger.name}总量和增速都领先\` : \`\${bigger.name}总量更大，\${faster.name}涨得更快\`}
@@ -147,6 +146,22 @@ const About = ({ d }) => (
   <Stat label="社零相差" value={Math.abs(a.retail - b.retail)} unit="亿元" size="lg" />
 </Top>
 
+<script>
+const firms = useData('Enterprise', { where: { district: names }, sort: '-revenue' })
+// 左右两边的内容一样，一边一个区
+const About = ({ d }) => (
+  <>
+    <Panel title={d.name}>
+      <Stat label="GDP" value={d.gdp} unit="亿元" delta={d.gdpGrowth} deltaLabel="同比" size="lg" />
+      <Stat label="工业增速" value={d.industryGrowth} unit="%" size="lg" />
+    </Panel>
+    <Panel title="重点企业">
+      <Chart type="bar" data={firms.filter(f => f.district === d.name)} x="name" y="revenue" height="sm" />
+    </Panel>
+  </>
+)
+</script>
+
 <Left><About d={a} /></Left>
 
 <Right><About d={b} /></Right>
@@ -160,8 +175,6 @@ const districts = useData('District', { sort: '-gdp' })
 const [extra, setExtra] = useState(1)
 const [picked, setPicked] = useState(null)
 const rows = districts.map(d => ({ name: d.name, gdp: d.gdp, share: d.industryShare, gain: d.gdp * d.industryShare / 100 * extra / 100 }))
-const here = rows.filter(r => !picked || r.name === picked)
-const gain = here.reduce((s, r) => s + r.gain, 0)
 </script>
 
 ## 工业增速每高 1 个点，全市多出 {districts.reduce((s, d) => s + d.gdp * d.industryShare / 10000, 0).toFixed(1)} 亿元
@@ -169,6 +182,11 @@ const gain = here.reduce((s, r) => s + r.gain, 0)
 <Scene>
   <CityMap regions={rows} height="gain" focus={picked} onPick={hit => setPicked(hit.name)} />
 </Scene>
+
+<script>
+const here = rows.filter(r => !picked || r.name === picked)
+const gain = here.reduce((s, r) => s + r.gain, 0)
+</script>
 
 <Top>
   <Stat label={\`\${picked ?? '全市'} GDP 增加\`} value={gain} unit="亿元" digits={1} size="lg" />
@@ -205,7 +223,6 @@ const mine = links.filter(l => l.source === picked || l.target === picked).sort(
 const near = [...new Set(mine.map(l => (l.source === picked ? l.target : l.source)))]
 const risky = near.filter(n => bad.includes(n))
 const linked = firms.filter(f => links.some(l => l.source === f.name || l.target === f.name))
-const news = events.filter(e => e.enterprise === picked || near.includes(e.enterprise))
 </script>
 
 ## {picked}直接牵连 {near.length} 家企业，{risky.length ? \`其中 \${risky.length} 家近期有负向消息\` : '近期都没有负向消息'}
@@ -224,6 +241,10 @@ const news = events.filter(e => e.enterprise === picked || near.includes(e.enter
     <Table rows={mine.map(l => ({ way: l.source === picked ? '供货给' : '采购自', name: l.source === picked ? l.target : l.source, value: l.value }))} columns={[{ key: 'way', label: '关系' }, { key: 'name', label: '企业' }, { key: 'value', label: '年供货额', unit: '亿元', digits: 1 }]} />
   </Panel>
 </Left>
+
+<script>
+const news = events.filter(e => e.enterprise === picked || near.includes(e.enterprise))
+</script>
 
 <Right>
   <Panel title="它们的消息" note="标黄的近期有负向消息">
@@ -249,7 +270,6 @@ const lost = out.map(s => {
   return { target: s.target, value: s.value, gap, share: gap / total * 100 }
 })
 const worst = lost[0]
-const onward = worst ? all.filter(s => s.source === worst.target) : []
 </script>
 
 ## {worst ? \`\${worst.target}会缺 \${worst.gap.toFixed(1)} 亿元的供货，占它采购的 \${worst.share.toFixed(0)}%\` : '没有企业直接向它采购'}
@@ -265,6 +285,10 @@ const onward = worst ? all.filter(s => s.source === worst.target) : []
     <Text tone="muted" size="sm">只算直接供货，没有算停工待料的时间损失。</Text>
   </Panel>
 </Left>
+
+<script>
+const onward = worst ? all.filter(s => s.source === worst.target) : []
+</script>
 
 <Right>
   <Panel title="供货缺口">
@@ -362,10 +386,13 @@ const flood = Math.min(1.6, Math.max(0, -spare))
     base: 'overview',
     ask: '左边加上民生指标，没达标的标出来',
     answer: `<<<<<<< SEARCH
-const gdp = here.reduce(
+<Left>
 =======
+<script>
 const goals = useData('Indicator')
-const gdp = here.reduce(
+</script>
+
+<Left>
 >>>>>>> REPLACE
 <<<<<<< SEARCH
 </Left>

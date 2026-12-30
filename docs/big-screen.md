@@ -64,7 +64,6 @@ The app decides where things are, how large, and what moves. The model only deci
 const airports = useData('Airport', { sort: '-inbound' })
 const routes = useData('Route', { sort: '-inAir', limit: 40 })
 const [picked, setPicked] = useState(null)
-const here = airports.filter(a => !picked || a.name === picked)
 </script>
 
 ## Most planes now head for {airports[0].name}
@@ -72,6 +71,10 @@ const here = airports.filter(a => !picked || a.name === picked)
 <Scene>
   <Globe places={airports} size="departures" links={routes} focus={picked} onPick={hit => setPicked(hit.name)} />
 </Scene>
+
+<script>
+const here = airports.filter(a => !picked || a.name === picked)
+</script>
 
 <Top>
   <Stat label={`Heading for ${picked ?? 'all cities'}`} value={here.reduce((s, a) => s + a.inbound, 0)} unit="planes" size="lg" />
@@ -85,6 +88,7 @@ const here = airports.filter(a => !picked || a.name === picked)
 ```
 
 - **The scene stays.** The last picture is there until the new one has something in its scene. It is still the same globe then, and only the camera moves. A lost connection does not clear the screen either.
+- **The scene does not wait for the panels.** While a script is being written, nothing of it can be seen. So each stands right before the place that needs it, and until the scene is there, the app says which data is being prepared.
 - **What matters is not covered.** The app tells the scene how much the panels take up at each edge, and the camera shows what matters in the rest.
 - **It goes round.** After a minute without anybody, it shows the whole earth, a city, the whole earth, the next city: the most important ones, from west to east. If all planes fly to one city, it goes to where they come from instead. The document hears of each stop as if somebody had clicked there, so the panels follow. As soon as somebody moves the mouse, touches the screen or presses a key, it stops where it is. `?tour=30` starts it after 30 seconds, and `?tour=0` turns it off.
 - **Every shape of screen.** Letters, lines and charts grow with its height. Two screens side by side get two columns at each side, an upright one has its panels below the scene, and a phone scrolls.

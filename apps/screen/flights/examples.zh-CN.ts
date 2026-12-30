@@ -9,18 +9,10 @@ export const examples: Example[] = [
     answer: `<script>
 const airports = useData('Airport', { sort: '-inbound' })
 const routes = useData('Route', { sort: '-inAir' })
-const flights = useData('Flight', { sort: 'left' })
-const hours = useData('Hour')
-const events = useData('Event')
 const [picked, setPicked] = useState(null)
-// 点了一座城市，数字和两边都只看它
-const here = airports.filter(a => !picked || a.name === picked)
-const total = key => here.reduce((s, a) => s + a[key], 0)
-const mean = key => here.reduce((s, a) => s + a[key] * a.departures, 0) / total('departures')
 const mine = r => !picked || r.source === picked || r.target === picked
 // 地球上画最忙的 40 条航线，再加上选中的城市有的
 const shown = routes.filter((r, i) => i < 40 || (picked && mine(r)))
-const day = [...new Set(hours.map(h => h.hour))].map(hour => ({ hour, departures: hours.filter(h => h.hour === hour && (!picked || h.airport === picked)).reduce((s, h) => s + h.departures, 0) }))
 </script>
 
 ## 此刻飞往{airports[0].name}的飞机最多，有 {airports[0].inbound} 架
@@ -29,12 +21,24 @@ const day = [...new Set(hours.map(h => h.hour))].map(hour => ({ hour, departures
   <Globe places={airports} size="departures" links={shown} focus={picked} onPick={hit => setPicked(hit.name)} />
 </Scene>
 
+<script>
+// 点了一座城市，数字和两边都只看它
+const here = airports.filter(a => !picked || a.name === picked)
+const total = key => here.reduce((s, a) => s + a[key], 0)
+const mean = key => here.reduce((s, a) => s + a[key] * a.departures, 0) / total('departures')
+</script>
+
 <Top>
   <Stat label={picked ? \`正飞往\${picked}\` : '此刻在天上'} value={total('inbound')} unit="架" size="lg" />
   <Stat label="今天起飞" value={total('departures')} unit="班" size="lg" />
   <Stat label="准点" value={mean('onTime')} unit="%" digits={0} size="lg" />
   <Stat label="平均晚点" value={mean('delay')} unit="分钟" digits={0} size="lg" />
 </Top>
+
+<script>
+const hours = useData('Hour')
+const day = [...new Set(hours.map(h => h.hour))].map(hour => ({ hour, departures: hours.filter(h => h.hour === hour && (!picked || h.airport === picked)).reduce((s, h) => s + h.departures, 0) }))
+</script>
 
 <Left>
   <Panel title={\`\${picked ?? '全球'}，今天每小时起飞\`} note="当地时间">
@@ -44,6 +48,11 @@ const day = [...new Set(hours.map(h => h.hour))].map(hour => ({ hour, departures
     <Chart type="bar" data={airports.slice(0, 6)} x="name" y="inbound" height="sm" onPick={row => setPicked(row.name)} />
   </Panel>
 </Left>
+
+<script>
+const flights = useData('Flight', { sort: 'left' })
+const events = useData('Event')
+</script>
 
 <Right>
   <Panel title="接下来降落">
@@ -62,10 +71,8 @@ const day = [...new Set(hours.map(h => h.hour))].map(hour => ({ hour, departures
     teach: true,
     answer: `<<<<<<< SEARCH
 const routes = useData('Route', { sort: '-inAir' })
-const flights = useData('Flight', { sort: 'left' })
 =======
 const routes = useData('Route', { where: { target: '巴黎' }, sort: '-inAir' })
-const flights = useData('Flight', { where: { target: '巴黎' }, sort: 'left' })
 >>>>>>> REPLACE
 <<<<<<< SEARCH
 const [picked, setPicked] = useState(null)
@@ -88,6 +95,11 @@ onPick={hit => setPicked(hit.name ?? '巴黎')} />
 =======
   <Panel title="从哪里飞来">
     <Chart type="bar" data={routes.slice(0, 6)} x="source" y="inAir" height="sm" onPick={row => setPicked(row.source)} />
+>>>>>>> REPLACE
+<<<<<<< SEARCH
+const flights = useData('Flight', { sort: 'left' })
+=======
+const flights = useData('Flight', { where: { target: '巴黎' }, sort: 'left' })
 >>>>>>> REPLACE`,
   },
   {
@@ -99,14 +111,8 @@ const name = '上海'
 const airports = useData('Airport')
 const out = useData('Route', { where: { source: name }, sort: '-flights' })
 const back = useData('Route', { where: { target: name }, sort: '-inAir' })
-const flights = useData('Flight', { where: { target: name }, sort: 'left' })
-const hours = useData('Hour', { where: { airport: name } })
-const events = useData('Event', { where: { airport: name } })
 const [focus, setFocus] = useState(name)
 const here = airports.find(a => a.name === name)
-const peak = hours.reduce((top, h) => (h.departures > top.departures ? h : top), hours[0])
-// 点另一座城市，右边看飞往它的航线；点上海或者旁边，回到上海
-const way = out.find(r => r.target === focus)
 </script>
 
 ## {name}比上周同日{here.change < 0 ? '少飞' : '多飞'} {Math.abs(here.change)}%，仍有 {here.onTime}% 准点
@@ -122,6 +128,11 @@ const way = out.find(r => r.target === focus)
   <Stat label="平均晚点" value={here.delay} unit="分钟" size="lg" />
 </Top>
 
+<script>
+const hours = useData('Hour', { where: { airport: name } })
+const peak = hours.reduce((top, h) => (h.departures > top.departures ? h : top), hours[0])
+</script>
+
 <Left>
   <Panel title={\`\${peak.hour} 点最忙，一小时 \${peak.departures} 班\`}>
     <Chart type="column" data={hours} x="hour" y="departures" height="sm" />
@@ -130,6 +141,13 @@ const way = out.find(r => r.target === focus)
     <Chart type="bar" data={out.slice(0, 6)} x="target" y="flights" height="sm" onPick={row => setFocus(row.target)} />
   </Panel>
 </Left>
+
+<script>
+const flights = useData('Flight', { where: { target: name }, sort: 'left' })
+const events = useData('Event', { where: { airport: name } })
+// 点另一座城市，右边看飞往它的航线；点上海或者旁边，回到上海
+const way = out.find(r => r.target === focus)
+</script>
 
 <Right>
   {way
@@ -157,11 +175,9 @@ const pair = ['伦敦', '纽约']
 const cities = useData('Airport', { where: { name: pair } })
 const planes = useData('Flight', { where: { source: pair, target: pair }, sort: 'left' })
 const both = useData('Route', { where: { source: pair, target: pair } })
-const others = useData('Route', { where: { target: pair[1] }, sort: '-onTime' })
 const [picked, setPicked] = useState(null)
 const go = both.find(r => r.source === pair[0])
 const back = both.find(r => r.source === pair[1])
-const place = others.findIndex(r => r.source === pair[0]) + 1
 </script>
 
 ## {pair[0]}飞{pair[1]}要 {go.hours} 小时，回来能快 {Math.round((go.hours - back.hours) * 60)} 分钟
@@ -182,6 +198,11 @@ const place = others.findIndex(r => r.source === pair[0]) + 1
   </Panel>
 </Left>
 
+<script>
+const others = useData('Route', { where: { target: pair[1] }, sort: '-onTime' })
+const place = others.findIndex(r => r.source === pair[0]) + 1
+</script>
+
 <Right>
   <Panel title="去和回">
     <Table rows={[go, back].map(r => ({ way: \`飞往\${r.target}\`, hours: r.hours, onTime: r.onTime, delay: r.delay }))} columns={[{ key: 'way', label: '方向' }, { key: 'hours', label: '时长', unit: '小时' }, { key: 'onTime', label: '准点', unit: '%' }, { key: 'delay', label: '晚点', unit: '分' }]} />
@@ -197,12 +218,8 @@ const place = others.findIndex(r => r.source === pair[0]) + 1
     ask: '哪座城市最准点',
     answer: `<script>
 const airports = useData('Airport', { sort: 'delay' })
-const events = useData('Event')
 const [picked, setPicked] = useState(null)
 const [best, worst] = [airports[0], airports.at(-1)]
-const one = airports.find(a => a.name === picked) ?? best
-const busy = airports.toSorted((a, b) => b.departures - a.departures).slice(0, 5)
-const news = events.filter(e => e.airport === one.name)
 </script>
 
 ## {best.name}最准点，平均只晚 {best.delay} 分钟
@@ -217,6 +234,10 @@ const news = events.filter(e => e.airport === one.name)
   <Stat label="平均晚点相差" value={worst.delay - best.delay} unit="分钟" size="lg" />
 </Top>
 
+<script>
+const one = airports.find(a => a.name === picked) ?? best
+</script>
+
 <Left>
   <Panel title="它们在哪里">
     <Globe places={airports} size="onTime" focus={one.name} onPick={hit => setPicked(hit.name)} />
@@ -226,6 +247,12 @@ const news = events.filter(e => e.airport === one.name)
     <Stat label="今天起飞" value={one.departures} unit="班" size="lg" />
   </Panel>
 </Left>
+
+<script>
+const events = useData('Event')
+const busy = airports.toSorted((a, b) => b.departures - a.departures).slice(0, 5)
+const news = events.filter(e => e.airport === one.name)
+</script>
 
 <Right>
   <Panel title="最忙的五座城市">

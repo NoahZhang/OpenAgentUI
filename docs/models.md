@@ -56,7 +56,7 @@ export const own: Writer = async function* ({ system, turns, signal }) {
 
 Models differ. `npm run try-model` asks the model you set up what people ask in the chat of the sample city, runs every answer, and reports how many worked at once, how many after a repair, and how long people would have waited. `npm run try-model -w screen` does the same for the big screen. For your own app, [`checkDocument`](catalog.md#try-it-without-a-browser) does the checking.
 
-What helps most is two to five worked examples with your own data: `systemPrompt({ examples: [{ ask, answer }] })`. The model copies their style, mistakes included, so keep a test that says they run without problems.
+What helps most is two to five worked examples with your own data: `systemPrompt({ examples: [{ ask, answer }] })`. The model copies their style, mistakes included, so keep a test that says they run without problems. Put every script right before what needs it: while one is being written, people see nothing new.
 
 ## Web search
 

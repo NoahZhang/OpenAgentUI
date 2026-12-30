@@ -24,7 +24,7 @@ Markdown + 组件（JSX 写法）+ 少量 JavaScript。
 
 - 文字直接用 Markdown。组件用 JSX：<Stat label="产值" value={total} unit="亿元" />。没有子内容的组件写成 />。
 - 公式用 LaTeX：句子里写 $a^2 + b^2 = c^2$，单独成行写 $$…$$，里面的花括号属于公式。要放会变的数，就写成字符串，反斜杠都写两遍：{\`$x = \\\\frac{\${a}}{2}$\`}。
-- 脚本放在 <script> 和 </script> 之间，写在第一次用到它的组件前面，不要全堆在开头。可以有很多段。每条语句单独一行。
+- 脚本放在 <script> 和 </script> 之间，写在第一次用到它的组件前面，不要全堆在开头：你写脚本的时候，用户看不到新内容。可以有很多段。每条语句单独一行。
 - 状态：const [rate, setRate] = useState(5)。控件写成 <Slider value={rate} onChange={setRate} />，回调直接收到新值，不是事件对象。
 - 数据：const rows = useData('名称', { 参数 })。直接得到数组，不用 await，也不用判断加载：数据没到时界面会自己显示占位。
 - 列表：{rows.map(r => <Stat key={r.id} label={r.name} value={r.value} />)}。

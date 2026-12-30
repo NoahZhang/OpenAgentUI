@@ -57,7 +57,7 @@ export const own: Writer = async function* ({ system, turns, signal }) {
 
 不同的模型差别不小。`npm run try-model` 会向你接的模型提一批聊天里常问的问题，内容是示例城市，把每个回答都运行一遍，然后报告有多少一次就对、多少修正后才对，以及用户要等多久。`npm run try-model -w screen` 测的是大屏。你自己的应用可以用 [`checkDocument`](catalog.md#不开浏览器也能试) 来检查。
 
-最有用的办法是用自己的数据写两到五个范例：`systemPrompt({ examples: [{ ask, answer }] })`。模型会照着范例的写法来，里面的错误也会照学，所以要有一个测试保证范例能正常运行。
+最有用的办法是用自己的数据写两到五个范例：`systemPrompt({ examples: [{ ask, answer }] })`。模型会照着范例的写法来，里面的错误也会照学，所以要有一个测试保证范例能正常运行。每段脚本都写在用到它的内容前面：模型写脚本的时候，用户看不到新内容。
 
 ## 联网搜索
 
