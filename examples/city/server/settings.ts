@@ -5,19 +5,20 @@ import { type Search, type Writer, WriterError } from '@openagentui/core'
 import * as z from 'zod/v4'
 import type { Config } from './config.ts'
 import {
+  ADDRESSES,
   type ModelSettings,
   type OpenModel,
   openModel,
   openSearch,
-  PROVIDERS,
-  type Provider,
-  type ProviderSettings,
+  PROTOCOLS,
+  type Protocol,
+  type ServiceSettings,
 } from './model.ts'
 import { type ServerWords, serverWords } from './words.ts'
 
 /** What was set up on a page. Goes before the environment, field by field. */
-const PART = z.object({ key: z.string(), model: z.string(), effort: z.string(), baseURL: z.string() }).partial()
-const SAVED = z.object({ use: z.enum(PROVIDERS), deepseek: PART, claude: PART, other: PART }).partial()
+const PART = z.object({ baseURL: z.string(), key: z.string(), model: z.string(), effort: z.string() }).partial()
+const SAVED = z.object({ use: z.enum(PROTOCOLS), openai: PART, anthropic: PART }).partial()
 type Saved = z.infer<typeof SAVED>
 
 const short = (max: number) => z.string().trim().max(max)
@@ -25,7 +26,7 @@ const short = (max: number) => z.string().trim().max(max)
 const KEY = short(500).regex(/^[\x21-\x7e]*$/, 'badKey')
 const ADDRESS = short(500).regex(/^https?:\/\/\S+$/, 'badAddress')
 const FORM = z.object({
-  use: z.enum(PROVIDERS),
+  use: z.enum(PROTOCOLS),
   key: KEY.optional(),
   /** Drop the key that was saved here. */
   forget: z.boolean().optional(),
@@ -72,7 +73,7 @@ export class Settings {
   /** The model in use now. What it says when something goes wrong is in this language. */
   model(language: string): OpenModel | null {
     const { write } = this.own
-    return write ? { provider: 'other', name: 'custom', write } : openModel(this.all(), language)
+    return write ? { protocol: 'openai', name: 'custom', write } : openModel(this.all(), language)
   }
 
   /** Where it looks things up, if it can. */
@@ -83,10 +84,9 @@ export class Settings {
   /** The form as it would be if it were saved, without saving it. */
   with(form: Form, language: string): { saved: Saved; model: OpenModel | null; search?: Search; key?: string } {
     const { use, key, forget, ...rest } = form
-    const before = this.all()[use]
-    const next: ProviderSettings = { ...this.saved[use], ...rest }
+    const next: ServiceSettings = { ...this.saved[use], ...rest }
     if (key) next.key = key
-    else if (forget || (rest.baseURL !== undefined && rest.baseURL !== (before.baseURL ?? ''))) delete next.key
+    else if (forget || addressOf(use, next, this.env) !== this.all()[use].baseURL) delete next.key
     const saved = { ...this.saved, use, [use]: next }
     const all = merge(this.env, saved)
     return {
@@ -116,7 +116,7 @@ export class Settings {
   /** For the form on a page. Keys go in and never come out: only their last characters are shown. */
   view() {
     const all = this.all()
-    const one = (p: Provider) => {
+    const one = (p: Protocol) => {
       const { key, model, effort, baseURL } = all[p]
       return {
         key: key
@@ -132,11 +132,11 @@ export class Settings {
     }
     const model = this.model('en')
     return {
-      use: model?.provider ?? all.use ?? null,
+      use: model?.protocol ?? all.use ?? null,
       model: model?.name ?? null,
-      search: this.searching === 'off' ? 'off' : this.search('en') ? 'ready' : 'needs-key',
+      search: this.searching.off ? 'off' : this.search('en') ? 'ready' : 'needs-key',
       file: this.file,
-      providers: { deepseek: one('deepseek'), claude: one('claude'), other: one('other') },
+      services: { openai: one('openai'), anthropic: one('anthropic') },
     }
   }
 
@@ -145,15 +145,18 @@ export class Settings {
   }
 }
 
+const addressOf = (p: Protocol, own: ServiceSettings, env: ModelSettings) =>
+  own.baseURL || env[p].baseURL || ADDRESSES[p]
+
 function merge(env: ModelSettings, saved: Saved): ModelSettings {
-  const one = (p: Provider): ProviderSettings => {
-    const own: ProviderSettings = Object.fromEntries(Object.entries(saved[p] ?? {}).filter(([, v]) => v))
-    const all = { ...env[p], ...own }
+  const one = (p: Protocol): ServiceSettings => {
+    const own: ServiceSettings = Object.fromEntries(Object.entries(saved[p] ?? {}).filter(([, v]) => v))
+    const all = { ...env[p], ...own, baseURL: addressOf(p, own, env) }
     // A key belongs to the address it came with. Sent anywhere else, it would be given away.
-    if (own.baseURL && own.baseURL !== env[p].baseURL && !own.key) delete all.key
+    if (all.baseURL !== addressOf(p, {}, env) && !own.key) delete all.key
     return all
   }
-  return { use: saved.use ?? env.use, deepseek: one('deepseek'), claude: one('claude'), other: one('other') }
+  return { use: saved.use ?? env.use, openai: one('openai'), anthropic: one('anthropic') }
 }
 
 /**

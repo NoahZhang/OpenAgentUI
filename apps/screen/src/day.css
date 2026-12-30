@@ -129,10 +129,6 @@
   box-shadow: 0 1rem 4rem rgb(43 26 120 / 0.2);
 }
 
-[data-theme="light"] .settings-picks button {
-  border-radius: var(--radius-element);
-}
-
 /* In a drawing, a colour is what its name says. */
 [data-theme="light"] .oaui-drawing {
   --color-data-categorical-blue: #2f7fd8;

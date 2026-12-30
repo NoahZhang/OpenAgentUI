@@ -1,6 +1,6 @@
 import { createServer } from 'node:http'
 import { Conversation, defineCatalog, systemPrompt } from '@openagentui/core'
-import { deepseekWriter, serveConversation } from '@openagentui/server'
+import { openaiWriter, serveConversation } from '@openagentui/server'
 import { createServer as createVite } from 'vite'
 import { catalog } from './catalog.ts'
 
@@ -12,6 +12,7 @@ const BOOKS = [
   { title: 'Letters to a Lighthouse', kind: 'novel', sold: 71, rating: 3.9 },
 ]
 
+const { MODEL_NAME, MODEL_BASE_URL, MODEL_API_KEY } = process.env
 const chat = new Conversation({
   mode: 'chat',
   catalog,
@@ -24,8 +25,8 @@ const chat = new Conversation({
     const { kind } = params as { kind?: string }
     return kind ? BOOKS.filter((b) => b.kind === kind) : BOOKS
   },
-  // Without a key, only the prepared question is answered.
-  write: process.env.DEEPSEEK_API_KEY ? deepseekWriter() : undefined,
+  // Without a model, only the prepared question is answered.
+  write: MODEL_NAME ? openaiWriter({ model: MODEL_NAME, baseURL: MODEL_BASE_URL, key: MODEL_API_KEY }) : undefined,
   prepared: [
     {
       id: 'best',

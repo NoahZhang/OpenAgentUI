@@ -10,9 +10,8 @@
     "ai",
     "chat",
     "websocket",
-    "deepseek",
-    "claude",
-    "ollama",
+    "openai",
+    "anthropic",
     "web-search"
   ],
   "license": "MIT",
@@ -27,8 +26,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./chat": "./src/chat.ts",
-    "./claude": "./src/claude.ts",
+    "./anthropic": "./src/anthropic.ts",
+    "./openai": "./src/openai.ts",
     "./socket": "./src/socket.ts"
   },
   "sideEffects": false,

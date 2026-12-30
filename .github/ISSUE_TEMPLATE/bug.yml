@@ -26,4 +26,4 @@ body:
     id: model
     attributes:
       label: Model
-      placeholder: deepseek-flash
+      placeholder: its name, and whether it speaks the OpenAI or the Anthropic protocol

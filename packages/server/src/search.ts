@@ -3,7 +3,7 @@ import { post, type Trouble } from './http.ts'
 import { serviceWords } from './words.ts'
 
 export interface DeepSeekSearchOptions {
-  /** The same key that writes. Reads DEEPSEEK_API_KEY from the environment unless you pass your own. */
+  /** A key of DeepSeek, or of whatever is at the other address. */
   key?: string
   /** Pages per search. The price is the same for any number, but the model has to read them. */
   count?: number
@@ -16,17 +16,16 @@ export interface DeepSeekSearchOptions {
 const PATIENCE = 20_000
 
 /**
- * Web search by DeepSeek, for any model. Billed per search, apart from the model. It returns
+ * Web search by DeepSeek, whichever model writes. Billed per search, apart from the model. It returns
  * what is on the pages, so that every number taken from there can be checked.
  */
-export function deepseekSearch(options: DeepSeekSearchOptions = {}): Search {
+export function deepseekSearch(options: DeepSeekSearchOptions): Search {
   const base = (options.baseURL ?? 'https://api.deepseek.com').replace(/\/+$/, '').replace(/\/v1$/, '')
-  const words = serviceWords(options.language)
-  const trouble: Trouble = { ...words.search, balance: words.balance('DeepSeek') }
+  const { closed, ...trouble } = serviceWords(options.language).search
   const ask = async (path: string, body: object, signal: AbortSignal, trouble: Trouble): Promise<any> => {
     try {
       const response = await post(`${base}/v1/tools/${path}`, {
-        key: options.key ?? process.env.DEEPSEEK_API_KEY,
+        key: options.key,
         body,
         trouble,
         signal: AbortSignal.any([signal, AbortSignal.timeout(PATIENCE)]),
@@ -52,7 +51,6 @@ export function deepseekSearch(options: DeepSeekSearchOptions = {}): Search {
     },
     async open(url, signal) {
       // Sites may refuse, and some pages hold no text. That is about the page, not about the key.
-      const { closed } = words.search
       const { content } = await ask('fetch', { url }, signal, { ...trouble, key: closed, request: closed })
       return String(content)
     },

@@ -12,7 +12,7 @@
 
 ```ts
 import { Conversation, defineCatalog, systemPrompt } from '@openagentui/core'
-import { deepseekWriter } from '@openagentui/server'
+import { openaiWriter } from '@openagentui/server'
 import { catalog } from './catalog.ts'
 import { readBooks } from './data.ts'
 
@@ -21,7 +21,7 @@ export const talk = new Conversation({
   catalog,
   system: systemPrompt({ mode: 'chat', catalog: defineCatalog(catalog), purpose: '在这里提问的是书店的员工。' }),
   read: readBooks,
-  write: deepseekWriter(),
+  write: openaiWriter({ baseURL: 'https://models.example.com/v1', model: '它的名称', key: process.env.MODEL_API_KEY }),
 })
 ```
 
@@ -110,11 +110,16 @@ export function Scroll({ children }: { children: ReactNode }) {
 ```ts
 import { createServer } from 'node:http'
 import { Conversation, defineCatalog, type Step, type StepStore, systemPrompt } from '@openagentui/core'
-import { deepseekWriter, serveConversation } from '@openagentui/server'
+import { openaiWriter, serveConversation } from '@openagentui/server'
 import { catalog } from './catalog.ts'
 import { readBooks } from './data.ts'
 
 const system = systemPrompt({ mode: 'chat', catalog: defineCatalog(catalog) })
+const write = openaiWriter({
+  baseURL: 'https://models.example.com/v1',
+  model: '它的名称',
+  key: process.env.MODEL_API_KEY,
+})
 const rows = new Map<string, Step[]>() // 实际使用时是数据库里的一张表
 
 const storeOf = (id: string): StepStore => ({
@@ -137,7 +142,7 @@ serveConversation(server, {
         catalog,
         system,
         read: readBooks,
-        write: deepseekWriter(),
+        write,
         store: storeOf(id),
       })
       open.set(id, talk)

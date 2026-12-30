@@ -113,13 +113,13 @@ export const catalog: CatalogInput = mergeCatalogs(standardCatalog, {
 ```
 <!-- /file -->
 
-**`server.ts`** holds the conversation. It answers with DeepSeek if there is a key in `DEEPSEEK_API_KEY`; [other models](models.md) take one line. The prepared answer works without any model.
+**`server.ts`** holds the conversation. The environment says which model writes: `MODEL_NAME`, with its address in `MODEL_BASE_URL` and the key in `MODEL_API_KEY`. [Any service](models.md) that speaks the OpenAI protocol will do, and one line changes that to the Anthropic one. The prepared answer works without any model.
 
 <!-- file: examples/minimal/server.ts -->
 ```ts
 import { createServer } from 'node:http'
 import { Conversation, defineCatalog, systemPrompt } from '@openagentui/core'
-import { deepseekWriter, serveConversation } from '@openagentui/server'
+import { openaiWriter, serveConversation } from '@openagentui/server'
 import { createServer as createVite } from 'vite'
 import { catalog } from './catalog.ts'
 
@@ -131,6 +131,7 @@ const BOOKS = [
   { title: 'Letters to a Lighthouse', kind: 'novel', sold: 71, rating: 3.9 },
 ]
 
+const { MODEL_NAME, MODEL_BASE_URL, MODEL_API_KEY } = process.env
 const chat = new Conversation({
   mode: 'chat',
   catalog,
@@ -143,8 +144,8 @@ const chat = new Conversation({
     const { kind } = params as { kind?: string }
     return kind ? BOOKS.filter((b) => b.kind === kind) : BOOKS
   },
-  // Without a key, only the prepared question is answered.
-  write: process.env.DEEPSEEK_API_KEY ? deepseekWriter() : undefined,
+  // Without a model, only the prepared question is answered.
+  write: MODEL_NAME ? openaiWriter({ model: MODEL_NAME, baseURL: MODEL_BASE_URL, key: MODEL_API_KEY }) : undefined,
   prepared: [
     {
       id: 'best',

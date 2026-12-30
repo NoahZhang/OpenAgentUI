@@ -113,7 +113,7 @@ const here = airports.filter(a => !picked || a.name === picked)
 
 ### 选一个模型
 
-点「配置」，选 DeepSeek、Claude 或其他兼容 OpenAI 格式的服务，填上密钥，点「测试并保存」。测试会让模型说一个字，密钥、地址或名称填错了马上就能看到。保存后，所有正在看的人都用新模型继续，已有的内容不受影响。
+点「配置」，选服务使用的协议：OpenAI 或 Anthropic。填上地址、密钥和模型名称，点「测试并保存」。兼容其中一种的服务都可以，自己电脑上运行的也行。测试会让模型说一个字，密钥、地址或名称填错了马上就能看到。保存后，所有正在看的人都用新模型继续，已有的内容不受影响。
 
 - 密钥存在运行服务的那台电脑上，在 `examples/city/data/settings.json` 里，只有那个用户能读。它不会进数据库和日志，页面只能看到末四位。
 - 只有在那台电脑上，用 `localhost` 或 `127.0.0.1` 打开，才能改配置。
@@ -121,7 +121,7 @@ const here = airports.filter(a => !picked || a.name === picked)
 - 选好的模型对大屏和聊天都有效。如果两个都开着，另一个要到下次启动才会用上。
 - `SETTINGS=off` 会去掉这个按钮，以环境变量为准。
 
-其他设置都写在应用文件夹里的 `.env`。[`apps/screen/.env.example`](../../apps/screen/.env.example) 列出大屏单独的设置，其余的在 [`examples/city/.env.example`](../../examples/city/.env.example) 里，两边都能用。http://localhost:8090/api/health 会显示正在用哪个数据库、哪个平台和哪个模型。
+其他设置都写在应用文件夹里的 `.env`，包括[联网搜索](models.md#联网搜索)的密钥，那是单独的服务。[`apps/screen/.env.example`](../../apps/screen/.env.example) 列出大屏单独的设置，其余的在 [`examples/city/.env.example`](../../examples/city/.env.example) 里，两边都能用。http://localhost:8090/api/health 会显示正在用哪个数据库、哪个平台和哪个模型。
 
 ### 接自己的数据
 

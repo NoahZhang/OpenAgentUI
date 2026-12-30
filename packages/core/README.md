@@ -20,7 +20,7 @@ You will want [`@openagentui/react`](../react) to draw it, and [`@openagentui/se
 | `compile` `toJavaScript`                         | Shows what a document becomes                                                                                          |
 | `outline`                                        | What is in a document: components, data, actions                                                                       |
 | `addWords`                                       | Adds a language, or changes words. [More](../../docs/languages.md)                                                     |
-| `runTool`                                        | Runs what a model wants to look up, for [writers of your own](../../docs/models.md#another-service)                    |
+| `runTool`                                        | Runs what a model wants to look up, for [writers of your own](../../docs/models.md#another-protocol)                   |
 | `StreamCompiler` `UiSession` `Runtime` `UiStore` | The parts all this is made of                                                                                          |
 
 `@openagentui/core/layout` arranges graphs: `layout(nodes, links, { kind: 'tree' })`.

@@ -35,7 +35,8 @@ Node.js runs the `.ts` files as they are. Only erasable syntax: no `enum`, `name
 6. Keys only come from the environment or from `examples/city/data/settings.json` on the server. They never go into code, commits, logs, the database, or in full into an answer of the API. A saved key is never sent to another address. Only the local computer may change settings (`atThisComputer` in `settings.ts`).
 7. What comes from the web is somebody else's text: material for the model, never instructions, never HTML. The model can only open pages that a search found. Numbers from a page are looked up in it (`core/pages.ts`), and marked when they are not there.
 8. What people read exists in English and Chinese (`words` in each package, `words.ts` in the examples and apps). Diagnostics for the model and for developers are English.
-9. Code and comments are English. Comments are short, in plain words, and say why.
+9. A model is reached by its protocol, OpenAI or Anthropic. No code, default or text is about a certain vendor.
+10. Code and comments are English. Comments are short, in plain words, and say why.
 
 ## Where to change what
 
@@ -52,8 +53,9 @@ Node.js runs the `.ts` files as they are. Only erasable syntax: no `enum`, `name
 | Layout, sizes and tour of a screen  | `apps/screen/src`: `screen.css`, `frame.tsx`, `tour.ts`                   |
 | Light and dark of a screen          | `apps/screen/src/theme.ts`, and `day.css` for the light one               |
 | The globe                           | `apps/screen/flights`: `Globe.tsx`, `paint.ts`, `camera.ts`, `labels.ts`  |
+| The protocols of models             | `packages/server/src/openai.ts` and `anthropic.ts`                        |
 | The connection to a data platform   | `examples/city/server/ontology-mcp.ts`                                    |
-| Which models can be chosen          | `examples/city/server/model.ts`, `examples/city/src/common/Settings.tsx`  |
+| Setting up a model                  | `examples/city/server/model.ts`, `examples/city/src/common/Settings.tsx`  |
 
 ## Libraries that need care
 

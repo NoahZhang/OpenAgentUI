@@ -13,7 +13,7 @@ export const catalogIn = (language: string) => mergeCatalogs(standardCatalog, { 
 
 `language` is a tag such as `en`, `en-GB` or `zh-CN`. What is not there falls back to the nearest that is, and to English in the end. The model answers in the language of the question, whichever language the instructions are in; instructions in the language of your users still give better headings and labels.
 
-On the server, `deepseekWriter`, `claudeWriter`, `chatWriter`, `deepseekSearch` and `openversePictures` take `language` for their messages. So does `RemoteConversation` in the page. The controls of the standard set come from Astryx. Their calendar and the names that screen readers use follow the language of the catalog, in English and Chinese. For another language, put [the provider of Astryx](https://astryx.atmeta.com/) around your app. Where that has the same language as the catalog, its words count.
+On the server, `openaiWriter`, `anthropicWriter`, `deepseekSearch` and `openversePictures` take `language` for their messages. So does `RemoteConversation` in the page. The controls of the standard set come from Astryx. Their calendar and the names that screen readers use follow the language of the catalog, in English and Chinese. For another language, put [the provider of Astryx](https://astryx.atmeta.com/) around your app. Where that has the same language as the catalog, its words count.
 
 ## Your own texts in several languages
 

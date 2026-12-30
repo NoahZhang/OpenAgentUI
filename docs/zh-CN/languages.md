@@ -13,7 +13,7 @@ export const catalogIn = (language: string) => mergeCatalogs(standardCatalog, { 
 
 `language` 是 `en`、`en-GB`、`zh-CN` 这样的语言标记。没有的语言会用最接近的一种，最后用英文。不管说明用什么语言写，模型都会用提问的语言回答，不过说明和用户用同一种语言时，标题和名称会更好。
 
-在服务端，`deepseekWriter`、`claudeWriter`、`chatWriter`、`deepseekSearch` 和 `openversePictures` 都可以用 `language` 指定提示信息的语言，页面里的 `RemoteConversation` 也一样。标准控件来自 Astryx，日历上的文字和读屏软件念的名称跟着登记表的语言走，自带中文和英文。用别的语言时，在应用外面套上 [Astryx 自己的 Provider](https://astryx.atmeta.com/)；它的语言和登记表相同时，以它的文字为准。
+在服务端，`openaiWriter`、`anthropicWriter`、`deepseekSearch` 和 `openversePictures` 都可以用 `language` 指定提示信息的语言，页面里的 `RemoteConversation` 也一样。标准控件来自 Astryx，日历上的文字和读屏软件念的名称跟着登记表的语言走，自带中文和英文。用别的语言时，在应用外面套上 [Astryx 自己的 Provider](https://astryx.atmeta.com/)；它的语言和登记表相同时，以它的文字为准。
 
 ## 自己的文字用多种语言
 

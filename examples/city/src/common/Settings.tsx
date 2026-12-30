@@ -1,7 +1,6 @@
 import { Banner } from '@astryxdesign/core/Banner'
 import { Button } from '@astryxdesign/core/Button'
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
-import { Link } from '@astryxdesign/core/Link'
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { type FormEvent, useEffect, useState } from 'react'
@@ -10,52 +9,37 @@ import { STANDALONE } from './port.ts'
 import { SETTINGS_WORDS, type SettingsWords } from './settings-words.ts'
 import './settings.css'
 
-type Provider = 'deepseek' | 'claude' | 'other'
+type Protocol = 'openai' | 'anthropic'
 
-interface One {
+interface Service {
+  baseURL: string
   /** A key is there. Only its last characters ever get here. */
   key: { end: string; from: 'saved' | 'env' } | null
   model: string
   effort: string
-  baseURL: string
 }
 interface View {
-  use: Provider | null
+  use: Protocol | null
   model: string | null
-  /** Web search goes with the DeepSeek key, whichever model writes. */
   search: 'ready' | 'needs-key' | 'off'
   file: string
-  providers: Record<Provider, One>
+  services: Record<Protocol, Service>
 }
 interface Draft {
+  baseURL: string
   key: string
   model: string
   effort: string
-  baseURL: string
 }
 type Result =
   | { ok: true; model: string; seconds: number /** 'ok', or what is wrong with it. */; search?: string }
   | { ok: false; message: string; reason?: string }
 
-/** The usual names. Anything else can be typed in, because these change more often than this page. */
-const ABOUT: Record<Provider, { label?: string; keys?: string; looks?: string; models: string[]; efforts: string[] }> =
-  {
-    deepseek: {
-      label: 'DeepSeek',
-      keys: 'https://platform.deepseek.com/api_keys',
-      looks: 'sk-…',
-      models: ['deepseek-flash', 'deepseek-v4-pro'],
-      efforts: ['none', 'low', 'high', 'max'],
-    },
-    claude: {
-      label: 'Claude',
-      keys: 'https://platform.claude.com',
-      looks: 'sk-ant-…',
-      models: ['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-haiku-5-5'],
-      efforts: ['low', 'medium', 'high'],
-    },
-    other: { models: [], efforts: [] },
-  }
+/** Any service that speaks one of these will do, so nothing here is about a certain one. */
+const PROTOCOLS: Record<Protocol, { label: string; efforts: string[] }> = {
+  openai: { label: 'OpenAI', efforts: ['default', 'none', 'low', 'medium', 'high'] },
+  anthropic: { label: 'Anthropic', efforts: ['default', 'low', 'medium', 'high'] },
+}
 
 async function api<T>(language: Language, path: string, body?: unknown): Promise<T> {
   const words = SETTINGS_WORDS[language]
@@ -90,7 +74,13 @@ export function Settings({
 }) {
   const words = SETTINGS_WORDS[language]
   return (
-    <Dialog isOpen={open} onOpenChange={(o) => !o && onClose()} purpose="form" width="35rem" padding={0}>
+    <Dialog
+      isOpen={open}
+      onOpenChange={(o) => !o && onClose()}
+      purpose="form"
+      width="35rem"
+      maxHeight="90dvh" // the button at the end is in sight on a laptop
+      padding={0}>
       <div className="settings-head">
         <DialogHeader
           title={words.title}
@@ -121,20 +111,18 @@ function Form({
   onSaved: (message: string) => void
 }) {
   const [view, setView] = useState<View | null>(null)
-  const [use, setUse] = useState<Provider>('deepseek')
-  const [drafts, setDrafts] = useState<Record<Provider, Draft> | null>(null)
+  const [use, setUse] = useState<Protocol>('openai')
+  const [drafts, setDrafts] = useState<Record<Protocol, Draft> | null>(null)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<{ message: string; reason?: string; canKeep?: boolean } | null>(null)
 
   const show = (v: View) => {
     setView(v)
-    const draft = (p: Provider): Draft => ({
-      key: '',
-      model: v.providers[p].model || ABOUT[p].models[0] || '',
-      effort: v.providers[p].effort || 'low',
-      baseURL: v.providers[p].baseURL,
-    })
-    setDrafts({ deepseek: draft('deepseek'), claude: draft('claude'), other: draft('other') })
+    const draft = (p: Protocol): Draft => {
+      const { baseURL, model, effort } = v.services[p]
+      return { baseURL, key: '', model, effort: effort || 'default' }
+    }
+    setDrafts({ openai: draft('openai'), anthropic: draft('anthropic') })
   }
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the form opens
   useEffect(() => {
@@ -154,24 +142,19 @@ function Form({
       </div>
     )
 
-  const about = ABOUT[use]
-  const saved = view.providers[use].key
+  const now = view.services[use]
   const draft = drafts[use]
   const change = (part: Partial<Draft>) => {
     setDrafts({ ...drafts, [use]: { ...draft, ...part } })
     setProblem(null)
   }
-  const form = {
-    use,
-    model: draft.model,
-    ...(draft.key ? { key: draft.key } : {}),
-    ...(use === 'other' ? { baseURL: draft.baseURL } : { effort: draft.effort }),
-  }
-  const moved = use === 'other' && draft.baseURL.trim() !== view.providers.other.baseURL
-  const keyThere = Boolean(saved && !moved)
-  const complete = Boolean(
-    draft.model.trim() && (use === 'other' ? draft.baseURL.trim() : draft.key.trim() || keyThere),
-  )
+  const { key, ...rest } = draft
+  const form = { use, ...rest, ...(key ? { key } : {}) }
+  // A key belongs to its address. Whoever changes the one has to enter the other again.
+  const saved = draft.baseURL.trim() === now.baseURL ? now.key : null
+  const complete = Boolean(draft.baseURL.trim() && draft.model.trim())
+  // Somebody may have written another word into the environment.
+  const efforts = [...new Set([...PROTOCOLS[use].efforts, now.effort || 'default'])]
 
   /** Tries it first. A mistake in the key is better found here than on the wall. */
   const save = async (anyway: boolean) => {
@@ -208,103 +191,75 @@ function Form({
         e.preventDefault()
         if (complete && !busy) void save(false)
       }}>
-      <SegmentedControl
-        label={words.who}
-        layout="fill"
-        value={use}
-        onChange={(v) => {
-          setUse(v as Provider)
-          setProblem(null)
-        }}>
-        {(Object.keys(ABOUT) as Provider[]).map((p) => (
-          <SegmentedControlItem key={p} value={p} label={ABOUT[p].label ?? words.others} />
-        ))}
-      </SegmentedControl>
+      <div>
+        <p className="settings-label">{words.protocol}</p>
+        <SegmentedControl
+          label={words.protocol}
+          layout="fill"
+          value={use}
+          onChange={(p) => {
+            setUse(p as Protocol)
+            setProblem(null)
+          }}>
+          {(Object.keys(PROTOCOLS) as Protocol[]).map((p) => (
+            <SegmentedControlItem key={p} value={p} label={PROTOCOLS[p].label} />
+          ))}
+        </SegmentedControl>
+        <p className="settings-note">{words.protocolHint}</p>
+      </div>
 
-      {use === 'other' ? (
-        <TextInput
-          label={words.address}
-          description={words.addressHint}
-          placeholder="http://localhost:11434/v1"
-          value={draft.baseURL}
-          onChange={(baseURL) => change({ baseURL })}
-          autoComplete="off"
-          hasSpellCheck={false}
-        />
-      ) : null}
+      <TextInput
+        label={words.address}
+        description={words.addressHint[use]}
+        value={draft.baseURL}
+        onChange={(baseURL) => change({ baseURL })}
+        autoComplete="off"
+        hasSpellCheck={false}
+      />
 
       <div>
         <TextInput
           label={words.key}
           type="password"
-          isOptional={use === 'other'}
           autoComplete="off"
-          placeholder={
-            keyThere
-              ? (saved!.from === 'env' ? words.keyFromEnv : words.keySaved)(saved!.end)
-              : (about.looks ?? words.noKey)
-          }
+          placeholder={saved ? (saved.from === 'env' ? words.keyFromEnv : words.keySaved)(saved.end) : words.noKey}
           value={draft.key}
           onChange={(key) => change({ key })}
         />
-        <p className="settings-note">
-          {about.keys ? (
-            <Link href={about.keys} target="_blank" isExternalLink>
-              {words.getKey(about.label!)}
-            </Link>
-          ) : null}
-          {keyThere && saved!.from === 'saved' ? (
+        {saved?.from === 'saved' ? (
+          <p className="settings-note">
             <button type="button" onClick={forget}>
               {words.dropKey}
             </button>
-          ) : null}
-        </p>
-      </div>
-
-      <div>
-        <TextInput
-          label={words.model}
-          value={draft.model}
-          onChange={(model) => change({ model })}
-          autoComplete="off"
-          hasSpellCheck={false}
-          placeholder={use === 'other' ? words.modelHint : ''}
-        />
-        {about.models.length ? (
-          <div className="settings-picks" role="group" aria-label={words.usual}>
-            {about.models.map((name) => (
-              <button
-                key={name}
-                type="button"
-                aria-pressed={draft.model === name}
-                onClick={() => change({ model: name })}>
-                {name} <span>{words.notes[name]}</span>
-              </button>
-            ))}
-          </div>
+          </p>
         ) : null}
       </div>
 
-      {about.efforts.length ? (
-        <div>
-          <p className="settings-label">{words.thinking}</p>
-          <SegmentedControl
-            label={words.thinking}
-            layout="fill"
-            value={draft.effort}
-            onChange={(effort) => change({ effort })}>
-            {about.efforts.map((value) => (
-              <SegmentedControlItem key={value} value={value} label={words.efforts[value]} />
-            ))}
-          </SegmentedControl>
-          <p className="settings-note">{words.thinkingHint}</p>
-        </div>
-      ) : null}
+      <TextInput
+        label={words.model}
+        placeholder={words.modelHint}
+        value={draft.model}
+        onChange={(model) => change({ model })}
+        autoComplete="off"
+        hasSpellCheck={false}
+      />
+
+      <div>
+        <p className="settings-label">{words.thinking}</p>
+        <SegmentedControl
+          label={words.thinking}
+          layout="fill"
+          value={draft.effort}
+          onChange={(effort) => change({ effort })}>
+          {efforts.map((value) => (
+            <SegmentedControlItem key={value} value={value} label={words.efforts[value] ?? value} />
+          ))}
+        </SegmentedControl>
+        <p className="settings-note">{words.thinkingHint}</p>
+      </div>
 
       {view.search !== 'off' ? (
-        <p className="settings-note">
-          {use === 'deepseek' ? words.search.here : view.search === 'ready' ? words.search.ready : words.search.missing}
-        </p>
+        <p className="settings-note">{view.search === 'ready' ? words.search.ready : words.search.missing}</p>
       ) : null}
 
       {problem ? <Banner status="error" title={problem.message} description={problem.reason} /> : null}

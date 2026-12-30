@@ -37,7 +37,7 @@ OpenAgentUI compiles that to JavaScript as it arrives, runs it in a sandbox, and
 - **Your components, your data.** Register what the model may use. 32 components come along: layout, numbers, charts, relation graphs, tables, timelines, controls. Where none fits, it draws with SVG.
 - **Numbers say where they come from.** From your data, calculated, estimated, from a web page and found there, or made up and marked as such.
 - **Changes keep what people did.** Ask for a change, and only that changes. Sliders, selections and the view of a map stay.
-- **Any model.** DeepSeek, Claude, and everything that speaks the OpenAI chat format, including Ollama and vLLM on your own machine. Or keep your backend and only draw its answers.
+- **Any model.** Every service that speaks the OpenAI or the Anthropic protocol, in the cloud or on your own machine. Or keep your backend and only draw its answers.
 - **Several languages.** English and Chinese, for the instructions, the components and the messages. [Others can be added](docs/languages.md).
 
 ## Try it
@@ -54,7 +54,7 @@ npm run playground     # write a document on the left, use it on the right
 npm run minimal        # the smallest chat, in three files
 ```
 
-Everything works without a model for a few prepared questions. To ask anything, press "Settings" and enter a key.
+Everything works without a model for a few prepared questions. To ask anything, press "Settings" and fill in the address, key and name of a model.
 
 ![Flights around the world on a big screen: planes on their way around a globe, with key numbers above, and charts, arrivals and events at the sides](docs/images/screen.png)
 

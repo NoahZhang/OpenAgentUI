@@ -1,87 +1,64 @@
 import type { Search, Writer } from '@openagentui/core'
-import {
-  type ClaudeOptions,
-  chatWriter,
-  claudeWriter,
-  type DeepSeekOptions,
-  deepseekSearch,
-  deepseekWriter,
-} from '@openagentui/server'
+import { anthropicWriter, deepseekSearch, openaiWriter } from '@openagentui/server'
 
-export const PROVIDERS = ['deepseek', 'claude', 'other'] as const
-export type Provider = (typeof PROVIDERS)[number]
+/** A model service speaks one of these. Whose it is makes no difference. */
+export const PROTOCOLS = ['openai', 'anthropic'] as const
+export type Protocol = (typeof PROTOCOLS)[number]
 
-/** Settings of one provider. What is left out has a sensible default. */
-export interface ProviderSettings {
-  key?: string
-  model?: string
-  effort?: string
-  /** The address of the service, where it is not the usual one. */
-  baseURL?: string
+/** Where a service is unless somebody says so: at those who made the protocol. */
+export const ADDRESSES: Record<Protocol, string> = {
+  openai: 'https://api.openai.com/v1',
+  anthropic: 'https://api.anthropic.com',
 }
 
-/** Which model writes. `use` left out means: whichever is set up, DeepSeek first. */
-export type ModelSettings = { use?: Provider } & Record<Provider, ProviderSettings>
+/** One service. Without a model there is nothing to ask, the rest can be left out. */
+export interface ServiceSettings {
+  baseURL?: string
+  /** A service of your own may ask for none. */
+  key?: string
+  model?: string
+  /** How much it thinks before it writes. Nothing or 'default' leaves that to the service. */
+  effort?: string
+}
+
+/** One service for each protocol, and which of them writes. `use` left out means: the first that has a model. */
+export type ModelSettings = { use?: Protocol } & Record<Protocol, ServiceSettings>
 
 export interface OpenModel {
-  provider: Provider
+  protocol: Protocol
   name: string
   write: Writer
 }
 
 /** Null when nothing is set up: then only the prepared requests are answered. */
 export function openModel(m: ModelSettings, language: string): OpenModel | null {
-  const provider = m.use ?? PROVIDERS.find((p) => ready(p, m[p]))
-  if (!provider || !ready(provider, m[provider])) return null
-  const { key, model, effort, baseURL } = m[provider]
-  switch (provider) {
-    case 'deepseek':
-      return {
-        provider,
-        name: model || 'deepseek-flash',
-        write: deepseekWriter({
-          key: key || '',
-          model: model || undefined,
-          effort: (effort || undefined) as DeepSeekOptions['effort'],
-          baseURL: baseURL || undefined,
-          language,
-        }),
-      }
-    case 'claude':
-      return {
-        provider,
-        name: model || 'claude-sonnet-5-6',
-        write: claudeWriter({
-          key,
-          baseURL: baseURL || undefined,
-          model: model || undefined,
-          effort: (effort || undefined) as ClaudeOptions['effort'],
-          language,
-        }),
-      }
-    case 'other':
-      return {
-        provider,
-        name: model!,
-        write: chatWriter({ baseURL: baseURL!, key: key || undefined, model: model!, language }),
-      }
-  }
+  const protocol = m.use ?? PROTOCOLS.find((p) => m[p].model)
+  if (!protocol) return null
+  const { baseURL = ADDRESSES[protocol], key, model, effort } = m[protocol]
+  if (!model) return null
+  const writer = { openai: openaiWriter, anthropic: anthropicWriter }[protocol]
+  const write = writer({ baseURL, key, model, effort: effort === 'default' ? undefined : effort, language })
+  return { protocol, name: model, write }
+}
+
+/** Web search is a service of its own, with a key and an address of its own. */
+export interface SearchSettings {
+  /** Keeps everything offline. */
+  off?: boolean
+  key?: string
+  baseURL?: string
 }
 
 /**
- * Web search, for whichever model writes. DeepSeek's takes the same key as its models. Any
- * other search service fits in here as well: it needs one function, see Search.
+ * Web search, for whichever model writes. The one that is built in asks DeepSeek. Any other fits
+ * in here as well: it needs one function, see Search.
  */
-export function openSearch(
-  { deepseek: { key, baseURL } }: ModelSettings,
-  mode: 'on' | 'off' | undefined,
-  language: string,
-): Search | undefined {
-  const official = !baseURL || /^https:\/\/api\.deepseek\.com(\/|$)/.test(baseURL)
-  // An address of your own has the model, and most likely no search. The key stays with that address.
-  if (!key || mode === 'off' || (!official && mode !== 'on')) return undefined
-  return deepseekSearch({ key, baseURL: official ? undefined : baseURL, language })
+export function openSearch(m: ModelSettings, own: SearchSettings, language: string): Search | undefined {
+  if (own.off) return undefined
+  if (own.key || own.baseURL) return deepseekSearch({ key: own.key, baseURL: own.baseURL, language })
+  // Whoever has a model there has a key that searches as well. No other address gets to see it.
+  const there = PROTOCOLS.map((p) => m[p]).find(
+    (s) => s.key && /^https:\/\/api\.deepseek\.com(\/|$)/.test(s.baseURL ?? ''),
+  )
+  return there && deepseekSearch({ key: there.key, language })
 }
-
-/** A service of your own may ask for no key. The others always do. */
-const ready = (p: Provider, s: ProviderSettings) => (p === 'other' ? Boolean(s.baseURL && s.model) : Boolean(s.key))

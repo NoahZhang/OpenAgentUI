@@ -121,13 +121,13 @@ export const catalog: CatalogInput = mergeCatalogs(standardCatalog, {
 ```
 <!-- /file -->
 
-**`server.ts`** 负责对话。环境变量 `DEEPSEEK_API_KEY` 里有密钥时由 DeepSeek 回答，[换别的模型](models.md)只改一行。准备好的那个问题不需要模型。
+**`server.ts`** 负责对话。用哪个模型由环境变量决定：`MODEL_NAME` 是名称，`MODEL_BASE_URL` 是地址，`MODEL_API_KEY` 是密钥。[兼容 OpenAI 协议的服务](models.md)都可以，换成 Anthropic 协议只改一行。准备好的那个问题不需要模型。
 
 <!-- file: examples/minimal/server.ts -->
 ```ts
 import { createServer } from 'node:http'
 import { Conversation, defineCatalog, systemPrompt } from '@openagentui/core'
-import { deepseekWriter, serveConversation } from '@openagentui/server'
+import { openaiWriter, serveConversation } from '@openagentui/server'
 import { createServer as createVite } from 'vite'
 import { catalog } from './catalog.ts'
 
@@ -139,6 +139,7 @@ const BOOKS = [
   { title: 'Letters to a Lighthouse', kind: 'novel', sold: 71, rating: 3.9 },
 ]
 
+const { MODEL_NAME, MODEL_BASE_URL, MODEL_API_KEY } = process.env
 const chat = new Conversation({
   mode: 'chat',
   catalog,
@@ -151,8 +152,8 @@ const chat = new Conversation({
     const { kind } = params as { kind?: string }
     return kind ? BOOKS.filter((b) => b.kind === kind) : BOOKS
   },
-  // Without a key, only the prepared question is answered.
-  write: process.env.DEEPSEEK_API_KEY ? deepseekWriter() : undefined,
+  // Without a model, only the prepared question is answered.
+  write: MODEL_NAME ? openaiWriter({ model: MODEL_NAME, baseURL: MODEL_BASE_URL, key: MODEL_API_KEY }) : undefined,
   prepared: [
     {
       id: 'best',

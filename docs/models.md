@@ -4,25 +4,35 @@
 
 ## Which model
 
-| Writer                                       | For                                                                                                    |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `deepseekWriter({ key, model, effort })`     | DeepSeek. Without options: the key in `DEEPSEEK_API_KEY`, `deepseek-flash`                             |
-| `claudeWriter({ key, model, effort })`       | Claude. Without options: the key in `ANTHROPIC_API_KEY`, `claude-sonnet-5-6`                           |
-| `chatWriter({ baseURL, model, key, extra })` | Everything else that speaks the OpenAI chat format, such as Qwen, GLM, and Ollama or vLLM on your side |
+Any service that speaks the OpenAI or the Anthropic protocol will do, in the cloud or on your own machine. If it speaks both, take the one it recommends.
+
+| Protocol  | Writer                                                        | `baseURL` is the part before | Without `baseURL`           |
+| --------- | ------------------------------------------------------------- | ---------------------------- | --------------------------- |
+| OpenAI    | `openaiWriter({ baseURL, model, key, effort, extra })`        | `/chat/completions`          | `https://api.openai.com/v1` |
+| Anthropic | `anthropicWriter({ baseURL, model, key, effort, maxTokens })` | `/v1/messages`               | `https://api.anthropic.com` |
 
 ```ts
-import { chatWriter } from '@openagentui/server'
+import { openaiWriter } from '@openagentui/server'
 
-export const write = chatWriter({ baseURL: 'http://localhost:11434/v1', model: 'the name it has there' })
+export const write = openaiWriter({
+  baseURL: 'https://models.example.com/v1',
+  model: 'the name it has there',
+  key: process.env.MODEL_API_KEY,
+})
 ```
 
-The instructions for the model take about 3,000 tokens with the standard components alone, and 5,000 to 7,000 with data and worked examples. They are the same every time, so services with a prompt cache charge little for them. For Ollama, raise the context length to at least 16384 (`OLLAMA_CONTEXT_LENGTH`), or the instructions do not fit.
+- Leave out `key` if the service asks for none. A writer does not look for one in the environment by itself, so a key only goes to the address you give it for.
+- `effort` is how much the model thinks before it writes, such as `low` or `high`. Less gets the first words on screen sooner. Not every service knows this, so nothing is sent if you leave it out.
+- `extra` is sent along with every request, for whatever else a service knows.
+- `maxTokens` is the most it may write, thinking included. The Anthropic protocol asks for such a limit. It is 16,000 unless you change it.
+
+The instructions for the model take about 3,000 tokens with the standard components alone, and 5,000 to 7,000 with data and worked examples. They are the same every time, so services with a prompt cache charge little for them. If you run a model yourself, give it a context of at least 16,384 tokens, or the instructions do not fit.
 
 A key never belongs in a page. Everything here runs on a server.
 
 To change the model while people are looking, call `talk.update({ write })`. An answer that is being written is finished by the old one.
 
-### Another service
+### Another protocol
 
 A writer is one function. It gets the instructions and the messages, and yields text:
 
@@ -54,7 +64,7 @@ With a `search`, the model looks up what your data does not have before it write
 
 ```ts
 import { Conversation, defineCatalog, systemPrompt } from '@openagentui/core'
-import { deepseekSearch, deepseekWriter } from '@openagentui/server'
+import { deepseekSearch, openaiWriter } from '@openagentui/server'
 import { catalog } from './catalog.ts'
 import { readBooks } from './data.ts'
 
@@ -62,12 +72,12 @@ export const talk = new Conversation({
   catalog,
   system: systemPrompt({ catalog: defineCatalog(catalog) }),
   read: readBooks,
-  write: deepseekWriter(),
-  search: deepseekSearch(), // the same key, billed separately
+  write: openaiWriter({ baseURL: 'https://models.example.com/v1', model: 'its name', key: process.env.MODEL_API_KEY }),
+  search: deepseekSearch({ key: process.env.SEARCH_API_KEY }),
 })
 ```
 
-Search and writer have nothing to do with each other: Claude can write with what DeepSeek finds. For another service, write one function:
+Search is a service of its own, for whichever model writes, and is billed separately. The one that comes along asks DeepSeek, and needs a key from there. For any other, write one function:
 
 ```ts
 import type { FoundPage, Search } from '@openagentui/core'
@@ -105,4 +115,4 @@ export const rules: Tool = {
 
 Hand them over as `tools: [rules]`. The result goes to the model only. Tools are for reading. What changes something belongs into an [action](catalog.md#actions), where a person decides.
 
-Your own writer supports search and tools when it passes `tools` on to the model, runs each call with `runTool` and hands back the result. [`packages/server/src/chat.ts`](../packages/server/src/chat.ts) shows how. A writer that ignores them works as well, only without looking anything up.
+Your own writer supports search and tools when it passes `tools` on to the model, runs each call with `runTool` and hands back the result. [`packages/server/src/openai.ts`](../packages/server/src/openai.ts) shows how. A writer that ignores them works as well, only without looking anything up.

@@ -40,6 +40,7 @@ Nothing has to be built while you work. Node.js and Vite read the TypeScript sou
 3. **Every number has an origin.** A change in `emit.ts` usually needs one in `flow.ts`.
 4. **What people did stays.** Sliders, selections and the view of a map survive a change of the interface.
 5. **Business stays in the examples.** Nothing in `packages` knows what the data is about, and in `apps/screen` only the folders `flights` and `city` do.
+6. **Models are reached by protocol.** That is OpenAI or Anthropic. No code, default or text is about a certain vendor.
 
 If you change the sandbox, the list of SVG shapes or what a component accepts, add a test that tries to misuse it.
 

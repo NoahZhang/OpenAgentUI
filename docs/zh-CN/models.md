@@ -4,25 +4,36 @@
 
 ## 用哪个模型
 
-| 接法                                         | 适用                                                                                  |
-| -------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `deepseekWriter({ key, model, effort })`     | DeepSeek。不写参数时，密钥取自 `DEEPSEEK_API_KEY`，模型是 `deepseek-flash`            |
-| `claudeWriter({ key, model, effort })`       | Claude。不写参数时，密钥取自 `ANTHROPIC_API_KEY`，模型是 `claude-sonnet-5-6`          |
-| `chatWriter({ baseURL, model, key, extra })` | 其他兼容 OpenAI 聊天格式的服务，例如通义千问、智谱 GLM，以及自己运行的 Ollama 或 vLLM |
+兼容 OpenAI 或 Anthropic 协议的服务都可以，云端的和自己电脑上的都行。两种都兼容的，用它自己推荐的那种。
+
+| 协议      | 接法                                                          | `baseURL` 填到哪里为止   | 不写 `baseURL` 时           |
+| --------- | ------------------------------------------------------------- | ------------------------ | --------------------------- |
+| OpenAI    | `openaiWriter({ baseURL, model, key, effort, extra })`        | `/chat/completions` 之前 | `https://api.openai.com/v1` |
+| Anthropic | `anthropicWriter({ baseURL, model, key, effort, maxTokens })` | `/v1/messages` 之前      | `https://api.anthropic.com` |
 
 ```ts
-import { chatWriter } from '@openagentui/server'
+import { openaiWriter } from '@openagentui/server'
 
-export const write = chatWriter({ baseURL: 'http://localhost:11434/v1', model: '它在那里的名称', language: 'zh-CN' })
+export const write = openaiWriter({
+  baseURL: 'https://models.example.com/v1',
+  model: '它在那里的名称',
+  key: process.env.MODEL_API_KEY,
+  language: 'zh-CN',
+})
 ```
 
-给模型的说明，只有标准组件时大约 3000 个 token，加上数据和范例后是 5000 到 7000 个。每次都一样，所以支持提示缓存的服务对这部分收费很少。用 Ollama 时，要把上下文长度调到 16384 以上（`OLLAMA_CONTEXT_LENGTH`），否则说明放不下。
+- 服务不要密钥时，不写 `key`。它不会自己去环境变量里找，所以密钥只会发到你写的那个地址。
+- `effort` 是动笔前思考多少，例如 `low` 或 `high`。想得越少，画面出来越快。有的服务不认识这一项，所以不写就不发送。
+- `extra` 随每次请求一起发送，用来设置服务支持的其他选项。
+- `maxTokens` 是最多能写多少，思考也算在内。Anthropic 协议要求有这个上限，默认 16000。
+
+给模型的说明，只有标准组件时大约 3000 个 token，加上数据和范例后是 5000 到 7000 个。每次都一样，所以支持提示缓存的服务对这部分收费很少。自己运行模型时，上下文长度至少要有 16384，否则说明放不下。
 
 密钥绝对不能放进页面。这一页的代码都在服务器上运行。
 
 用户正在看的时候也可以换模型，调用 `talk.update({ write })`。正在写的回答由原来的模型写完。
 
-### 接别的服务
+### 接别的协议
 
 接模型只要一个函数。它收到说明和之前的消息，一段一段地给出文字：
 
@@ -54,7 +65,7 @@ export const own: Writer = async function* ({ system, turns, signal }) {
 
 ```ts
 import { Conversation, defineCatalog, systemPrompt } from '@openagentui/core'
-import { deepseekSearch, deepseekWriter } from '@openagentui/server'
+import { deepseekSearch, openaiWriter } from '@openagentui/server'
 import { catalog } from './catalog.ts'
 import { readBooks } from './data.ts'
 
@@ -62,12 +73,12 @@ export const talk = new Conversation({
   catalog,
   system: systemPrompt({ catalog: defineCatalog(catalog) }),
   read: readBooks,
-  write: deepseekWriter(),
-  search: deepseekSearch(), // 用同一个密钥，另外计费
+  write: openaiWriter({ baseURL: 'https://models.example.com/v1', model: '它的名称', key: process.env.MODEL_API_KEY }),
+  search: deepseekSearch({ key: process.env.SEARCH_API_KEY }),
 })
 ```
 
-搜索和写回答的模型互不相关：可以用 DeepSeek 搜，由 Claude 来写。接别的搜索服务，写一个函数：
+搜索是单独的服务，用哪个模型写回答都可以，费用也另算。自带的这个用的是 DeepSeek 的搜索，需要那里的密钥。接别的搜索服务，写一个函数：
 
 ```ts
 import type { FoundPage, Search } from '@openagentui/core'
@@ -105,4 +116,4 @@ export const rules: Tool = {
 
 用 `tools: [rules]` 交给对话。结果只给模型看。工具只用来查，会改动东西的事应该做成[动作](catalog.md#动作)，由人决定。
 
-自己接的模型要支持搜索和工具，就把 `tools` 传给模型，每次调用交给 `runTool` 执行，再把结果传回去。写法见 [`packages/server/src/chat.ts`](../../packages/server/src/chat.ts)。不理会它们也能用，只是查不了东西。
+自己接的模型要支持搜索和工具，就把 `tools` 传给模型，每次调用交给 `runTool` 执行，再把结果传回去。写法见 [`packages/server/src/openai.ts`](../../packages/server/src/openai.ts)。不理会它们也能用，只是查不了东西。

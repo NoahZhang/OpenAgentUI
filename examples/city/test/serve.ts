@@ -23,7 +23,7 @@ export async function until<T>(check: () => T | Promise<T>, ms = 15_000): Promis
   }
 }
 
-export const NONE: Config['model'] = { use: undefined, deepseek: {}, claude: {}, other: {} }
+export const NONE: Config['model'] = { openai: {}, anthropic: {} }
 /** Nothing of what is set up on this computer: no model, no keys, and data that is gone afterwards. */
 export const settings = (dataDir: string, more: Partial<Config> = {}): Config => ({
   ...config,
@@ -33,7 +33,7 @@ export const settings = (dataDir: string, more: Partial<Config> = {}): Config =>
   dataDir,
   opening: '',
   model: { ...NONE },
-  search: undefined,
+  search: {},
   settingsFile: join(dataDir, 'settings.json'),
   ontology: { ...config.ontology, url: undefined, types: undefined },
   ...more,

@@ -113,7 +113,7 @@ The app uses the server of the sample city, and so does the [chat](chat.md) that
 
 ### Choose a model
 
-Press "Settings", pick DeepSeek, Claude or another service that speaks the OpenAI format, enter the key, and press "Test and save". The test asks the model for one word, so a wrong key, address or name shows at once. Everybody who is looking goes on with the new model, and nothing starts over.
+Press "Settings" and pick the protocol your service speaks, OpenAI or Anthropic. Fill in its address, the key and the name of the model, and press "Test and save". Any service that speaks one of the two will do, also one on your own machine. The test asks the model for one word, so a wrong key, address or name shows at once. Everybody who is looking goes on with the new model, and nothing starts over.
 
 - Keys are kept on the computer the server runs on, in `examples/city/data/settings.json`, readable only for that user. They are not in the database or in logs, and pages only get to see the last four characters.
 - Settings can only be changed on that same computer, at `localhost` or `127.0.0.1`.
@@ -121,7 +121,7 @@ Press "Settings", pick DeepSeek, Claude or another service that speaks the OpenA
 - What you choose counts for the big screen and for the chat. If both are running, the other one takes it over the next time it starts.
 - `SETTINGS=off` takes the button away. Then the environment decides.
 
-Everything else goes into a file `.env` in the folder of the app. [`apps/screen/.env.example`](../apps/screen/.env.example) lists what is special about the big screen, and [`examples/city/.env.example`](../examples/city/.env.example) the rest, which works for both. http://localhost:8090/api/health says which database, platform and model are in use.
+Everything else goes into a file `.env` in the folder of the app, also the key for [web search](models.md#web-search), which is a service of its own. [`apps/screen/.env.example`](../apps/screen/.env.example) lists what is special about the big screen, and [`examples/city/.env.example`](../examples/city/.env.example) the rest, which works for both. http://localhost:8090/api/health says which database, platform and model are in use.
 
 ### Connect your own data
 

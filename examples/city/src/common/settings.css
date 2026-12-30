@@ -4,6 +4,7 @@
 }
 .settings {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.1rem;
   padding: 1.1rem 1.25rem 1.25rem;
   font-size: 0.9375rem;
@@ -12,10 +13,17 @@
 .settings p {
   margin: 0;
 }
+/* As the labels of the fields between them. */
 .settings-label {
-  font-size: 0.875rem;
-  font-weight: 500;
-  padding-bottom: 0.3rem;
+  color: var(--color-text-secondary);
+  font-size: var(--text-label-size);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--text-label-leading);
+  padding-bottom: 0.25rem;
+}
+/* Five words side by side have to fit on a phone. */
+.settings .astryx-segmented-control-item {
+  padding-inline: 0.25rem;
 }
 .settings-note {
   display: flex;
@@ -38,31 +46,6 @@
 }
 .settings-note button:hover {
   color: var(--color-text-primary);
-}
-.settings-picks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  padding-top: 0.5rem;
-}
-.settings-picks button {
-  min-height: 2rem;
-  padding: 0 0.7rem;
-  background: none;
-  border: 1px solid var(--color-border-emphasized);
-  border-radius: 4px;
-  color: var(--color-text-primary);
-  font-size: 0.8125rem;
-  cursor: pointer;
-}
-.settings-picks button:hover {
-  border-color: color-mix(in srgb, var(--color-text-secondary) 65%, var(--color-background-body));
-}
-.settings-picks button[aria-pressed="true"] {
-  border-color: var(--color-accent);
-}
-.settings-picks span {
-  color: var(--color-text-secondary);
 }
 .settings-end {
   display: flex;

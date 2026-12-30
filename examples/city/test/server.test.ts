@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { type ChildProcess, spawn } from 'node:child_process'
+import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
 import { mkdir, stat, writeFile } from 'node:fs/promises'
 import { createServer, request } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -8,9 +8,10 @@ import { test } from 'node:test'
 import type { Writer } from '@openagentui/core'
 import { CITY_SOURCES, fingerprint, isCurrent, MARKER } from '../server/built.ts'
 import type { Config } from '../server/config.ts'
-import { openModel, openSearch } from '../server/model.ts'
+import { openModel, openSearch, PROTOCOLS, type SearchSettings, type ServiceSettings } from '../server/model.ts'
 import { connectOntology } from '../server/ontology-mcp.ts'
 import { POLICY } from '../server/pages.ts'
+import { Settings } from '../server/settings.ts'
 import { sampleCity } from '../shared/sample/data.ts'
 import { chatExamples } from '../shared/sample/examples.ts'
 import { call, cleanup, folder, NONE, settings, start, tick, unique, until, visit } from './serve.ts'
@@ -340,121 +341,189 @@ test('the policy of the page lets the sandbox start, and no other code', () => {
   assert.equal(/script-src ([^;]*)/.exec(POLICY)![1], "'self' 'wasm-unsafe-eval'")
 })
 
-test('the model goes by what is set up, DeepSeek first', () => {
-  const name = (m: Partial<Config['model']>) => openModel({ ...NONE, ...m }, 'en')?.name
-  assert.equal(name({}), undefined)
-  assert.equal(name({ deepseek: { key: 'd' } }), 'deepseek-flash')
-  assert.equal(name({ deepseek: { key: 'd', model: 'deepseek-v4-pro' } }), 'deepseek-v4-pro')
-  assert.equal(name({ claude: { key: 'c' } }), 'claude-sonnet-5-6')
-  assert.equal(name({ other: { baseURL: 'http://127.0.0.1:11434/v1', model: 'at-home' } }), 'at-home') // no key needed
-  assert.equal(name({ other: { baseURL: 'http://127.0.0.1:11434/v1' } }), undefined)
-  const both = { deepseek: { key: 'd' }, claude: { key: 'c' } }
-  assert.equal(name(both), 'deepseek-flash')
-  assert.equal(name({ ...both, use: 'claude' }), 'claude-sonnet-5-6')
-  assert.equal(name({ use: 'deepseek' }), undefined)
+test('whatever has a name can write, by either protocol', () => {
+  const open = (m: Partial<Config['model']>) => {
+    const model = openModel({ ...NONE, ...m }, 'en')
+    return model && `${model.protocol} ${model.name}`
+  }
+  assert.equal(open({}), null)
+  assert.equal(open({ openai: { key: 'k' } }), null) // a key does not say which model
+  assert.equal(open({ openai: { baseURL: 'http://127.0.0.1:11434/v1', model: 'at-home' } }), 'openai at-home') // no key needed
+  assert.equal(open({ anthropic: { model: 'a' } }), 'anthropic a')
+  const both = { openai: { model: 'o' }, anthropic: { model: 'a' } }
+  assert.equal(open(both), 'openai o')
+  assert.equal(open({ ...both, use: 'anthropic' }), 'anthropic a')
+  assert.equal(open({ openai: { model: 'o' }, use: 'anthropic' }), null)
+})
+
+test('the environment describes one service, and a protocol that nobody knows is not guessed', () => {
+  const service = { baseURL: 'http://gpu-1:8000', key: 'the-key', model: 'm', effort: 'low' }
+  const read = (protocol?: string) => {
+    const { PATH, HOME, SystemRoot } = process.env
+    const { stdout, stderr } = spawnSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `import { config } from ${JSON.stringify(new URL('../server/config.ts', import.meta.url).href)}
+        console.log(JSON.stringify([config.model, config.search]))`,
+      ],
+      {
+        encoding: 'utf8',
+        env: {
+          ...{ PATH, HOME, SystemRoot },
+          ...(protocol === undefined ? {} : { MODEL_PROTOCOL: protocol }),
+          MODEL_BASE_URL: service.baseURL,
+          MODEL_API_KEY: service.key,
+          MODEL_NAME: service.model,
+          MODEL_EFFORT: service.effort,
+          SEARCH_API_KEY: 'another-key',
+        },
+      },
+    )
+    const [model, search] = JSON.parse(stdout)
+    assert.deepEqual(search, { off: false, key: 'another-key' })
+    assert.doesNotMatch(stderr, /the-key/)
+    return { model, warning: /\[city\] .*/.exec(stderr)?.[0] } // Node.js may have something to say there as well
+  }
+  assert.deepEqual(read(), { model: { ...NONE, openai: service }, warning: undefined })
+  assert.deepEqual(read('Anthropic'), { model: { ...NONE, anthropic: service }, warning: undefined })
+  const wrong = read('antropic')
+  assert.deepEqual(wrong.model, NONE)
+  assert.match(wrong.warning!, /MODEL_PROTOCOL has to be openai or anthropic/)
 })
 
 // --- Setting up a model on screen ------------------------------------------------------------
 
-/** A model service that knows one key. Remembers what it was sent. */
+/** A model service that knows one key, and both protocols. Remembers what it was sent. */
 async function service(key: string, says = '## Hello\n') {
-  const seen: { key?: string; body: any }[] = []
+  const seen: { path: string; key?: string; body: any }[] = []
   const server = createServer(async (request, response) => {
     let raw = ''
     for await (const part of request) raw += part
     const got = request.headers.authorization?.replace('Bearer ', '')
-    seen.push({ key: got, body: JSON.parse(raw) })
-    if (got !== key) return response.writeHead(401).end(`{"error":{"message":"your key ${got} is wrong"}}`)
+    seen.push({ path: request.url!, key: got, body: JSON.parse(raw) })
+    if (got !== key)
+      return response
+        .writeHead(401, { 'content-type': 'application/json' })
+        .end(`{"error":{"message":"your key ${got} is wrong"}}`)
     response.writeHead(200, { 'content-type': 'text/event-stream' })
-    response.end(
-      `data: ${JSON.stringify({ choices: [{ delta: { content: says }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`,
-    )
+    response.end(request.url === '/v1/messages' ? message(says) : completion({ content: says }))
   })
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
   cleanup.push(() => new Promise((r) => server.close(r)))
   return { baseURL: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, seen }
 }
 
-test('a model can be set up on screen, and is used at once and after a restart', async () => {
-  const dir = await folder()
-  const api = await service('a-very-secret-key-1234')
-  const city = await start(settings(dir))
-  const { events, port } = visit(city, 'main')
-  await until(() => events.length > 0)
-  assert.equal(events[0].t === 'hello' && events[0].open, false)
-  assert.equal((events[0] as any).app.settings, true)
-  port.ask('Anything')
-  await until(() => events.some((e) => e.t === 'fail'))
+/** The answer in one piece, by the OpenAI protocol. */
+const completion = (delta: object) =>
+  `data: ${JSON.stringify({ choices: [{ delta, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`
+/** And by the Anthropic one. */
+const message = (text: string) =>
+  [
+    { type: 'message_start', message: { id: 'm', type: 'message', role: 'assistant', content: [], usage: {} } },
+    { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } },
+    { type: 'content_block_stop', index: 0 },
+    { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: {} },
+    { type: 'message_stop' },
+  ]
+    .map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+    .join('')
 
-  const form = { use: 'other', baseURL: api.baseURL, model: 'm', key: 'a-very-secret-key-1234' }
-  const wrong = await call(city, '/api/settings/test', { ...form, key: 'another-secret-key-5678' })
-  assert.deepEqual([wrong.status, wrong.body.ok], [200, false])
-  assert.match(wrong.body.message, /does not accept the key/)
-  assert.match(wrong.body.reason, /your key … is wrong/) // the reason, without the key in it
-  const right = await call(city, '/api/settings/test', form)
-  assert.equal(right.body.ok, true)
-  assert.equal((await call(city, '/api/settings')).body.model, null) // trying is not saving
+for (const use of PROTOCOLS)
+  test(`a model can be set up on screen by the ${use} protocol, and is used at once and after a restart`, async () => {
+    const dir = await folder()
+    const api = await service('a-very-secret-key-1234')
+    const city = await start(settings(dir))
+    const { events, port } = visit(city, `${unique}-${use}`)
+    await until(() => events.length > 0)
+    assert.equal(events[0].t === 'hello' && events[0].open, false)
+    assert.equal((events[0] as any).app.settings, true)
+    port.ask('Anything')
+    await until(() => events.some((e) => e.t === 'fail'))
 
-  const saved = await call(city, '/api/settings', form)
-  assert.deepEqual([saved.status, saved.body.use, saved.body.model], [200, 'other', 'm'])
-  assert.deepEqual(saved.body.providers.other.key, { end: '1234', from: 'saved' })
-  assert.doesNotMatch(JSON.stringify(saved.body), /secret/)
-  // Windows has no such modes. There, the folder of the user decides.
-  if (process.platform !== 'win32')
-    assert.equal(((await stat(join(dir, 'settings.json'))).mode & 0o777).toString(8), '600')
-  await until(() => events.some((e) => e.t === 'update' && e.open && (e.app as any).model === 'm'))
-  port.ask('Anything')
-  await until(() => events.some((e) => e.t === 'finish' && e.last?.source === '## Hello\n'))
+    const form = { use, baseURL: api.baseURL, model: 'm', key: 'a-very-secret-key-1234' }
+    const wrong = await call(city, '/api/settings/test', { ...form, key: 'another-secret-key-5678' })
+    assert.deepEqual([wrong.status, wrong.body.ok], [200, false])
+    assert.match(wrong.body.message, /does not accept the key/)
+    assert.match(wrong.body.reason, /your key … is wrong/) // the reason, without the key in it
+    const right = await call(city, '/api/settings/test', form)
+    assert.equal(right.body.ok, true)
+    const { body: before } = await call(city, '/api/settings')
+    assert.deepEqual([before.use, before.model, before.search], [null, null, 'needs-key']) // trying is not saving
 
-  // Another name, same key: it does not have to be typed again.
-  assert.equal((await call(city, '/api/settings', { use: 'other', baseURL: api.baseURL, model: 'n' })).body.model, 'n')
-  assert.equal(
-    api.seen.every((s) => /secret/.test(s.key!)),
-    true,
-  )
-  port.close()
-  await city.close()
+    const saved = await call(city, '/api/settings', form)
+    assert.deepEqual([saved.status, saved.body.use, saved.body.model], [200, use, 'm'])
+    const { key, ...rest } = saved.body.services[use]
+    assert.deepEqual(key, { end: '1234', from: 'saved' })
+    assert.deepEqual(rest, { baseURL: api.baseURL, model: 'm', effort: '' })
+    assert.doesNotMatch(JSON.stringify(saved.body), /secret/)
+    // Windows has no such modes. There, the folder of the user decides.
+    if (process.platform !== 'win32')
+      assert.equal(((await stat(join(dir, 'settings.json'))).mode & 0o777).toString(8), '600')
+    await until(() => events.some((e) => e.t === 'update' && e.open && (e.app as any).model === 'm'))
+    port.ask('Anything')
+    await until(() => events.some((e) => e.t === 'finish' && e.last?.source === '## Hello\n'))
 
-  const again = await start(settings(dir))
-  assert.equal((await call(again, '/api/settings')).body.model, 'n')
-  assert.equal(
-    (await call(again, '/api/settings', { use: 'other', baseURL: api.baseURL, model: 'n', forget: true })).body
-      .providers.other.key,
-    null,
-  )
-})
+    // Another name, same key: it does not have to be typed again.
+    const other = { use, baseURL: api.baseURL, model: 'n', effort: 'high' }
+    assert.equal((await call(city, '/api/settings', other)).body.model, 'n')
+    assert.equal((await call(city, '/api/settings/test', other)).body.ok, true)
+    const { path, body } = api.seen.at(-1)!
+    assert.deepEqual(
+      [path, body.model, body.reasoning_effort ?? body.output_config.effort],
+      [use === 'openai' ? '/v1/chat/completions' : '/v1/messages', 'n', 'high'],
+    )
+    assert.equal(
+      api.seen.every((s) => /secret/.test(s.key!)),
+      true,
+    )
+    port.close()
+    await city.close()
+
+    const again = await start(settings(dir))
+    assert.equal((await call(again, '/api/settings')).body.model, 'n')
+    const without = await call(again, '/api/settings', { ...other, forget: true })
+    assert.equal(without.body.services[use].key, null)
+  })
 
 test('a saved key never goes to another address', async () => {
   const dir = await folder()
   const mine = await service('a-very-secret-key-1234')
   const theirs = await service('whatever')
-  const city = await start(
-    settings(dir, {
-      model: { ...NONE, other: { key: 'key-from-the-environment', baseURL: mine.baseURL, model: 'm' } },
-    }),
-  )
-  assert.deepEqual((await call(city, '/api/settings')).body.providers.other.key, { end: 'ment', from: 'env' })
-  await call(city, '/api/settings/test', { use: 'other', baseURL: theirs.baseURL, model: 'm' })
-  await call(city, '/api/settings', { use: 'other', baseURL: mine.baseURL, model: 'm', key: 'a-very-secret-key-1234' })
-  await call(city, '/api/settings/test', { use: 'other', baseURL: theirs.baseURL, model: 'm' })
-  await call(city, '/api/settings', { use: 'other', baseURL: theirs.baseURL, model: 'm' })
-  await call(city, '/api/settings/test', { use: 'other', baseURL: theirs.baseURL, model: 'm' })
-  assert.equal(theirs.seen.length, 3)
+  const env = { ...NONE, openai: { key: 'key-from-the-environment', baseURL: mine.baseURL, model: 'm' } }
+  const city = await start(settings(dir, { model: env }))
+  const [here, there] = [mine, theirs].map(({ baseURL }) => ({ use: 'openai', baseURL, model: 'm' }))
+  assert.deepEqual((await call(city, '/api/settings')).body.services.openai.key, { end: 'ment', from: 'env' })
+  await call(city, '/api/settings/test', there)
+  await call(city, '/api/settings', { ...here, key: 'a-very-secret-key-1234' })
+  await call(city, '/api/settings/test', there)
+  await call(city, '/api/settings/test', { ...there, use: 'anthropic' })
+  await call(city, '/api/settings', there)
+  await call(city, '/api/settings/test', there)
   assert.deepEqual(
     theirs.seen.map((s) => s.key),
-    [undefined, undefined, undefined],
+    [undefined, undefined, undefined, undefined],
   )
   await city.close()
-  const again = await start(
-    settings(dir, {
-      model: { ...NONE, other: { key: 'key-from-the-environment', baseURL: mine.baseURL, model: 'm' } },
-    }),
-  )
-  assert.equal((await call(again, '/api/settings')).body.providers.other.key, null)
+  const again = await start(settings(dir, { model: env }))
+  assert.equal((await call(again, '/api/settings')).body.services.openai.key, null)
 })
 
-/** DeepSeek as a whole: a model that searches before it writes, and the search. */
-async function deepseek(key: string, answers: Record<string, string>) {
+test('a key without an address belongs to those who made the protocol', async () => {
+  const env = { openai: { key: 'o' }, anthropic: { key: 'a' } }
+  const s = await Settings.open({ model: env, search: {}, settingsFile: undefined })
+  const key = (use: 'openai' | 'anthropic', baseURL?: string) => s.with({ use, model: 'm', baseURL }, 'en').key
+  assert.deepEqual([key('openai'), key('anthropic')], ['o', 'a'])
+  assert.equal(key('openai', 'https://api.openai.com/v1'), 'o')
+  assert.equal(key('openai', 'http://gpu-1:8000/v1'), undefined)
+  assert.equal(key('openai', 'https://api.anthropic.com'), undefined)
+  assert.equal(key('anthropic', 'https://api.openai.com/v1'), undefined)
+})
+
+/** A model that searches before it writes, and the search. */
+async function searching(key: string, answers: Record<string, string>) {
   const seen: { path: string; body: any }[] = []
   const server = createServer(async (request, response) => {
     let raw = ''
@@ -495,20 +564,19 @@ async function deepseek(key: string, answers: Record<string, string>) {
             }
           : { content: Object.entries(answers).find(([k]) => ask.endsWith(k))?.[1] ?? '## 没有\n' }
     response.writeHead(200, { 'content-type': 'text/event-stream' })
-    response.end(`data: ${JSON.stringify({ choices: [{ delta, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`)
+    response.end(completion(delta))
   })
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
   cleanup.push(() => new Promise((r) => server.close(r)))
   return { baseURL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, seen }
 }
 
-test('with a DeepSeek key the model searches the web, and what it found is there after a restart', async () => {
+test('with a search the model looks things up on the web, and what it found is there after a restart', async () => {
   const dir = await folder()
-  const api = await deepseek('the-deepseek-key-1234', { 甲市的旅游: '## 甲市接待 5,200 万人次[^1]\n' })
-  const own = { model: { ...NONE, deepseek: { baseURL: api.baseURL } }, search: 'on' as const }
+  const api = await searching('the-key-1234', { 甲市的旅游: '## 甲市接待 5,200 万人次[^1]\n' })
+  const own = { search: { key: 'the-key-1234', baseURL: api.baseURL } }
   const city = await start(settings(dir, own))
-  assert.equal((await call(city, '/api/settings')).body.search, 'needs-key')
-  const form = { use: 'deepseek', key: 'the-deepseek-key-1234' }
+  const form = { use: 'openai', baseURL: api.baseURL, model: 'm', key: 'the-key-1234' }
   const tried = await call(city, '/api/settings/test?lang=zh-CN', form)
   assert.deepEqual([tried.body.ok, tried.body.search], [true, 'ok'])
   assert.equal((await call(city, '/api/settings', form)).body.search, 'ready')
@@ -560,22 +628,28 @@ test('with a DeepSeek key the model searches the web, and what it found is there
   )
 })
 
-test('the DeepSeek key is not taken to a search it does not belong to', () => {
+test('the search has a key of its own, or that of a model at the same place, and no other', () => {
   const key = 'k'
-  const find = (deepseek: object, mode?: 'on' | 'off') => Boolean(openSearch({ ...NONE, deepseek }, mode, 'en'))
+  const find = (own: SearchSettings, model: ServiceSettings = {}, use: 'openai' | 'anthropic' = 'openai') =>
+    Boolean(openSearch({ ...NONE, [use]: model }, own, 'en'))
+  assert.equal(find({}), false)
   assert.equal(find({ key }), true)
-  assert.equal(find({ key, baseURL: 'https://api.deepseek.com/beta' }), true)
-  assert.equal(find({ key }, 'off'), false)
-  assert.equal(find({}, 'on'), false)
-  assert.equal(find({ key, baseURL: 'http://gpu-1:8000/v1' }), false)
-  assert.equal(find({ key, baseURL: 'https://api.deepseek.com.evil.example' }), false)
-  assert.equal(find({ key, baseURL: 'http://gpu-1:8000/v1' }, 'on'), true)
+  assert.equal(find({ baseURL: 'http://gateway-1' }), true) // it may ask for none
+  assert.equal(find({ key, off: true }), false)
+  const there = 'https://api.deepseek.com'
+  assert.equal(find({}, { key, baseURL: there }), true)
+  assert.equal(find({}, { key, baseURL: `${there}/anthropic` }, 'anthropic'), true)
+  assert.equal(find({ off: true }, { key, baseURL: there }), false)
+  assert.equal(find({}, { baseURL: there }), false)
+  assert.equal(find({}, { key }), false)
+  assert.equal(find({}, { key, baseURL: 'http://gpu-1:8000/v1' }), false)
+  assert.equal(find({}, { key, baseURL: `${there}.evil.example` }), false)
 })
 
 test('only someone at this computer can change the settings', async () => {
   const dir = await folder()
   const city = await start(settings(dir))
-  const form = { use: 'deepseek', key: 'k' }
+  const form = { use: 'openai', key: 'k' }
   const status = async (headers: Record<string, string>, body: unknown = form) =>
     (await call(city, '/api/settings', body, headers)).status
   assert.equal(await status({ origin: 'https://evil.example' }), 403)
@@ -588,8 +662,8 @@ test('only someone at this computer can change the settings', async () => {
   assert.equal((await call(city, '/api/settings')).body.model, null)
   for (const bad of [
     { use: 'gpt' },
-    { use: 'other', baseURL: 'file:///etc/passwd' },
-    { use: 'deepseek', key: '有中文' },
+    { use: 'openai', baseURL: 'file:///etc/passwd' },
+    { use: 'openai', key: '有中文' },
     'x',
   ])
     assert.equal(await status({}, bad), 400)

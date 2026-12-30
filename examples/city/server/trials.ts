@@ -64,7 +64,7 @@ export async function tryModel({ kinds, config, folder, check = () => [] }: Tria
   const search = settings.search(language)
   if (!model) {
     console.error(
-      `There is no model yet. Start the server and fill in "Settings" on a page, or put DEEPSEEK_API_KEY into ${join(folder, '.env')}`,
+      `There is no model yet. Start the server and fill in "Settings" on a page, or put MODEL_NAME and the rest into ${join(folder, '.env')}`,
     )
     process.exit(1)
   }

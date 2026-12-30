@@ -12,14 +12,7 @@ import {
   WriterError,
 } from '@openagentui/core'
 import { WebSocket as Client } from 'ws'
-import {
-  chatWriter,
-  claudeWriter,
-  deepseekSearch,
-  deepseekWriter,
-  openversePictures,
-  serveConversation,
-} from '../src/index.ts'
+import { anthropicWriter, deepseekSearch, openaiWriter, openversePictures, serveConversation } from '../src/index.ts'
 
 const open: { close(): void }[] = []
 after(() => open.forEach((s) => s.close()))
@@ -37,11 +30,14 @@ async function until(check: () => boolean, ms = 4000) {
   }
 }
 
-// --- Claude --------------------------------------------------------------------------
+// --- The Anthropic protocol -----------------------------------------------------------
 
-/** Speaks the Messages API's streaming format, as far as the writer uses it. */
+/** Speaks the streaming format of the Messages API, as far as the writer uses it. */
 async function fakeApi(
-  answer: (body: any, request: IncomingMessage) => { status?: number; text?: string[]; stop?: string },
+  answer: (
+    body: any,
+    request: IncomingMessage,
+  ) => { status?: number; says?: string; text?: string[]; stop?: string; breaks?: 'off' | 'down' },
 ) {
   const server = createServer(async (request, response) => {
     let raw = ''
@@ -49,7 +45,7 @@ async function fakeApi(
     const r = answer(JSON.parse(raw), request)
     if (r.status) {
       response.writeHead(r.status, { 'content-type': 'application/json' })
-      return response.end(JSON.stringify({ type: 'error', error: { type: 'x', message: 'no' } }))
+      return response.end(JSON.stringify({ type: 'error', error: { type: 'x', message: r.says ?? 'the reason' } }))
     }
     response.writeHead(200, { 'content-type': 'text/event-stream' })
     const send = (e: any) => response.write(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`)
@@ -74,6 +70,11 @@ async function fakeApi(
       send({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text } })
       await tick(2)
     }
+    if (r.breaks === 'off') return response.destroy()
+    if (r.breaks) {
+      send({ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } })
+      return response.end()
+    }
     send({ type: 'content_block_stop', index: 1 })
     send({
       type: 'message_delta',
@@ -83,8 +84,9 @@ async function fakeApi(
     send({ type: 'message_stop' })
     response.end()
   })
-  const port = await listen(server)
-  return new Anthropic({ apiKey: 'test-key', baseURL: `http://127.0.0.1:${port}`, maxRetries: 0 })
+  const baseURL = `http://127.0.0.1:${await listen(server)}`
+  // Trying again takes the SDK seconds, so whoever tests a failure takes this one.
+  return { baseURL, client: new Anthropic({ apiKey: 'test-key', baseURL, maxRetries: 0 }) }
 }
 
 async function drain(write: Writer, signal = new AbortController().signal, tools?: Tool[]) {
@@ -99,47 +101,79 @@ async function drain(write: Writer, signal = new AbortController().signal, tools
 
 test('the writer streams text, caches the instructions and leaves thinking out', async () => {
   let seen: any
-  let key: unknown
-  const client = await fakeApi((body, request) => {
-    seen = body
-    key = request.headers.authorization ?? request.headers['x-api-key']
+  const { baseURL } = await fakeApi((body, request) => {
+    seen = { ...body, url: request.url, key: request.headers.authorization }
     return { text: ['## 你', '好\n'] }
   })
-  const r = await drain(claudeWriter({ client }))
+  const r = await drain(anthropicWriter({ baseURL, key: 'test-key', model: 'm' }))
   assert.deepEqual(r, { out: ['## 你', '好\n'], end: undefined })
-  assert.match(String(key), /test-key$/)
-  assert.equal(seen.model, 'claude-sonnet-5-6')
-  assert.equal(seen.stream, true)
-  assert.deepEqual(seen.output_config, { effort: 'low' })
-  assert.deepEqual(seen.system, [{ type: 'text', text: 'RULES', cache_control: { type: 'ephemeral' } }])
-  assert.deepEqual(seen.messages, [{ role: 'user', content: '看一下' }])
-  assert.equal('thinking' in seen, false)
+  assert.deepEqual(seen, {
+    url: '/v1/messages',
+    key: 'Bearer test-key',
+    model: 'm',
+    max_tokens: 16_000,
+    stream: true,
+    system: [{ type: 'text', text: 'RULES', cache_control: { type: 'ephemeral' } }],
+    messages: [{ role: 'user', content: '看一下' }],
+  })
+})
+
+test('a service of the Anthropic protocol can be anywhere, and only gets the key that is meant for it', async () => {
+  const seen: { url?: string; keys: unknown[]; effort: unknown }[] = []
+  const { baseURL } = await fakeApi((body, { url, headers }) => {
+    seen.push({ url, keys: [headers.authorization, headers['x-api-key']], effort: body.output_config })
+    return { text: ['好'] }
+  })
+  // What the SDK would take by itself: the key of some other service.
+  const theirs = {
+    ANTHROPIC_API_KEY: 'theirs',
+    ANTHROPIC_AUTH_TOKEN: 'theirs',
+    ANTHROPIC_BASE_URL: 'http://127.0.0.1:9',
+  }
+  const before = Object.keys(theirs).map((name) => [name, process.env[name]] as const)
+  Object.assign(process.env, theirs)
+  try {
+    for (const end of ['/', '/v1', '/v1/messages'])
+      await drain(anthropicWriter({ baseURL: baseURL + end, model: 'm', effort: 'high' }))
+  } finally {
+    for (const [name, value] of before) {
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
+  }
+  const same = { url: '/v1/messages', keys: [undefined, undefined], effort: { effort: 'high' } }
+  assert.deepEqual(seen, [same, same, same])
 })
 
 test('an answer that ran out of room says so', async () => {
-  const client = await fakeApi(() => ({ text: ['## 写'], stop: 'max_tokens' }))
-  assert.equal((await drain(claudeWriter({ client }))).end, 'truncated')
+  const { client } = await fakeApi(() => ({ text: ['## 写'], stop: 'max_tokens' }))
+  assert.equal((await drain(anthropicWriter({ client, model: 'm' }))).end, 'truncated')
 })
 
 test('failures come with a message for people', async () => {
-  for (const [status, message] of [
-    [401, /Claude does not accept the key/],
-    [429, /very busy/],
-    [529, /very busy/],
-  ] as const) {
-    const client = await fakeApi(() => ({ status }))
-    await assert.rejects(
-      drain(claudeWriter({ client })),
+  const fails = (client: Anthropic, message: RegExp, tools?: Tool[]) =>
+    assert.rejects(
+      drain(anthropicWriter({ client, model: 'm' }), undefined, tools),
       (err: Error) => err instanceof WriterError && message.test(err.message),
     )
-  }
-  const refused = await fakeApi(() => ({ text: [], stop: 'refusal' }))
-  await assert.rejects(drain(claudeWriter({ client: refused })), /other words/)
-  const nowhere = new Anthropic({ apiKey: 'k', baseURL: 'http://127.0.0.1:9', maxRetries: 0 })
-  await assert.rejects(drain(claudeWriter({ client: nowhere })), /cannot be reached/)
+  for (const [status, message] of [
+    [401, /does not accept the key/],
+    [402, /no credit/],
+    [404, /address and the model name/],
+    [429, /very busy/],
+    [529, /very busy/],
+  ] as const)
+    await fails((await fakeApi(() => ({ status }))).client, message)
+  await fails((await fakeApi(() => ({ text: [], stop: 'refusal' }))).client, /other words/)
+  await fails((await fakeApi(() => ({ text: ['写到一半'], breaks: 'down' }))).client, /very busy/)
+  await fails((await fakeApi(() => ({ text: ['写到一半'], breaks: 'off' }))).client, /cannot be reached/)
+  await fails(new Anthropic({ apiKey: 'k', baseURL: 'http://127.0.0.1:9', maxRetries: 0 }), /cannot be reached/)
+  const unable = await fakeApi(() => ({ status: 400, says: 'm does not support tools' }))
+  await fails(unable.client, /model name/)
+  await fails(unable.client, /cannot use tools/, [weather().tool])
 })
 
-// --- DeepSeek and others like it ------------------------------------------------------------
+// --- The OpenAI protocol ---------------------------------------------------------------------
 
 type Reply = { status?: number; send?: (write: (part: string | Uint8Array) => Promise<void>) => Promise<void> }
 async function chatApi(answer: (body: any, request: IncomingMessage, times: number) => Reply) {
@@ -161,7 +195,7 @@ async function chatApi(answer: (body: any, request: IncomingMessage, times: numb
 const chunk = (delta: object, end: string | null = null) =>
   `data: ${JSON.stringify({ object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: end }] })}\n\n`
 
-test('DeepSeek writes text, and its thinking stays off the screen', async () => {
+test('a service of the OpenAI protocol writes text, and its thinking stays off the screen', async () => {
   let seen: any
   let headers: any
   const { baseURL } = await chatApi((body, request) => {
@@ -182,12 +216,12 @@ test('DeepSeek writes text, and its thinking stays off the screen', async () => 
       },
     }
   })
-  const r = await drain(deepseekWriter({ baseURL: `${baseURL}/`, key: 'test-key', effort: 'none' }))
+  const r = await drain(openaiWriter({ baseURL: `${baseURL}/`, key: 'test-key', model: 'm', effort: 'none' }))
   assert.deepEqual(r, { out: ['## 你', '好\n'], end: undefined })
   assert.equal(headers.authorization, 'Bearer test-key')
   assert.deepEqual(seen, {
     url: '/chat/completions',
-    model: 'deepseek-flash',
+    model: 'm',
     reasoning_effort: 'none',
     stream: true,
     messages: [
@@ -201,13 +235,14 @@ test('a model on your own machine needs no key', async () => {
   let seen: any
   let headers: any
   const { baseURL } = await chatApi((body, request) => {
-    seen = body
+    seen = { ...body, url: request.url }
     headers = request.headers
     return { send: (write) => write(chunk({ content: '好' }, 'length')) }
   })
-  const r = await drain(deepseekWriter({ baseURL, key: '', model: 'deepseek-local' }))
+  const r = await drain(openaiWriter({ baseURL: `${baseURL}/v1/chat/completions`, key: '', model: 'm' }))
   assert.deepEqual(r, { out: ['好'], end: 'truncated' })
   assert.equal(headers.authorization, undefined)
+  assert.equal(seen.url, '/v1/chat/completions') // copied as a whole
   assert.equal('reasoning_effort' in seen, false) // it may not know this one
 })
 
@@ -218,7 +253,7 @@ test('thinking written into the text is left out as well', async () => {
         for (const content of parts) await write(chunk({ content }))
       },
     }))
-    return (await drain(chatWriter({ baseURL, model: 'm' }))).out.join('')
+    return (await drain(openaiWriter({ baseURL, model: 'm' }))).out.join('')
   }
   assert.equal(await speak('<th', 'ink>先想', '想</thi', 'nk>\n\n## 你好\n', '正文'), '## 你好\n正文')
   assert.equal(await speak('\n<script>\n', 'const a = 1\n</script>'), '\n<script>\nconst a = 1\n</script>')
@@ -230,18 +265,18 @@ test('a busy service is tried again, and other failures come with a message for 
   const busy = await chatApi((_b, _r, times) =>
     times < 3 ? { status: 503 } : { send: (write) => write(chunk({ content: '好' }, 'stop')) },
   )
-  assert.deepEqual((await drain(chatWriter({ baseURL: busy.baseURL, model: 'm' }))).out, ['好'])
+  assert.deepEqual((await drain(openaiWriter({ baseURL: busy.baseURL, model: 'm' }))).out, ['好'])
   assert.equal(busy.times(), 3)
 
   for (const [status, message] of [
-    [401, /DeepSeek does not accept the key/],
-    [402, /DeepSeek account has no credit/],
+    [401, /does not accept the key/],
+    [402, /no credit/],
     [400, /model name/],
-    [422, /model name/],
+    [404, /address/],
   ] as const) {
     const api = await chatApi(() => ({ status }))
     await assert.rejects(
-      drain(deepseekWriter({ baseURL: api.baseURL, key: 'k' })),
+      drain(openaiWriter({ baseURL: api.baseURL, key: 'k', model: 'm' })),
       (err: Error) =>
         err instanceof WriterError &&
         message.test(err.message) &&
@@ -252,10 +287,10 @@ test('a busy service is tried again, and other failures come with a message for 
   const cut = await chatApi(() => ({
     send: (write) => write(chunk({ content: '写到一半' }, 'insufficient_system_resource')),
   }))
-  await assert.rejects(drain(chatWriter({ baseURL: cut.baseURL, model: 'm' })), /very busy/)
+  await assert.rejects(drain(openaiWriter({ baseURL: cut.baseURL, model: 'm' })), /very busy/)
   const refused = await chatApi(() => ({ send: (write) => write(chunk({ content: '' }, 'content_filter')) }))
-  await assert.rejects(drain(chatWriter({ baseURL: refused.baseURL, model: 'm' })), /other words/)
-  await assert.rejects(drain(chatWriter({ baseURL: 'http://127.0.0.1:9', model: 'm' })), /cannot be reached/)
+  await assert.rejects(drain(openaiWriter({ baseURL: refused.baseURL, model: 'm' })), /other words/)
+  await assert.rejects(drain(openaiWriter({ baseURL: 'http://127.0.0.1:9', model: 'm' })), /cannot be reached/)
 })
 
 test('stopping also stops the model', async () => {
@@ -269,7 +304,7 @@ test('stopping also stops the model', async () => {
     }
   })
   const stop = new AbortController()
-  const it = chatWriter({ baseURL, model: 'm' })({
+  const it = openaiWriter({ baseURL, model: 'm' })({
     system: '',
     turns: [{ role: 'user', content: 'x' }],
     signal: stop.signal,
@@ -300,7 +335,7 @@ function weather() {
 }
 const call = (index: number, part: object) => chunk({ tool_calls: [{ index, ...part }] })
 
-test('a model of the chat format looks things up, and gets its thinking back with the answer', async () => {
+test('a model looks things up, and gets its thinking back with the answer', async () => {
   const bodies: any[] = []
   const { baseURL } = await chatApi((body, _r, times) => {
     bodies.push(body)
@@ -319,7 +354,7 @@ test('a model of the chat format looks things up, and gets its thinking back wit
     }
   })
   const { tool, asked } = weather()
-  const r = await drain(deepseekWriter({ baseURL, key: 'k' }), undefined, [tool])
+  const r = await drain(openaiWriter({ baseURL, key: 'k', model: 'm' }), undefined, [tool])
   assert.deepEqual(r, { out: ['我查一下。', '## 晴\n'], end: undefined })
   assert.deepEqual(asked, [{ city: '青岛' }, { city: '烟台' }])
   assert.deepEqual(bodies[0].tools, [
@@ -362,7 +397,7 @@ test('calls that make no sense are answered, and looking things up comes to an e
     }
   })
   const { tool, asked } = weather()
-  const r = await drain(chatWriter({ baseURL, model: 'm' }), undefined, [tool])
+  const r = await drain(openaiWriter({ baseURL, model: 'm' }), undefined, [tool])
   assert.deepEqual(r, { out: [], end: undefined })
   const answers = bodies
     .at(-1)
@@ -389,19 +424,21 @@ test('calls that make no sense are answered, and looking things up comes to an e
 test('a model without tools says so in words people understand', async () => {
   const api = await chatApi(() => ({ status: 400 }))
   await assert.rejects(
-    drain(chatWriter({ baseURL: api.baseURL, model: 'm' }), undefined, [weather().tool]),
+    drain(openaiWriter({ baseURL: api.baseURL, model: 'm' }), undefined, [weather().tool]),
     /model name/,
   ) // for some other reason
   const server = createServer((_q, r) =>
     r.writeHead(400).end('{"error":{"message":"registry/gemma:2b does not support tools"}}'),
   )
   await assert.rejects(
-    drain(chatWriter({ baseURL: `http://127.0.0.1:${await listen(server)}`, model: 'm' }), undefined, [weather().tool]),
+    drain(openaiWriter({ baseURL: `http://127.0.0.1:${await listen(server)}`, model: 'm' }), undefined, [
+      weather().tool,
+    ]),
     /cannot use tools/,
   )
 })
 
-test('Claude looks things up the same way', async () => {
+test('by the Anthropic protocol, a model looks things up the same way', async () => {
   const bodies: any[] = []
   const server = createServer(async (request, response) => {
     let raw = ''
@@ -459,7 +496,10 @@ test('Claude looks things up the same way', async () => {
     maxRetries: 0,
   })
   const { tool, asked } = weather()
-  assert.deepEqual(await drain(claudeWriter({ client }), undefined, [tool]), { out: ['## 晴\n'], end: undefined })
+  assert.deepEqual(await drain(anthropicWriter({ client, model: 'm' }), undefined, [tool]), {
+    out: ['## 晴\n'],
+    end: undefined,
+  })
   assert.deepEqual(asked, [{ city: '青岛' }])
   assert.deepEqual(bodies[0].tools, [
     { name: 'weather', description: 'the weather in a city', input_schema: tool.input },
@@ -787,8 +827,8 @@ test('what a page finds wrong reaches the model through a socket, unless there i
 
 test('messages come in the language asked for', async () => {
   const api = await chatApi(() => ({ status: 401 }))
-  await assert.rejects(drain(deepseekWriter({ ...api, language: 'zh-CN' })), /DeepSeek 的密钥不对/)
-  await assert.rejects(drain(chatWriter({ ...api, model: 'qwen', language: 'zh' })), /qwen 的密钥不对/)
+  for (const language of ['zh-CN', 'zh'])
+    await assert.rejects(drain(openaiWriter({ baseURL: api.baseURL, model: 'm', language })), /不接受这个密钥/)
 })
 
 test('pictures come with whom to name, and the same words are searched once', async () => {

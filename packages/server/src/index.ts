@@ -1,5 +1,5 @@
-export { type ChatOptions, chatWriter, type DeepSeekOptions, deepseekWriter } from './chat.ts'
-export { type ClaudeOptions, claudeWriter } from './claude.ts'
+export { type AnthropicOptions, anthropicWriter } from './anthropic.ts'
+export { type OpenAIOptions, openaiWriter } from './openai.ts'
 export { type FoundPicture, type OpenverseOptions, openversePictures, type PictureSearch } from './pictures.ts'
 export { type DeepSeekSearchOptions, deepseekSearch } from './search.ts'
 export { type SocketOptions, serveConversation } from './socket.ts'

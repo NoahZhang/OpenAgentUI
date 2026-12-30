@@ -1,17 +1,21 @@
 import { runTool, type Writer, WriterError } from '@openagentui/core'
-import { post, type Trouble } from './http.ts'
+import { post } from './http.ts'
 import { serviceWords } from './words.ts'
 
-export interface ChatOptions {
-  /** Where the service is: the address before /chat/completions. */
-  baseURL: string
+export interface OpenAIOptions {
+  /** The address of the service: the part before /chat/completions. That of OpenAI by default. */
+  baseURL?: string
+  /** What the service calls it. */
   model: string
   /** Leave out for a service that asks for none, such as one on your own machine. */
   key?: string
+  /**
+   * How much the model thinks before it writes, such as 'none', 'low' or 'high'. Less gets the
+   * first words on screen sooner. Not every service knows this, so nothing is sent if you leave it out.
+   */
+  effort?: string
   /** Sent along with every request, for whatever else this service knows: { temperature: 0.3 }. */
   extra?: Record<string, unknown>
-  /** What people call the service, for messages. */
-  service?: string
   /** Of the messages people get when something goes wrong. "en" by default. */
   language?: string
 }
@@ -19,21 +23,11 @@ export interface ChatOptions {
 /** After this many rounds of looking things up, it has to write. */
 const ROUNDS = 8
 
-/**
- * Writes with any service that speaks the chat-completions format: DeepSeek, Qwen, GLM,
- * and models served by vLLM or Ollama.
- */
-export function chatWriter(options: ChatOptions): Writer {
+/** Writes with any service that speaks the OpenAI protocol, by which everybody means chat completions. */
+export function openaiWriter(options: OpenAIOptions): Writer {
   const words = serviceWords(options.language)
-  const service = options.service ?? options.model
-  const trouble: Trouble = {
-    key: words.key(service),
-    balance: words.balance(service),
-    request: words.request,
-    busy: words.busy,
-    offline: words.offline,
-  }
-  const url = `${options.baseURL.replace(/\/+$/, '')}/chat/completions`
+  // People also copy the whole address.
+  const base = (options.baseURL || 'https://api.openai.com/v1').replace(/\/+$/, '').replace(/\/chat\/completions$/, '')
   return async function* ({ system, turns, signal, tools = [] }) {
     const messages: object[] = [{ role: 'system', content: system }, ...turns]
     const offer = tools.map((t) => ({
@@ -42,16 +36,17 @@ export function chatWriter(options: ChatOptions): Writer {
     }))
     for (let round = 0; ; round++) {
       const last = round >= ROUNDS
-      const response = await post(url, {
+      const response = await post(`${base}/chat/completions`, {
         key: options.key,
         body: {
           ...options.extra,
+          ...(options.effort ? { reasoning_effort: options.effort } : {}),
           model: options.model,
           messages,
           stream: true,
           ...(offer.length ? { tools: offer, ...(last ? { tool_choice: 'none' } : {}) } : {}),
         },
-        trouble,
+        trouble: words,
         signal,
       }).catch((err) => {
         const unable = offer.length > 0 && err instanceof WriterError && /^Error: 4\d\d .*tool/i.test(String(err.cause))
@@ -109,35 +104,6 @@ export function chatWriter(options: ChatOptions): Writer {
       )
     }
   }
-}
-
-export interface DeepSeekOptions {
-  /** deepseek-flash by default. */
-  model?: string
-  /** How much it thinks before it writes. 'none' gets the first words on screen soonest. */
-  effort?: 'none' | 'low' | 'high' | 'max'
-  /** Reads DEEPSEEK_API_KEY from the environment unless you pass your own. */
-  key?: string
-  /** Another address, for a DeepSeek model you serve yourself. */
-  baseURL?: string
-  /** Of the messages people get when something goes wrong. "en" by default. */
-  language?: string
-}
-
-/**
- * Writes with DeepSeek. The instructions are the same every time, and DeepSeek caches them by
- * itself. To let it search the web, give the conversation a `search`, see deepseekSearch().
- */
-export function deepseekWriter(options: DeepSeekOptions = {}): Writer {
-  return chatWriter({
-    baseURL: options.baseURL ?? 'https://api.deepseek.com',
-    model: options.model ?? 'deepseek-flash',
-    key: options.key ?? process.env.DEEPSEEK_API_KEY,
-    // Whoever serves the model themselves knows whether it takes this.
-    extra: options.effort || !options.baseURL ? { reasoning_effort: options.effort ?? 'low' } : {},
-    service: 'DeepSeek',
-    language: options.language,
-  })
 }
 
 /** Models served at home often put their thinking into the text, between <think> and </think>. */
