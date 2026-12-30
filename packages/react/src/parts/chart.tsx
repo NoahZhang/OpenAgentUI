@@ -3,7 +3,7 @@ import { GPTVis } from '@antv/gpt-vis'
 import type { FieldSpec } from '@openagentui/core'
 import { useEffect, useMemo, useRef } from 'react'
 import { openAround } from '../chart-around.ts'
-import { paletteOf, rgb } from '../chart-colors.ts'
+import { colorByName, paletteOf, rgb, SERIES, type Worn } from '../chart-colors.ts'
 import { numbersApart, type Pen } from '../chart-columns.ts'
 import { axesOf, type Cell, colorsOf, gridOf, nameIn, num, roomInGrid, rowsIn, text } from '../chart-grid.ts'
 import { keepOff, type Off, someOff } from '../chart-legend.ts'
@@ -673,7 +673,6 @@ function tighten(options: any, look: Look, size: Box, format: Format, drawing: D
   for (const axis of axes) if (axis.x && typeof axis.x === 'object') axis.x = { ...axis.x, labelTextAlign: align }
 }
 
-const SERIES = ['blue', 'orange', 'teal', 'brown', 'pink', 'green', 'purple', 'red']
 /** Whether a computed colour is a light one. `color-scheme` only says what a page could be. */
 const light = (color: string) => {
   const [r, g, b] = rgb(color)
@@ -692,11 +691,7 @@ function themeFrom(el: HTMLElement) {
     return getComputedStyle(probe).color
   }
   const [paper, ink] = [token('--color-background-card'), token('--color-text-primary')]
-  const palette = paletteOf(
-    SERIES.map((c) => token(`--color-data-categorical-${c}`)),
-    paper,
-    ink,
-  )
+  const palette = paletteOf(SERIES.map(token), paper, ink)
   const fontSize = Math.round(parseFloat(css.fontSize) * 0.86)
   // The library grows its letters, but not what goes with them. On a wall, lines were hairs and legends cut in half.
   const k = Math.max(1, fontSize / LETTERS)
@@ -737,7 +732,7 @@ type Look = ReturnType<typeof themeFrom>['tokens']
 /** Charts are drawn before they come into sight, at least this far from it, in the page and in boxes that scroll. */
 const AHEAD = '300px'
 
-export default function ChartBody(props: ChartProps & { off: Off }) {
+export default function ChartBody(props: ChartProps & { off: Off; worn: Worn }) {
   const box = useRef<HTMLDivElement>(null)
   const field = useField(props.$meta?.data)
   const format = useFormat()
@@ -781,7 +776,7 @@ export default function ChartBody(props: ChartProps & { off: Off }) {
     /** Whether the picture is behind, or not there yet. */
     let stale = true
     let size: string | undefined
-    const { off } = props // it is always the same
+    const { off, worn } = props // they are always the same
     const fail = (err: unknown) => {
       console.error('[openagentui] chart', err)
       const broken = chart
@@ -850,6 +845,7 @@ export default function ChartBody(props: ChartProps & { off: Off }) {
               if (filled || made?.length) sayHowAround(options, items, say.together)
             } else if (made?.length) sayHow(options, say.together, times && items)
             if (times) boxOnLines(options, levels)
+            if (!piles) colorByName(options, { type, data: points }, worn, look!.tokens.category10)
             keepOff(g2 as never, options, off)
             g2.options(options)
             g2.on('afterpaint', () => g2.getContext().views?.forEach((view) => numbersBeside(view.scale.y, format)))

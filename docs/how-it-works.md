@@ -61,7 +61,7 @@ The document works like one React component. When more of it arrives, when data 
 
 Every element listens for itself, so a change redraws only the element it is about. Functions never leave the sandbox. The page gets a number for each, and sends it back with the new value when somebody uses the control.
 
-When somebody drags or types faster than the program can be worked out, nothing piles up: for each control only the newest value waits, and what it shows is always what was entered last. Charts in sight are drawn first, the others when there is time.
+When somebody drags or types faster than the program can be worked out, nothing piles up: for each control only the newest value waits, and what it shows is always what was entered last. Charts in sight are drawn first, the others when there is time. A name keeps its colour in a chart, also when others overtake it or a filter takes them away, and what somebody has switched off in a legend stays off.
 
 ### 5. The next request changes it
 

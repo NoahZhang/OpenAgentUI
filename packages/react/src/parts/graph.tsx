@@ -1,7 +1,6 @@
 import type { Layout, LayoutKind } from '@openagentui/core/layout'
 import { layout, MOST_NODES } from '@openagentui/core/layout'
 import {
-  type CSSProperties,
   type PointerEvent,
   useCallback,
   useEffect,
@@ -11,6 +10,7 @@ import {
   useState,
   type WheelEvent,
 } from 'react'
+import { colorsFor, SERIES, type Worn } from '../chart-colors.ts'
 import { type PartExtras, useFormat, useWords } from '../context.ts'
 
 /** What belongs together, arranged by itself. The boxes are HTML, so text wraps and themes apply; the lines are SVG. */
@@ -55,8 +55,8 @@ interface View {
   y: number
 }
 
-export default function GraphBody(props: GraphProps) {
-  const { kind = 'layers', picked, onPick } = props
+export default function GraphBody(props: GraphProps & { worn: Worn }) {
+  const { kind = 'layers', picked, onPick, worn } = props
   const words = useWords()
   const format = useFormat()
   const box = useRef<HTMLDivElement>(null)
@@ -66,7 +66,11 @@ export default function GraphBody(props: GraphProps) {
   const [plan, setPlan] = useState<{ of: string; at: Layout; view: View; whole: boolean }>()
   const [view, setView] = useState<View>()
   const [over, setOver] = useState<string>()
-  const groups = [...new Set(nodes.map((n) => n.group).filter((g) => g !== undefined))]
+  const groups = useMemo(() => {
+    const names = [...new Set(nodes.map((n) => n.group).filter((g) => g !== undefined))]
+    const colors = colorsFor(names, worn, PALETTE)
+    return new Map(names.map((name, i) => [name, { background: colors[i] }]))
+  }, [nodes, worn])
 
   useLayoutEffect(() => {
     const el = box.current!
@@ -253,7 +257,7 @@ export default function GraphBody(props: GraphProps) {
             const inside = (
               <>
                 <span className="oaui-graph-name">
-                  {n.group !== undefined ? <i style={colour(groups.indexOf(n.group))} /> : null}
+                  {n.group !== undefined ? <i style={groups.get(n.group)} /> : null}
                   {n.label ?? n.id}
                 </span>
                 {n.value !== undefined ? <b className="oaui-num">{format.unit(n.value, n.unit)}</b> : null}
@@ -300,13 +304,13 @@ export default function GraphBody(props: GraphProps) {
           ) : null}
         </div>
       </div>
-      {groups.length > 1 || left ? (
+      {groups.size > 1 || left ? (
         <div className="oaui-graph-legend">
-          {groups.length > 1
-            ? groups.map((g, i) => (
-                <span key={g}>
-                  <i style={colour(i)} />
-                  {g}
+          {groups.size > 1
+            ? [...groups].map(([name, color]) => (
+                <span key={name}>
+                  <i style={color} />
+                  {name}
                 </span>
               ))
             : null}
@@ -317,10 +321,10 @@ export default function GraphBody(props: GraphProps) {
   )
 }
 
-const SERIES = ['blue', 'orange', 'teal', 'brown', 'pink', 'green', 'purple', 'red']
-const colour = (i: number): CSSProperties => ({
-  background: `var(--color-data-categorical-${SERIES[i % SERIES.length]})`,
-})
+/** The same as `paletteOf` makes for charts, only that here the style sheet can mix them. */
+const PALETTE = ['', '--color-background-card', '--color-text-primary'].flatMap((to) =>
+  SERIES.map((name) => (to ? `color-mix(in srgb, var(${name}) 60%, var(${to}))` : `var(${name})`)),
+)
 const rem = () => parseFloat(getComputedStyle(document.documentElement).fontSize)
 
 /** How tall `el` could be without making `around` any taller. With `el` out of the way for a moment, one can see it. */

@@ -2,6 +2,7 @@ import { Badge as AxBadge } from '@astryxdesign/core/Badge'
 import { ProgressBar } from '@astryxdesign/core/ProgressBar'
 import { Skeleton } from '@astryxdesign/core/Skeleton'
 import { type CSSProperties, lazy, type ReactNode, Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { Worn } from '../chart-colors.ts'
 import { colorsBetween, type Grid, gridOf, nameIn } from '../chart-grid.ts'
 import type { Off } from '../chart-legend.ts'
 import { anythingIn, howIn, withRoom } from '../chart-parts.ts'
@@ -135,8 +136,10 @@ export function Chart({ type = 'column', ...rest }: ChartProps & PartExtras) {
   // While new rows are on their way, the page below does not jump.
   const rows = useRef(0)
   if (grid) rows.current = grid.rows.length
-  // Nor does the legend forget what is switched off. The drawing is gone meanwhile, so it cannot remember that itself.
+  // Nor does the legend forget what is switched off, or a name its colour. The drawing is gone meanwhile, so it cannot
+  // remember that itself.
   const [off] = useState<Off>(() => ({ names: new Set() }))
+  const [worn] = useState<Worn>(() => new Map())
   // A scatter has two units, and says them on its axes.
   const measure = grid ? grid.value : typeof y === 'string' ? y : undefined
   const unit = type === 'scatter' ? undefined : (written ?? (measure && field(measure)?.unit))
@@ -172,7 +175,7 @@ export function Chart({ type = 'column', ...rest }: ChartProps & PartExtras) {
           <div className="oaui-problem">{words.noData}</div>
         ) : (
           <Suspense fallback={<Skeleton height="100%" />}>
-            <ChartBody {...rest} type={drawn.type} group={drawn.group} off={off} />
+            <ChartBody {...rest} type={drawn.type} group={drawn.group} off={off} worn={worn} />
             {drawn.low ? <div className="oaui-below">{words.asColumns}</div> : null}
           </Suspense>
         )}
@@ -188,6 +191,7 @@ export function Graph(props: GraphProps & PartExtras) {
   const words = useWords()
   const waiting = $pending?.includes('nodes') || $pending?.includes('links')
   const meta = $meta?.nodes ?? $meta?.links
+  const [worn] = useState<Worn>(() => new Map())
   return (
     <figure className="oaui-chart oaui-graph" data-height={props.height ?? 'md'}>
       {title || meta?.origin === 'literal' || pagesIn(meta).length ? (
@@ -204,7 +208,7 @@ export function Graph(props: GraphProps & PartExtras) {
         <div className="oaui-problem">{words.noData}</div>
       ) : (
         <Suspense fallback={<Skeleton height="12rem" />}>
-          <GraphBody {...props} />
+          <GraphBody {...props} worn={worn} />
         </Suspense>
       )}
     </figure>
