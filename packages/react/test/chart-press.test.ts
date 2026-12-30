@@ -5,7 +5,7 @@ import {
   boxInPlace,
   boxInside,
   boxOnColumns,
-  boxOnLevels,
+  boxOnLines,
   type Drawn,
   type Picture,
   pressedRow,
@@ -233,10 +233,59 @@ test('a line that was hit counts more than one that is closer to the place', () 
   // It rises steeply towards March: half way, its height is nearer to what the other line has in February.
   assert.equal(press(picture.shapes[0], picture, 30 + 108, 10 + 50), 2)
   assert.equal(press(plot, picture, 30 + 108, 10 + 50), 3)
+  // Also right below a dot of the other one.
+  assert.equal(press(picture.shapes[0], picture, 30 + 82, 10 + 62), 2)
   // A dot is a shape with a row of its own, and so is a note about one point.
   assert.equal(press(shape('point', picture.data[4]), picture, 30 + 82, 10 + 25), 4)
   const note = inPlot('element', { __data__: { seriesIndex: [0], points: [[140, 60]], data: picture.data[4] } })
   assert.equal(press(node('text', note), picture, 30 + 82, 10 + 25), 4)
+  // The one of a mean has no row.
+  assert.equal(press(shape('lineY', { value: 40 }), picture, 30 + 82, 10 + 25), 2)
+})
+
+test('whoever presses on an area means the one that lights up', () => {
+  // Both reach down to the bottom, and the second one lies on top.
+  const { data, shapes: edges } = lines()
+  const shapes = [...edges.map(({ __data__ }) => inPlot('element', { markType: 'area', __data__ })), ...edges]
+  const [first, second] = shapes
+  const picture = { data, shapes }
+  // Far below its own edge, and near the one of the other.
+  assert.equal(press(second, picture, 30 + 82, 10 + 90), 3)
+  assert.equal(press(first, picture, 30 + 82, 10 + 60), 2)
+  assert.equal(press(second, picture, 30 + 142, 10 + 70), 5)
+  assert.equal(press(edges[0], picture, 30 + 142, 10 + 70), 4, 'its edge belongs to it')
+  // With the box at the mouse comes a dot for each of them, also for one that is covered there.
+  for (const [x, y] of [
+    [140, 60],
+    [143, 64],
+    [140, 55],
+  ])
+    assert.equal(press(second, picture, 30 + x, 10 + y), 4, 'on the dot of the first one')
+  for (const [x, y] of [
+    [144, 64],
+    [140, 65.1],
+  ])
+    assert.equal(press(second, picture, 30 + x, 10 + y), 5, 'just beside it')
+})
+
+test('in a stack, a layer is meant everywhere between its edges', () => {
+  // The second one lies on the first. In March it is below zero, so it is drawn in two parts: one closes there, and the
+  // other one opens in February. Both do so without a row.
+  const made = ['3 月', '2 月'].map((time) => ({ time, group: '车站店', value: 0 }))
+  const data: Picture['data'] = [...lines().data, ...made]
+  const part = (seriesIndex: number[], heights: number[]) => {
+    const points = seriesIndex.map((at, i) => [60 * Number(data[at].time[0]) - 40, heights[i]])
+    return inPlot('element', { markType: 'area', __data__: { seriesIndex, points, data: data[seriesIndex[0]] } })
+  }
+  const [first, above, below] = [part([0, 2, 4], [30, 30, 30]), part([1, 3, 6], [10, 10, 30]), part([7, 5], [50, 90])]
+  const picture = { data, shapes: [first, above, below], stacked: true }
+  // Its lower edge is the one of the layer below, with the dot of that.
+  for (const y of [11, 20, 28, 30]) assert.equal(press(above, picture, 30 + 82, 10 + y), 3)
+  assert.equal(press(first, picture, 30 + 82, 10 + 31), 2)
+  // On the way from one part to the other, it is still the nearest day of the whole layer.
+  assert.equal(press(above, picture, 30 + 115, 10 + 21), 5)
+  assert.equal(press(below, picture, 30 + 105, 10 + 55), 3)
+  assert.equal(press(plot, picture, 30 + 105, 10 + 95), 2, 'where nothing is, the nearest')
 })
 
 test('a line that is only there for the box at the mouse is not meant', () => {
@@ -307,7 +356,7 @@ test('the box at the mouse looks for its place again once there is something in 
   assert.deepEqual(seen, ['without a transition', 'moved'])
 })
 
-test('the box is about lines that nobody sees, and what is seen stays as it was', () => {
+test('the box can be about lines that nobody sees, and what is seen stays as it was', () => {
   type Point = { time: string; value: number; group?: string }
   const number = (d: Point) => ({ name: d.group ?? d.time, value: `${d.value} T`, height: d.value })
   const line = {
@@ -325,7 +374,7 @@ test('the box is about lines that nobody sees, and what is seen stays as it was'
   ]
   const options: any = { children: [area, line, dots], interaction: { tooltip: { crosshairs: true }, other: true } }
   const levels = [{ time: '0', value: 3, level: '0 soft', place: -3 }]
-  boxOnLevels(options, levels)
+  boxOnLines(options, levels)
   const unseen = options.children.pop()
   // The engine tells marks apart by where they stand.
   assert.deepEqual(options.children, [area, { ...line, tooltip: false }, dots])
@@ -354,7 +403,7 @@ test('the box is about lines that nobody sees, and what is seen stays as it was'
   // Layers are stacked, also those that nobody sees. With notes, that is up to each mark. A note belongs to what is seen.
   const [stack, note] = [{ type: 'stackY', orderBy: () => 0 }, { type: () => {} }]
   const layers: any = { children: [{ ...line, transform: [stack, note] }] }
-  boxOnLevels(layers, levels)
+  boxOnLines(layers, levels)
   assert.deepEqual(layers.children[0].transform, [stack, note])
   assert.deepEqual(layers.children[1].transform, [stack])
 })
@@ -376,29 +425,70 @@ const foundAt = (offsetX: number, elements: Drawn[]): unknown[] =>
     startY: 0,
   }).selectedData.map((d: { title: unknown }) => d.title)
 
-test('the engine only asks the lines that nobody sees, and those answer beyond their ends', () => {
-  const line = (days: string, pointerEvents?: string) =>
-    inPlot('element', {
-      markType: 'line',
-      attributes: { pointerEvents },
-      __data__: { seriesX: [...days].map((day) => Number(day) / 4), seriesTitle: [...days] },
-      getBounds: () => box(0, 0, 0, 0),
-    })
-  // The first one ends on the second day. As it comes back, the engine also finds that on the right of it.
-  const unseen = [line('121', 'none'), line('12341', 'none')]
-  const seen = [line('12'), line('1234')]
-  assert.deepEqual([foundAt(48, seen), foundAt(52, seen)], [['2', '2'], ['2']])
-  assert.deepEqual([foundAt(48, unseen), foundAt(52, unseen), foundAt(70, unseen)], [['2', '2'], ['2', '2'], ['3']])
+/** A line through some days, each a quarter of the plot. */
+const through = (days: string, pointerEvents?: string) =>
+  inPlot('element', {
+    markType: 'line',
+    attributes: { pointerEvents },
+    __data__: {
+      seriesX: [...days].map((day) => Number(day) / 4),
+      seriesTitle: [...days],
+      seriesIndex: [...days].map(Number),
+      series: 'theirs',
+      points: [...days].map((day) => [25 * Number(day), 50]),
+    },
+    getBounds: () => box(0, 0, 0, 0),
+  })
+/** What the engine does once it has drawn. */
+const drawn = (options: any, shapes: Drawn[]) => {
+  const { type } = options.interaction.askLines
+  assert.ok(type.props.reapplyWhenUpdate, 'also after a press on the legend, when all lines are new')
+  type()({ container: { getElementsByClassName: () => shapes } })() // it may also leave
+}
 
+test('every line has its number in the box, also beyond its ends', () => {
+  const lines = [through('12'), through('123'), through('23')]
+  // The engine passes over a line as soon as the mouse is a little beyond its last day, or before its first one.
+  assert.deepEqual(
+    [24, 48, 52, 77].map((x) => foundAt(x, lines).join()),
+    ['', '2,2', '2,2', ''],
+  )
+  const options: any = { children: [{ type: 'line' }], interaction: { tooltip: { crosshairs: true }, other: true } }
+  const { children } = options
+  boxOnLines(options)
+  // A note lets the mouse through as well, but it has no places.
+  const note = inPlot('element', { attributes: { pointerEvents: 'none' }, __data__: { data: { value: 3 } } })
+  drawn(options, [...lines, note])
+  const all = ['1,1', '1,1', '2,2,2', '2,2,2', '3,3', '3,3']
+  const asked = () => [1, 30, 48, 52, 70, 99].map((x) => foundAt(x, lines).join())
+  assert.deepEqual(asked(), all)
+  // A press and the letters of a line go by what it really goes through.
+  const { seriesIndex, points, series } = lines[0].__data__
+  assert.deepEqual([seriesIndex, points.length, series], [[1, 2], 2, 'theirs'])
+  // If the engine has not drawn a line again, it is still right.
+  drawn(options, lines)
+  assert.deepEqual(asked(), all)
+  // Nothing else has changed. The order in the box is up to the library.
+  const { askLines, ...others } = options.interaction
+  assert.deepEqual(others, { tooltip: { crosshairs: true, crosshairsPointerEvents: 'none' }, other: true })
+  assert.equal(options.children, children)
+  // The library may have set nothing by itself.
+  const plain: any = {}
+  boxOnLines(plain)
+  assert.deepEqual(plain.interaction.tooltip, { crosshairsPointerEvents: 'none' })
+})
+
+test('if there are lines for the box alone, the engine asks no others', () => {
+  const seen = [through('12'), through('1234')]
+  const unseen = [through('13', 'none'), through('123', 'none')]
   const options: any = { children: [{ type: 'line', tooltip: { items: [() => ({})] } }] }
-  boxOnLevels(options, [])
-  const { type } = options.interaction.onlyUnseen
-  // The engine calls this when it has drawn, and again after a press on the legend, when all lines have their places again.
-  assert.ok(type.props.reapplyWhenUpdate)
-  const leave = type()({ container: { getElementsByClassName: () => [...seen, ...unseen, shape('point', {})] } })
-  assert.deepEqual(foundAt(52, [...seen, ...unseen]), ['2', '2'])
+  boxOnLines(options, [])
+  drawn(options, [...seen, ...unseen])
+  assert.deepEqual(foundAt(52, [...seen, ...unseen]), ['2'])
+  assert.deepEqual(foundAt(99, [...seen, ...unseen]), ['3', '3'])
   assert.deepEqual(foundAt(52, seen), [])
-  leave()
+  assert.deepEqual(seen[0].__data__.seriesIndex, [1, 2])
+  assert.equal(options.interaction.tooltip.crosshairsPointerEvents, 'none')
 })
 
 /** A box with a title, and lines that are 16 high with 4 between them. They are called a, b, c. */

@@ -622,11 +622,10 @@ test('for the box at the mouse, a curve comes with the highest numbers, the seco
   // From zero up, down, and up again to where it was. The engine says a number once that it finds twice.
   const data = loop(0, 5, 9, 7, 3, -4, -9, -7, -3, 4, 9)
   const { points, levels, ...soft } = pointsOf({ type: 'line', data, x: 'x', y: 'y', group: 'iron' }, nameOf, none)
-  // All of them end where they begin. Otherwise the engine finds nothing beside them.
   assert.deepEqual(levelsIn({ points, levels, ...soft }), {
-    '0 soft': ['-2:-9', '-1:-4', '0:3', '1:7', '2:9', '-2:-9'],
-    '1 soft': ['-1:-7', '0:0', '1:5', '2:9', '-1:-7'],
-    '2 soft': ['0:-3', '1:4', '0:-3'],
+    '0 soft': ['-2:-9', '-1:-4', '0:3', '1:7', '2:9'],
+    '1 soft': ['-1:-7', '0:0', '1:5', '2:9'],
+    '2 soft': ['0:-3', '1:4'],
   })
   // From top to bottom, as they lie in the picture.
   const zero = levels!.filter((d) => d.time === '0').sort((a, b) => Number(a.place) - Number(b.place))
@@ -644,9 +643,9 @@ test('for the box at the mouse, a curve comes with the highest numbers, the seco
   for (const type of ['line', 'area']) {
     const several = levelsIn(pointsOf({ type, ...all }, nameOf, none))
     assert.deepEqual(Object.keys(several), ['0 hard', '1 hard', '2 hard', '0 none', '0 soft', '1 soft', '2 soft'])
-    assert.deepEqual(several['0 none'], ['-2:20', '0:10', '2:10', '-2:20'])
-    assert.deepEqual(several['1 hard'], ['-1:-1.5', '0:0', '1:1', '2:2', '-1:-1.5'])
-    assert.deepEqual(several['1 soft'], ['-1:-7', '0:0', '1:5', '2:9', '-1:-7'])
+    assert.deepEqual(several['0 none'], ['-2:20', '0:10', '2:10'])
+    assert.deepEqual(several['1 hard'], ['-1:-1.5', '0:0', '1:1', '2:2'])
+    assert.deepEqual(several['1 soft'], ['-1:-7', '0:0', '1:5', '2:9'])
   }
   // Without a curve there is one number at each place, and the box finds it by itself.
   const usual = pointsOf({ type: 'line', ...all, data: line }, nameOf, none)
@@ -656,18 +655,23 @@ test('for the box at the mouse, a curve comes with the highest numbers, the seco
 })
 
 test('for the box at the mouse, a layer is one line again, without what is made up', () => {
-  const { levels, ...stack } = stackOf('1 tea 4, 1 coffee 6, 2 tea 5, 2 coffee -3, 3 coffee 8, 1 milk -1, 2 milk -2')
+  const text = '1 tea 4, 1 coffee 6, 2 tea 5, 2 coffee -3, 3 coffee 8, 1 milk -1, 2 milk -2, 3 milk 0'
+  const { levels, ...stack } = stackOf(text)
   assert.deepEqual(levelsIn({ levels, ...stack }), {
-    tea: ['1:4', '2:5', '1:4'],
-    coffee: ['1:6', '2:-3', '3:8', '1:6'],
-    milk: ['1:-1', '2:-2', '1:-1'],
+    tea: ['1:4', '2:5'],
+    coffee: ['1:6', '2:-3', '3:8'],
+    milk: ['1:-1', '2:-2', '3:0'],
   })
   assert.ok(levels!.every((d) => d.$row !== undefined))
-  // From top to bottom, as they lie in the picture.
+  // From top to bottom, as they lie in the picture. A layer that was below zero stays there when it has nothing.
   const on = (day: string) => levels!.filter((d) => d.time === day).sort((a, b) => Number(a.place) - Number(b.place))
   assert.deepEqual(
-    on('2').map((d) => d.group),
-    ['tea', 'milk', 'coffee'],
+    ['1', '2', '3'].map((day) => on(day).map((d) => d.group)),
+    [
+      ['coffee', 'tea', 'milk'],
+      ['tea', 'milk', 'coffee'],
+      ['coffee', 'milk'],
+    ],
   )
   // Where all of it is drawn from the rows, the box finds them by itself.
   assert.equal(stackOf('1 tea 4, 1 coffee 6, 2 tea 5, 2 coffee 3').levels, undefined)

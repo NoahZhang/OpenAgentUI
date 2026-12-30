@@ -17,7 +17,7 @@ import {
   boxInPlace,
   boxInside,
   boxOnColumns,
-  boxOnLevels,
+  boxOnLines,
   type Drawn,
   type Press,
   pressedRow,
@@ -66,6 +66,7 @@ type Row = Record<string, unknown>
 interface Drawing {
   type: string
   annotations?: { type: string }[]
+  stack?: boolean
   made?: Row[]
   times?: string[]
   layers?: string[]
@@ -827,7 +828,7 @@ export default function ChartBody(props: ChartProps & { off: Off }) {
               if (filled) openAround(options, data)
               if (filled || made?.length) sayHowAround(options, items, say.together)
             } else if (made?.length) sayHow(options, say.together, times && items)
-            if (levels) boxOnLevels(options, levels)
+            if (times) boxOnLines(options, levels)
             keepOff(g2 as never, options, off)
             g2.options(options)
             g2.on('afterpaint', () => g2.getContext().views?.forEach((view) => numbersBeside(view.scale.y, format)))
@@ -836,10 +837,10 @@ export default function ChartBody(props: ChartProps & { off: Off }) {
               const { tooltipElement } = g2.getContainer() as any
               boxInPlace(tooltipElement, placed)
               boxInside(tooltipElement, { width, height }, e, () => {
-                // Lines and areas have a crosshair between them and the mouse, so that no press hits one of them.
-                const crossed = type === 'line' || type === 'area'
-                const plot = selectPlotArea(g2.getContext().canvas!.getRoot()) as unknown as Drawn
-                const row = rowAt({ target: crossed ? plot : e.target, offsetX: e.offset.x, offsetY: e.offset.y })
+                const { x, y } = e.offset
+                // When the mouse comes in, the engine speaks of the whole plot, and not of what is under the mouse.
+                const target = g2.getContext().canvas!.document.elementFromPointSync(x, y) as unknown as Drawn
+                const row = rowAt({ target, offsetX: x, offsetY: y })
                 return points.find((d) => d.$row === row)
               })
             })
@@ -857,7 +858,7 @@ export default function ChartBody(props: ChartProps & { off: Off }) {
             const rowAt = (e: Press) => {
               const { document } = g2.getContext().canvas!
               const [shapes, letters] = ['element', 'label'].map((c) => document.getElementsByClassName(c) as Drawn[])
-              return pressedRow(e, { data: points, corners, shapes, letters })
+              return pressedRow(e, { data: points, corners, shapes, letters, stacked: !!drawing.stack })
             }
             // Every press arrives here, whatever it hit.
             g2.on('plot:click', (e: Press) => pick.current(rowAt(e)))

@@ -204,33 +204,25 @@ function stackOf(points: readonly Part[], times: readonly string[]): Pick<Lines,
 }
 
 /**
- * The layers of a stack as lines for the box at the mouse alone, without what is made up. Each comes back to where it began,
- * because the engine does not ask a line beyond its ends, unless both are at the same place. The second time there is nothing
- * of it, right after the first one in the order of the library, and so at the same height.
+ * The layers of a stack as lines for the box at the mouse alone, without what is made up. They go from top to bottom: the last
+ * layer is the highest one, and also the first one below zero.
  */
 const layersOf = (points: readonly Part[], layers: readonly string[]): Row[] =>
-  seriesOf(points).flatMap((line) => {
-    const height = layers.indexOf(String(line[0].group))
-    const low = (d: Row) => Number(d.thick) < 0
-    // From top to bottom. The last layer is the highest one, and also the first one below zero.
-    const all = line.map((d) => ({ ...d, level: d.group, place: (low(d) ? layers.length : 0) - height }))
-    const [first, ...others] = all
-    return low(first)
-      ? [{ ...first, thick: -Number.MIN_VALUE }, ...others, first]
-      : [first, ...others, { ...first, thick: 0 }]
+  points.map((d) => {
+    const below = Number(d.thick) < 0 ? layers.length : 0
+    return { ...d, level: d.group, place: below - layers.indexOf(String(d.group)) }
   })
 
 /**
  * A curve that runs back has several numbers at one time, and the box at the mouse is to list them all. These are lines for
- * that box alone: one with the highest number at every time, one with the second one, and so on. They come back as well.
+ * that box alone: one with the highest number at every time, one with the second one, and so on.
  */
 const levelsOf = (points: readonly Part[], along: (a: Part, b: Part) => number): Row[] =>
   seriesOf(points).flatMap((line) => {
-    const levels: Row[][] = []
     line.sort((a, b) => along(a, b) || b.value - a.value)
-    for (const place of seriesOf(line, 'time'))
-      for (const [i, d] of place.entries()) (levels[i] ??= []).push({ ...d, level: `${i} ${d.group}`, place: -d.value })
-    return levels.flatMap((level) => [...level, level[0]])
+    return seriesOf(line, 'time').flatMap((place) =>
+      place.map((d, i) => ({ ...d, level: `${i} ${d.group}`, place: -d.value })),
+    )
   })
 
 /**
