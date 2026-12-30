@@ -182,7 +182,8 @@ export function endsBeside(options: any, about: Ends, size: Box, letter: number,
     const counts = columns.map(({ labels }) => labels.length)
     const long = beside > 0 && wide(String(times[end])) / 2 > away
     const x = size.width - margin + away
-    if (legendGoes(counts, legendRows(names, size.width, letter, wide), { x, height: size.height, long }, letter)) {
+    const { rows } = legendRows(names, size.width, letter, wide)
+    if (legendGoes(counts, rows, { x, height: size.height, long }, letter)) {
       for (const part of legends) part.legend = false
       margin = Math.max(margin, marginFor(end, widest))
     }

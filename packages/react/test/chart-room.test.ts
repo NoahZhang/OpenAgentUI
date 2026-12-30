@@ -1,12 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { funnelRoom, LINE, legendRows, radarRoom, ringRoom, type Stage, TO_SLICE, tileName } from '../src/chart-room.ts'
+import { ruler } from './draw.ts'
 
 type Words = { text: string; left: number; right: number; top: number; bottom: number }
-
-/** Chinese letters are as wide as they are high, others about half of that, and a 1 is narrow. */
-const ruler = (letter: number) => (line: string) =>
-  [...line].reduce((sum, c) => sum + letter * (/[\u2e80-\uffef]/.test(c) ? 1 : /[a-z02-9]/i.test(c) ? 0.56 : 0.35), 0)
 
 const over = (a: Words, b: Words) =>
   Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1
@@ -52,16 +49,42 @@ function namesOf(
 
 test('a name in a legend goes to the next row when it has no room beside the others', () => {
   const wide = (line: string) => 6 * line.length
-  const rows = (names: string[], width: number, letter = 12) => legendRows(names, width, letter, wide)
-  // The marker and the air beside it are 20, and between two names are 22.
-  assert.deepEqual(rows(['Rome', 'Oslo'], 200), [44 + 22 + 44])
-  assert.deepEqual([rows(['Rome', 'Oslo'], 110).length, rows(['Rome', 'Oslo'], 109)], [1, [44, 44]])
-  assert.deepEqual(rows(['Rome', 'Oslo', 'Lima'], 120), [110, 44])
-  // One that is too long for any row has one of its own.
-  assert.deepEqual(rows(['A very long name', 'Rome'], 60), [116, 44])
+  const rows = (names: string[], width: number, letter = 12) =>
+    legendRows(names, width, letter, wide).rows.map((row) => Math.round(row * 10) / 10)
+  // The marker and the air beside it are 18.9, a tenth of a pixel comes with every letter, and between two names are 22.
+  const four = 18.9 + 24.4
+  assert.deepEqual(rows(['Rome', 'Oslo'], 200), [four + 22 + four])
+  assert.deepEqual([rows(['Rome', 'Oslo'], 110).length, rows(['Rome', 'Oslo'], 109)], [1, [four, four]])
+  assert.deepEqual(rows(['Rome', 'Oslo', 'Lima'], 120), [108.6, four])
   assert.deepEqual(rows([], 200), [0])
   // With larger letters, markers and gaps grow too.
-  assert.deepEqual(rows(['Rome', 'Oslo'], 200, 26), [30 + 24 + 44 + 30 + 24])
+  assert.deepEqual(rows(['Rome', 'Oslo'], 200, 26), [28.9 + 24.4 + 44 + 28.9 + 24.4])
+  // One that is too long for any row has one of its own, and ends where the row does.
+  const { names, rows: cut } = legendRows(['A very long name', 'Rome'], 80, 12, wide)
+  assert.deepEqual(names, ['A very l…', 'Rome'])
+  assert.deepEqual(cut, [79, four])
+})
+
+test('a legend with several pages has room for its arrows', () => {
+  const at = (count: number, letter: number) => {
+    const names = Array.from({ length: count }, (_, i) => `Line ${i + 1}`)
+    const [width, wide] = [30 * letter, ruler(letter)]
+    const { rows, width: taken, over } = legendRows(names, width, letter, wide)
+    const pages = Math.ceil(rows.length / 3)
+    // The library leaves 55 pixels for the arrows. Nobody needs those when all names are there at once.
+    assert.equal(taken - Math.max(...rows), pages > 1 ? 55 + over : 0)
+    const number = (wide(pages > 9 ? '88/88' : '8/8') * 11) / letter
+    const arrows = (9.5 + 9 + 4 + number + 4 + 9) * Math.max(1, letter / 13)
+    const where = `${count} names with letters of ${letter}, on ${pages} pages`
+    assert.ok(taken <= width, `${where}, take ${taken} of ${width}`)
+    assert.ok(pages === 1 || arrows <= 55 + over, `${where}: ${over} are not enough`)
+    return over
+  }
+  // The number is longer from the tenth page on, and leaving it more room may be what brings a tenth page.
+  for (const letter of [12, 24]) for (let count = 2; count < 160; count++) at(count, letter)
+  assert.deepEqual([at(5, 12), at(40, 12), at(5, 24), at(5, 39)], [0, 0, 0, 0])
+  const [ten, large, both] = [at(150, 12), at(40, 24), at(150, 24)]
+  assert.ok(0 < ten && ten < 15 && 30 < large && large < both, `${ten}, ${large} and ${both}`)
 })
 
 /** Where the names of a pie go, after checking that every one has room there, whatever its share is. */
@@ -100,9 +123,13 @@ function pie(names: string[], width: number, height: number, letter = 12, onlyLe
     return rows
   }
   const most = Math.floor((down + 8) / (Math.round(letter * LINE) + 8))
-  // Two arrows and a number take 55 pixels where there are several pages.
+  // Where there are several pages, the library leaves 55 pixels for two arrows and a number. Large ones may need more.
   const whole = fill(across)
-  const rows = whole.length > most ? fill(across - 55) : whole
+  const rows = whole.length > most ? fill(across - 55 - legend.over) : whole
+  // Beside the ring, the arrows are above and below the number.
+  const said = (wide(rows.length > 9 * most ? '88/88' : '8/8') * 11) / letter
+  const pager = (9.5 + said + (beside ? 0 : 2 * (9 + 4))) * Math.max(1, letter / 13)
+  assert.ok(whole.length <= most || pager <= 55 + legend.over, `${where}: the arrows run out at the side`)
   legend.names.forEach((name, i) => {
     assert.ok(
       marker + longest(name) + name.length / 10 <= legend.items[i],
@@ -187,6 +214,13 @@ test('all names of a pie are there at once, closer to each other if need be', ()
   assert.deepEqual([rows(420, 240), rows(300, 240), rows(260, 240), rows(260, 136)], [3, 4, 5, 3])
   const apart = [260, 300].map((width) => legend(SHORT.slice(0, 5), width, 240).between)
   assert.deepEqual([...apart, legend(SHORT.slice(0, 5), 650, 520, 26).between], [11, 22, 44])
+})
+
+test('large arrows beside a ring do not make it smaller', () => {
+  const lines = Array.from({ length: 20 }, (_, i) => `第${i + 1}号线`)
+  const { place, ring, pages } = pie(lines, 624, 480, 24, true)
+  // They are above each other there. Side by side they need 42 pixels more, and the names went below a ring of 232.
+  assert.deepEqual([place, Math.round(ring), pages], ['beside', 342, 2])
 })
 
 test('a name in the legend of a pie that is too long gives way to its share', () => {

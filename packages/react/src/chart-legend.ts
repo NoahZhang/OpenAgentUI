@@ -1,7 +1,74 @@
 /**
- * What somebody has switched off in the legend stays off when the data change, the size or the colours. The library begins
- * every drawing with a new chart, and so with everything in it.
+ * The legend of a chart. Its names and the arrows to its other pages get their room, also with large letters. And what
+ * somebody has switched off in it stays off when the data change, the size or the colours: the library begins every drawing
+ * with a new chart, and so with everything in it.
  */
+import { APART, type Box, legendRows, PAGER, type RingRoom, ROWS, type Ruler, scaleOf } from './chart-room.ts'
+
+interface Letters {
+  fontSize: number
+  fontFamily: string
+}
+
+/**
+ * The arrows to the other pages, and the number between them, grow with the letters. No theme gets that far. The library
+ * puts them side by side, but above each other when the legend stands beside the picture.
+ */
+function pagerFor({ fontSize, fontFamily }: Letters, stacked = false) {
+  const k = scaleOf(fontSize)
+  const { arrow, number, between, away } = PAGER
+  return {
+    navButtonSize: arrow * k,
+    navPageNumFontSize: number * k,
+    navPageNumFontFamily: fontFamily,
+    navControllerPadding: between * k,
+    navControllerSpacing: (stacked ? away : away + arrow / 2) * k, // an arrow comes first, and has its middle there
+  }
+}
+
+/**
+ * A legend above a picture of this width: what the library has to know, how many rows it has at once, and how much of the
+ * width it takes. The library makes a legend as wide as the widest of its rows, but forgets the last one. If that is even
+ * wider, some names move to another page, though there is room for all. So here it gets the whole width.
+ */
+export function legendAbove(names: readonly string[], width: number, look: Letters, wide: Ruler) {
+  const { rows, names: cut, width: taken, over } = legendRows(names, width, look.fontSize, wide)
+  const said = new Map(names.map((name, i) => [name, cut[i]]))
+  const color = {
+    ...pagerFor(look),
+    labelFormatter: (name: string) => said.get(name) ?? name,
+    width: width - over,
+    // It counts the rows with this one, and there also the last name of a row has a distance behind it.
+    length: width + APART * scaleOf(look.fontSize),
+  }
+  return { color, rows: Math.min(rows.length, ROWS), width: taken }
+}
+
+/**
+ * The legend of a ring, below it or beside it. `said` has the share behind each name. The library puts names and arrows in the
+ * middle together, but it does not know how much width large arrows take from the names.
+ */
+export function legendOfRing(
+  { position, size, over, away, items, between }: NonNullable<RingRoom['legend']>,
+  said: ReadonlyMap<string, string>,
+  box: Box,
+  look: Letters,
+) {
+  const beside = position === 'right'
+  return {
+    ...pagerFor(look, beside),
+    position,
+    itemMarker: 'square',
+    layout: { justifyContent: 'center' },
+    labelFormatter: (name: string) => said.get(name) ?? name,
+    itemWidth: (_: unknown, i: number) => items[i],
+    colPadding: between,
+    size,
+    crossPadding: away,
+    width: (beside ? size : box.width) - over,
+    height: beside ? box.height : size, // beside the ring it may be a little higher than that
+  }
+}
 
 /** What is switched off in the legend of one chart, from one drawing to the next. */
 export interface Off {

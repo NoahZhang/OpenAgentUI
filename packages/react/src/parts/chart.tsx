@@ -6,7 +6,7 @@ import { openAround } from '../chart-around.ts'
 import { colorByName, paletteOf, rgb, SERIES, type Worn } from '../chart-colors.ts'
 import { numbersApart, type Pen } from '../chart-columns.ts'
 import { axesOf, type Cell, colorsOf, gridOf, nameIn, num, roomInGrid, rowsIn, text } from '../chart-grid.ts'
-import { keepOff, type Off, someOff } from '../chart-legend.ts'
+import { keepOff, legendAbove, legendOfRing, type Off, someOff } from '../chart-legend.ts'
 import { endsBeside, noteOnLayer, notesOnLines } from '../chart-line-notes.ts'
 import { type Bottom, type Names, namesBelow } from '../chart-names.ts'
 import { notesApart } from '../chart-notes.ts'
@@ -29,8 +29,6 @@ import {
   funnelRoom,
   LETTERS,
   LINE,
-  legendRows,
-  ROWS,
   type Ruler,
   radarRoom,
   ringRoom,
@@ -200,6 +198,17 @@ function penFor(look: Look): Pen {
   }
 }
 
+/** The names in the legend above a plot get the whole width that there is. */
+function aboveThePlot(options: any, look: Look, width: number) {
+  const parts: any[] = [options, ...(options.children ?? [])]
+  const legends = parts.filter((part) => part.legend?.color)
+  const mark = parts.find((part) => typeof part.encode?.color === 'string' && Array.isArray(part.data))
+  if (!legends.length || !mark) return
+  const names = [...new Set<string>(mark.data.map((d: Row) => String(d[mark.encode.color])))].filter(Boolean)
+  const { color } = legendAbove(names, width, look, ruler(look))
+  for (const part of legends) part.legend = { ...part.legend, color: { ...part.legend.color, ...color } }
+}
+
 /**
  * Names sit around a ring. The library makes the ring as large as its box and then pushes the names
  * back over their own lines, so measure them first and leave them the room. Where there is none, or something is switched
@@ -241,19 +250,7 @@ function roomForNames(options: any, ring: any, look: Look, size: Box, off: Off) 
   }
   ring.labels = []
   const said = new Map(names.map((name, i) => [name, `${legend.names[i]} ${shares.get(name)}`]))
-  const color = {
-    position: legend.position,
-    itemMarker: 'square',
-    layout: { justifyContent: 'center' },
-    labelFormatter: (name: string) => said.get(name) ?? name,
-    itemWidth: (_: unknown, i: number) => legend.items[i],
-    colPadding: legend.between,
-    size: legend.size,
-    crossPadding: legend.away,
-    // Beside the ring it may be a little higher than that. The arrows for its pages always lie side by side.
-    length: legend.position === 'right' ? size.height : size.width,
-    navOrientation: 'horizontal',
-  }
+  const color = legendOfRing(legend, said, size, look)
   for (const part of [options, ring]) part.legend = { color }
 }
 
@@ -268,11 +265,14 @@ function aroundRadar(options: any, look: Look, size: Box, format: Format) {
   if (!names.length || !mark.axis) return
   const legend = { width: 0, height: 0 }
   if (mark.legend?.color) {
-    const groups = new Set<string>(mark.data.map((d: Row) => String(d.group)))
-    const rows = legendRows(groups, size.width, look.fontSize, ruler(look))
-    legend.width = Math.max(...rows)
-    legend.height = Math.min(rows.length, ROWS) * look.fontSize * 1.9
-    mark.legend = { ...mark.legend, color: { ...mark.legend.color, size: legend.height, crossPadding: 0 } }
+    const groups = [...new Set<string>(mark.data.map((d: Row) => String(d.group)))]
+    const { color, rows, width } = legendAbove(groups, size.width, look, ruler(look))
+    legend.width = width
+    legend.height = rows * look.fontSize * 1.9
+    mark.legend = {
+      ...mark.legend,
+      color: { ...mark.legend.color, ...color, size: legend.height, crossPadding: 0 },
+    }
   }
   const room = radarRoom(names, legend, size, look.fontSize, ruler(look, 500))
   Object.assign(options, {
@@ -563,6 +563,8 @@ function dotsAlone(options: any, points: readonly Row[], look: Look) {
   options.children = [...marks, dots] // the engine would mix up marks that change places
 }
 
+const hasAxes = (type: string) => ['column', 'bar', 'line', 'area', 'scatter'].includes(type)
+
 /** Small corrections to how the library lays charts out. A single mark sits in `children`, a view holds its own axes. */
 function tighten(options: any, look: Look, size: Box, format: Format, drawing: Drawing, off: Off) {
   const { type, annotations, times = [], layers } = drawing
@@ -619,7 +621,7 @@ function tighten(options: any, look: Look, size: Box, format: Format, drawing: D
     )
     notesApart(options, size, look.fontSize, said)
   }
-  if (!['column', 'bar', 'line', 'area', 'scatter'].includes(type)) return
+  if (!hasAxes(type)) return
   // The box around the chart already leaves room; the library would add its own on top.
   Object.assign(options, {
     marginTop: Math.max(8, look.fontSize / 2), // half of the highest number along the axis stands above it
@@ -846,6 +848,7 @@ export default function ChartBody(props: ChartProps & { off: Off; worn: Worn }) 
             } else if (made?.length) sayHow(options, say.together, times && items)
             if (times) boxOnLines(options, levels)
             if (!piles) colorByName(options, { type, data: points }, worn, look!.tokens.category10)
+            if (hasAxes(type)) aboveThePlot(options, look!.tokens, width - options.marginLeft)
             keepOff(g2 as never, options, off)
             g2.options(options)
             g2.on('afterpaint', () => g2.getContext().views?.forEach((view) => numbersBeside(view.scale.y, format)))

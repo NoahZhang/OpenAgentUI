@@ -25,13 +25,36 @@ export const LETTERS = 13
 export const ROWS = 3
 
 /** How much larger marks and distances are next to large letters. */
-const scaleOf = (letter: number) => Math.max(1, letter / LETTERS)
+export const scaleOf = (letter: number) => Math.max(1, letter / LETTERS)
 
 /** From one name in a legend to the next one, for letters of a usual size. */
-const APART = 22
+export const APART = 22
 
-/** A name in a legend, with its marker. */
-const itemWidth = (name: string, letter: number, wide: Ruler) => 10 * scaleOf(letter) + 10 + wide(name)
+/** The library puts a tenth of a pixel between two letters of a legend. */
+const spaced = (wide: Ruler) => (line: string) => wide(line) + line.length / 10
+
+/** A name in a legend with its marker, exactly as wide as the library draws it. */
+const itemWidth = (name: string, letter: number, wide: Ruler) => 10 * scaleOf(letter) + 8.9 + spaced(wide)(name)
+
+/**
+ * Beside a legend with several pages are an arrow, the number of the page and another arrow. That is how large they are for
+ * letters of a usual size, how far from each other, and how far from the names.
+ */
+export const PAGER = { arrow: 9, number: 11, between: 4, away: 9.5 }
+/** The library keeps so much free for all of that, however large it is. */
+const KEPT = 55
+
+/** The widest digit. Numbers that change get the room of the widest one, or everything beside them would move. */
+const digitOf = (wide: Ruler) => [...'0123456789'].sort((a, b) => wide(b) - wide(a))[0]
+
+/** How much more room than that the arrows and the number take, side by side or above each other. */
+function pagerOver(pages: number, letter: number, wide: Ruler, stacked = false): number {
+  const { arrow, number, between, away } = PAGER
+  const last = digitOf(wide).repeat(String(pages).length)
+  const said = wide(`${last}/${last}`) * (number / letter)
+  const arrows = stacked ? 0 : 2 * (arrow + between)
+  return Math.max(0, Math.ceil((away + arrows + said) * scaleOf(letter) + 1) - KEPT)
+}
 
 /** How wide the rows are. An item goes to the next one when it has no room beside the others. */
 function inRows(items: readonly number[], width: number, between: number): number[] {
@@ -44,10 +67,43 @@ function inRows(items: readonly number[], width: number, between: number): numbe
   return rows
 }
 
-/** How wide the rows of a legend are. */
-export function legendRows(names: Iterable<string>, width: number, letter: number, wide: Ruler): number[] {
-  const items = Array.from(names, (name) => itemWidth(name, letter, wide))
-  return inRows(items, width, APART * scaleOf(letter))
+/** Names in rows, and on pages with so many rows each. With more than one page, the names leave the arrows their room. */
+function onPages(items: readonly number[], width: number, between: number, most: number, letter: number, wide: Ruler) {
+  let [pages, over, room] = [1, 0, width]
+  for (;;) {
+    const within = items.map((item) => Math.min(item, room))
+    const rows = inRows(within, room, between)
+    const now = Math.ceil(rows.length / most)
+    if (now <= pages) return { items: within, rows, pages, over, room }
+    // With less room there may be even more pages, and then the number takes more.
+    pages = now
+    over = pagerOver(pages, letter, wide)
+    room = Math.max(0, width - KEPT - over)
+  }
+}
+
+export interface LegendRows {
+  /** How wide each row is, also on further pages. */
+  rows: number[]
+  /** The names, as much of them as there is room for. */
+  names: string[]
+  /** How wide all of it is, with the arrows if there are several pages. */
+  width: number
+  /** How much more room these take than the library leaves them. */
+  over: number
+}
+
+/** A legend above a picture. */
+export function legendRows(names: readonly string[], width: number, letter: number, wide: Ruler): LegendRows {
+  const items = names.map((name) => itemWidth(name, letter, wide))
+  // One pixel less, or a tiny error in their sum is enough for another row.
+  const { rows, pages, over, room } = onPages(items, width - 1, APART * scaleOf(letter), ROWS, letter, wide)
+  return {
+    rows,
+    names: names.map((name) => cut(name, room - itemWidth('', letter, wide), spaced(wide))),
+    width: Math.max(...rows) + (pages > 1 ? KEPT + over : 0),
+    over,
+  }
 }
 
 /** On two lines, broken at the space nearest to the middle, or right there when it has none. */
@@ -71,8 +127,6 @@ export function cut(line: string, room: number, wide: Ruler): string {
 export const TO_SLICE = [6, 6, 4]
 /** What stays free at the edges of a picture with a legend, between the two, and between the rows of the legend. */
 const [EDGES, BESIDE, BETWEEN] = [4, 12, 8]
-/** Two arrows and the number of the page, beside a legend that has several of them. */
-const PAGES = 55
 /** Without half of the box, or almost, a ring is hard to read. */
 const LEAST = 0.45
 
@@ -81,10 +135,14 @@ export interface RingRoom {
   free: { top: number; right: number; bottom: number; left: number }
   /** How high each of the names is, if they stand around it. */
   line?: number
-  /** If not, they are in a legend: how large it is, how far from the ring, how wide its items are, and how far apart. */
+  /**
+   * If not, they are in a legend: how large it is, how much more the arrows take if it has several pages, how far it is from
+   * the ring, how wide its items are, and how far apart.
+   */
   legend?: {
     position: 'bottom' | 'right'
     size: number
+    over: number
     away: number
     items: number[]
     between: number
@@ -103,7 +161,7 @@ export function ringRoom(
   wide: Ruler,
   onlyLegend = false,
 ): RingRoom {
-  const [digit] = [...'0123456789'].sort((a, b) => wide(b) - wide(a))
+  const digit = digitOf(wide)
   const share = ` ${digit}${digit}.${digit}%`
   const small = Math.min(box.width, box.height)
   const legends = legendsOf(names, share, box, letter, wide)
@@ -129,9 +187,9 @@ export function ringRoom(
 
 /** A legend below the ring, and those beside it with one column, two columns, and so on. */
 function legendsOf(names: readonly string[], share: string, box: Box, letter: number, wide: Ruler) {
-  // The library puts a tenth of a pixel between two letters of a legend.
-  const spaced = (line: string) => wide(line) + line.length / 10
-  const items = names.map((name) => itemWidth(name + share, letter, spaced))
+  // The library cuts a name that has only just enough room.
+  const itemOf = (name: string) => itemWidth(name + share, letter, wide) + 1.1
+  const items = names.map(itemOf)
   // Most shares are shorter than their room, so the names can be closer to each other where that saves a row.
   const [far, close] = [1, 0.5].map((part) => APART * scaleOf(letter) * part)
   const width = box.width - 1 // or a tiny error in their sum is enough for another row
@@ -140,21 +198,21 @@ function legendsOf(names: readonly string[], share: string, box: Box, letter: nu
   const row = Math.round(letter * LINE) + BETWEEN
   const least = LEAST * Math.min(box.width, box.height)
   const most = Math.max(ROWS, Math.floor((box.height - EDGES - least - BESIDE + BETWEEN) / row))
-  const height = Math.min(rowsAt(between), most) * row - BETWEEN
-  const room = width - (rowsAt(between) > most ? PAGES : 0)
-  const cutItems = items.map((item) => Math.min(item, room))
+  const inside = onPages(items, width, between, most, letter, wide)
+  const height = Math.min(inside.rows.length, most) * row - BETWEEN
   const below = {
     ring: Math.min(box.width, box.height - EDGES - BESIDE - height),
-    pages: Math.ceil(inRows(cutItems, room, between).length / most),
+    pages: inside.pages,
     free: { top: EDGES, right: 0, bottom: BESIDE + height, left: 0 },
     legend: {
       position: 'bottom' as const,
       size: height,
+      over: inside.over,
       away: BESIDE,
-      items: cutItems,
+      items: inside.items,
       between,
       // Rather half a name than one without its share.
-      names: names.map((name) => cut(name, room - itemWidth(share, letter, spaced), spaced)),
+      names: names.map((name) => cut(name, inside.room - itemOf(''), spaced(wide))),
     },
   }
 
@@ -164,7 +222,8 @@ function legendsOf(names: readonly string[], share: string, box: Box, letter: nu
     const columns = i + 1
     const pages = Math.ceil(names.length / (columns * rows))
     const widths = Array.from({ length: columns }, (_, at) => Math.max(...items.filter((_, i) => i % columns === at)))
-    const size = widths.reduce((a, b) => a + b) + i * close + 1 + (pages > 1 ? PAGES : 0)
+    const over = pages > 1 ? pagerOver(pages, letter, wide, true) : 0
+    const size = widths.reduce((a, b) => a + b) + i * close + 1 + (pages > 1 ? KEPT + over : 0)
     const away = 2 * BESIDE
     const ring = Math.min(box.height - 2 * EDGES, box.width - 2 * EDGES - away - size)
     const [left, top] = [(box.width - ring - away - size) / 2, (box.height - ring) / 2]
@@ -175,6 +234,7 @@ function legendsOf(names: readonly string[], share: string, box: Box, letter: nu
       legend: {
         position: 'right' as const,
         size,
+        over,
         away,
         items: items.map((_, i) => widths[i % columns]),
         between: close,
