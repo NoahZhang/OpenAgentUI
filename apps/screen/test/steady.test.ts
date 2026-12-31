@@ -165,3 +165,15 @@ test('another app, or nothing on screen, is a new start', () => {
   )
   assert.equal(on.backs(), 0)
 })
+
+test('whatever somebody does goes on to the conversation as it is', () => {
+  const names = ['ask', 'stop', 'undo', 'retry', 'edit', 'change', 'query', 'problems'] as const
+  const done: unknown[] = []
+  const port = Object.fromEntries(names.map((name) => [name, (...given: unknown[]) => done.push([name, ...given])]))
+  const calm = steady(port as unknown as ConversationPort) as unknown as Record<string, (...given: unknown[]) => void>
+  for (const name of names) calm[name](1, 'two', { three: 3 })
+  assert.deepEqual(
+    done,
+    names.map((name) => (name === 'stop' || name === 'undo' ? [name] : [name, 1, 'two', { three: 3 }])),
+  )
+})

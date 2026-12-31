@@ -778,11 +778,14 @@ export default function ChartBody(props: ChartProps & { off: Off; worn: Worn }) 
     /** Whether the picture is behind, or not there yet. */
     let stale = true
     let size: string | undefined
+    /** Takes the picture before away. It stays until the next one is there, or it would blink with every step of a new size. */
+    let leave = () => {}
     const { off, worn } = props // they are always the same
     const fail = (err: unknown) => {
       console.error('[openagentui] chart', err)
       const broken = chart
       chart = null
+      leave()
       const said = document.createElement('div')
       said.className = 'oaui-problem'
       said.textContent = say.broken
@@ -800,12 +803,23 @@ export default function ChartBody(props: ChartProps & { off: Off; worn: Worn }) 
         size ??= now
         return
       }
-      if (!chart || now !== size) {
-        chart?.destroy()
-        el.replaceChildren()
+      // What has been there already does not come in once more, only because it gets another size.
+      const still = chart !== null && now !== size
+      if (!chart || still) {
+        leave()
+        const [gone, picture] = [chart, el.firstElementChild]
+        let there = true // it may be told to go twice, and by then another one may be on its way out
+        leave = () => {
+          if (!there) return
+          there = false
+          gone?.destroy()
+          picture?.remove()
+        }
         look = themeFrom(el)
+        const room = document.createElement('div')
+        el.append(room)
         chart = new GPTVis({
-          container: el,
+          container: room,
           width,
           height,
           theme: look as never,
@@ -851,8 +865,12 @@ export default function ChartBody(props: ChartProps & { off: Off; worn: Worn }) 
             if (!piles) colorByName(options, { type, data: points }, worn, look!.tokens.category10)
             if (hasAxes(type)) aboveThePlot(options, look!.tokens, width - options.marginLeft)
             keepOff(g2 as never, options, off)
+            if (still) for (const part of [options, ...(options.children ?? [])]) part.animate = false
             g2.options(options)
             g2.on('afterpaint', () => g2.getContext().views?.forEach((view) => numbersBeside(view.scale.y, format)))
+            // Only with the next frame it is on the canvas as well.
+            const over = leave
+            g2.once('afterpaint', () => requestAnimationFrame(() => requestAnimationFrame(over)))
             const placed = new WeakSet()
             g2.on('tooltip:show', (e: Shown) => {
               const { tooltipElement } = g2.getContainer() as any
@@ -898,9 +916,10 @@ export default function ChartBody(props: ChartProps & { off: Off; worn: Worn }) 
           (g2, err) => {
             if (g2 !== last) return
             // Where the picture is there, only something about it does not work, such as the box at the mouse.
-            if (g2.getContext().canvas?.document.getElementsByClassName('element').length)
+            if (g2.getContext().canvas?.document.getElementsByClassName('element').length) {
               console.error('[openagentui] chart', err)
-            else fail(err)
+              leave()
+            } else fail(err)
           },
         )
       } catch (err) {
@@ -942,6 +961,7 @@ export default function ChartBody(props: ChartProps & { off: Off; worn: Worn }) 
       clearTimeout(timer)
       cancelIdle(draw)
       last = undefined
+      leave()
       chart?.destroy()
     }
   }, [])
@@ -953,7 +973,7 @@ export default function ChartBody(props: ChartProps & { off: Off; worn: Worn }) 
     redraw.current(80)
   }, [print])
 
-  // The library restyles its container, so it gets one of its own inside a box of fixed size.
+  // The library restyles its container, so every picture gets one of its own inside a box of fixed size.
   return (
     <div
       className="oaui-canvas"

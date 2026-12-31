@@ -1,6 +1,6 @@
 export * from './catalog.ts'
 export { type Check, type CheckOptions, type CheckResult, checkDocument } from './check.ts'
-export { type CompilerOptions, type CompilerStats, type Program, StreamCompiler } from './compiler.ts'
+export { type CompilerOptions, type CompilerStats, type Program, type Spot, StreamCompiler } from './compiler.ts'
 export * from './conversation.ts'
 export { applyEdit, type Edit, EditReader } from './edits.ts'
 export { DEFAULT_LIMITS, type Engine, type Limits, loadEngine, loadLayout, stuckAfter } from './engine.ts'

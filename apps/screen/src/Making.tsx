@@ -19,6 +19,8 @@ export function Making({ language, talk, onClose }: { language: Language; talk: 
   const last = useRef(0)
   const { raw, phase, answer, steps } = talk
   const busy = phase === 'thinking' || phase === 'writing'
+  // Whoever moved a panel by hand has written nothing. What they changed is in the document.
+  const byHand = !busy && steps.at(-1)?.by === 'hand' ? steps.at(-1) : undefined
   const model = (talk.app as Info | undefined)?.model
 
   // `answer` and `steps` say when there is something else to read.
@@ -26,7 +28,7 @@ export function Making({ language, talk, onClose }: { language: Language; talk: 
   useEffect(() => {
     let frame = 0
     const tick = () => {
-      setShown(compiled ? toJavaScript(raw.program) : raw.text)
+      setShown(compiled ? toJavaScript(raw.program) : (byHand?.source ?? raw.text))
       const el = scroll.current
       if (el && follow.current) el.scrollTop = el.scrollHeight
       if (busy) frame = requestAnimationFrame(tick)
@@ -56,7 +58,17 @@ export function Making({ language, talk, onClose }: { language: Language; talk: 
             {words.compiled}
           </button>
         </div>
-        <span>{!answer ? '' : answer.by === 'prepared' ? words.prepared : model ? words.by(model) : words.live}</span>
+        <span>
+          {byHand
+            ? words.byHand
+            : !answer
+              ? ''
+              : answer.by === 'prepared'
+                ? words.prepared
+                : model
+                  ? words.by(model)
+                  : words.live}
+        </span>
         <button type="button" className="making-close" onClick={onClose} aria-label={words.close}>
           {ICONS.close}
         </button>

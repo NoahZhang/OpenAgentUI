@@ -1,0 +1,540 @@
+/* What was set by hand wins over what the style sheet would do: the heights of what is in a column, in
+   percent of it. Where columns are not made of one thing below the other, it stays as it was. */
+@media (min-width: 761px) and (max-aspect-ratio: 249 / 100) {
+  .screen-side[data-rows] > * {
+    --room: calc(100% - (var(--rows) - 1) * var(--edge));
+    flex: 0 1 calc(var(--room) * var(--row, 10) / 100) !important;
+    min-height: 0 !important;
+    max-height: none !important;
+  }
+  .screen-side[data-rows] > .oaui-panel > .oaui-panel-body {
+    overflow: hidden;
+  }
+  .screen-side[data-rows] > :nth-child(1) {
+    --row: var(--row-1);
+  }
+  .screen-side[data-rows] > :nth-child(2) {
+    --row: var(--row-2);
+  }
+  .screen-side[data-rows] > :nth-child(3) {
+    --row: var(--row-3);
+  }
+  .screen-side[data-rows] > :nth-child(4) {
+    --row: var(--row-4);
+  }
+  .screen-side[data-rows] > :nth-child(5) {
+    --row: var(--row-5);
+  }
+  .screen-side[data-rows] > :nth-child(6) {
+    --row: var(--row-6);
+  }
+  .screen-side[data-rows] > :nth-child(7) {
+    --row: var(--row-7);
+  }
+  .screen-side[data-rows] > :nth-child(8) {
+    --row: var(--row-8);
+  }
+}
+
+/* --- What can be done with a panel */
+.screen-side > .oaui-panel {
+  position: relative;
+}
+.hand-tools {
+  position: absolute;
+  top: 0.55rem;
+  right: 0.6rem;
+  z-index: 3;
+  display: flex;
+  gap: 0.35rem;
+}
+.hand-tools button,
+.large-close,
+.hand-close {
+  position: relative;
+  width: 1.7rem;
+  height: 1.7rem;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--color-accent) 12%, var(--color-background-card));
+  color: var(--color-text-accent);
+  cursor: pointer;
+}
+/* A finger is wider than the button. */
+.hand-tools button::before,
+.large-close::before {
+  content: "";
+  position: absolute;
+  inset: -0.35rem -0.15rem;
+}
+.hand-tools button:hover,
+.hand-close:hover {
+  background: color-mix(in srgb, var(--color-accent) 24%, var(--color-background-card));
+}
+.hand-tools .icon,
+.large-close .icon,
+.hand-close .icon {
+  width: 0.95rem;
+}
+/* Without anybody arranging things, it only shows to whoever comes close. */
+.hand-tools:not([data-hand]) {
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.oaui-panel:hover > .oaui-panel-body > .hand-tools,
+.hand-tools:focus-within {
+  opacity: 1;
+}
+@media (hover: none) {
+  .hand-tools:not([data-hand]) {
+    opacity: 0.75;
+  }
+}
+.screen[data-away] .hand-tools {
+  opacity: 0;
+}
+
+/* --- While somebody arranges things: a frame around every panel, and room for one more below */
+.screen[data-arranging] {
+  --tile: 3rem;
+  --line: color-mix(in srgb, var(--color-accent) 30%, transparent);
+  user-select: none;
+}
+.screen[data-arranging] > .oaui > .screen-side {
+  overflow: visible;
+  padding-bottom: calc(var(--under, 0rem) + var(--tile) + var(--edge));
+}
+.screen[data-arranging] .screen-side > .oaui-panel {
+  outline: 0.09rem solid var(--line);
+}
+.screen[data-arranging] .screen-side > .oaui-panel:has(> .oaui-panel-body > :is([data-lit], [data-on])) {
+  outline: 0.13rem solid var(--color-accent);
+}
+/* What stands at the end of its title, a note or the unit of a chart, would lie below the buttons. */
+.screen[data-arranging] .screen-side .oaui-panel-head {
+  padding-inline-end: 5rem;
+}
+.screen[data-arranging]
+  .screen-side
+  > .oaui-panel:not(:has(> .oaui-panel-head > span))
+  > .oaui-panel-head
+  + .oaui-panel-body
+  > .oaui-chart:first-child
+  > figcaption:not([data-own-line]) {
+  translate: -3.9rem 0;
+}
+/* All of a panel can be taken hold of. What is in it has to wait. */
+.hand-hold {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  cursor: grab;
+  touch-action: none;
+}
+.hand-hold::before {
+  content: "";
+  position: absolute;
+  top: 0.45rem;
+  left: calc(50% - 1.2rem);
+  width: 2.4rem;
+  height: 0.28rem;
+  border-radius: 99px;
+  background: var(--line);
+}
+.oaui-panel[data-carried] .hand-hold {
+  cursor: grabbing;
+}
+.screen .screen-side > .oaui-panel[data-carried] {
+  z-index: 5;
+  opacity: 0.88;
+  outline: 0.13rem solid var(--color-accent);
+  box-shadow: 0 1.2rem 3rem -0.6rem var(--shade);
+}
+.screen > .oaui > .screen-side:has([data-carried]) {
+  z-index: 5;
+}
+/* Where it would go. This has to be seen through whatever is being carried there. */
+.hand-drop {
+  position: absolute;
+  z-index: 6;
+  height: 0.36rem;
+  margin-top: -0.18rem;
+  border-radius: 99px;
+  background: var(--color-accent);
+  box-shadow: 0 0 0 0.14rem var(--color-background-card);
+  pointer-events: none;
+}
+
+/* The edges that can be dragged, with more room around them than one can see */
+.hand-pull,
+.hand-edge {
+  position: absolute;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  touch-action: none;
+  outline: none;
+}
+.hand-pull {
+  inset: auto 25% calc(-0.5 * var(--edge) - 0.55rem);
+  height: 1.1rem;
+  cursor: row-resize;
+}
+.hand-edge {
+  top: calc(50% - 4rem);
+  width: 1.1rem;
+  height: 8rem;
+  cursor: col-resize;
+}
+.hand-edge[data-side="Left"] {
+  left: calc(var(--left) + 1.5 * var(--edge) - 0.55rem);
+}
+.hand-edge[data-side="Right"] {
+  right: calc(var(--right) + 1.5 * var(--edge) - 0.55rem);
+}
+.hand-pull::before,
+.hand-edge::before {
+  content: "";
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--color-accent) 55%, var(--color-background-card));
+  box-shadow: 0 0 0 0.14rem var(--color-background-card);
+  transition: background 0.15s;
+}
+.hand-pull::before {
+  width: 3.2rem;
+  height: 0.38rem;
+}
+.hand-edge::before {
+  width: 0.38rem;
+  height: 4rem;
+}
+:is(.hand-pull, .hand-edge):is(:hover, [data-on], :focus-visible)::before {
+  background: var(--color-accent);
+}
+:is(.hand-pull, .hand-edge):focus-visible::before {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 0.25rem;
+}
+.hand-tip {
+  position: absolute;
+  z-index: 1;
+  padding: 0.2rem 0.7rem;
+  border-radius: 99px;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font: 600 0.9rem / 1.5 var(--oaui-num);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.hand-pull .hand-tip {
+  left: calc(50% + 2.4rem);
+}
+.hand-edge[data-side="Left"] .hand-tip {
+  left: 1.6rem;
+}
+.hand-edge[data-side="Right"] .hand-tip {
+  right: 1.6rem;
+}
+
+/* --- One more panel */
+.hand-add {
+  position: absolute;
+  z-index: 3;
+  bottom: var(--edge);
+  height: var(--tile);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  border: 0.1rem dashed color-mix(in srgb, var(--color-accent) 55%, transparent);
+  border-radius: var(--round, var(--radius-container));
+  background: color-mix(in srgb, var(--color-accent) 7%, transparent);
+  color: var(--color-text-accent);
+  font: 600 1rem var(--font-family-body);
+  cursor: pointer;
+}
+.hand-add:is(:hover, [aria-expanded="true"]) {
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+}
+.hand-add[data-side="Left"] {
+  left: var(--edge);
+  width: var(--left);
+}
+.hand-add[data-side="Right"] {
+  right: var(--edge);
+  width: var(--right);
+}
+/* A column with nothing in it is one large place for something. */
+.screen:not(:has(.screen-left > *)) .hand-add[data-side="Left"],
+.screen:not(:has(.screen-right > *)) .hand-add[data-side="Right"] {
+  top: var(--head);
+  height: auto;
+}
+.hand-menu {
+  position: absolute;
+  z-index: 6;
+  bottom: var(--foot);
+  width: 24rem;
+  max-height: calc(100% - var(--head) - var(--foot));
+  box-sizing: border-box;
+  padding: 1rem 1.2rem 1.2rem;
+  overflow: hidden auto;
+  scrollbar-width: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--round, var(--radius-container));
+  background: var(--color-background-popover);
+  box-shadow: 0 1.4rem 4rem -0.8rem var(--shade);
+  animation: screen-in 0.18s;
+}
+.hand-menu[data-side="Left"] {
+  left: calc(var(--left) + 2.5 * var(--edge));
+}
+.hand-menu[data-side="Right"] {
+  right: calc(var(--right) + 2.5 * var(--edge));
+}
+.hand-menu header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.hand-menu :is(h2, h3, p) {
+  margin: 0;
+}
+.hand-menu h2 {
+  font-size: 1.1rem;
+}
+.hand-menu h3 {
+  margin: 0.85rem 0 0.4rem;
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+.hand-menu p {
+  margin-top: 0.75rem;
+  color: var(--color-text-secondary);
+}
+.hand-menu p[role="alert"] {
+  color: var(--color-text-error);
+}
+.hand-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.hand-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(3.8rem, 1fr));
+  gap: 0.45rem;
+}
+.hand-menu :is(.hand-options, .hand-tiles) button {
+  border: 0;
+  background: var(--color-background-muted);
+  color: inherit;
+  font: 500 0.9rem / 1.5 var(--font-family-body);
+  cursor: pointer;
+}
+.hand-options button {
+  padding: 0.25rem 0.8rem;
+  border-radius: 99px;
+}
+.hand-tiles button {
+  display: grid;
+  justify-items: center;
+  gap: 0.25rem;
+  padding: 0.6rem 0 0.4rem;
+  border-radius: 0.7rem;
+}
+.hand-tiles .icon {
+  width: 1.4rem;
+  color: var(--color-text-accent);
+}
+.hand-menu button:hover:not([aria-pressed="true"], [type="submit"]) {
+  background: color-mix(in srgb, var(--color-accent) 14%, var(--color-background-popover));
+}
+.hand-options button[aria-pressed="true"] {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+.hand-tiles button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--color-accent) 14%, var(--color-background-popover));
+  box-shadow: inset 0 0 0 0.11rem var(--color-accent);
+}
+.hand-menu form {
+  display: flex;
+  gap: 0.4rem;
+  margin-top: 1rem;
+  padding: 0.25rem 0.25rem 0.25rem 1rem;
+  border-radius: 99px;
+  background: var(--color-background-muted);
+}
+.hand-menu form:focus-within {
+  box-shadow: 0 0 0 0.11rem var(--color-accent);
+}
+.hand-menu input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none !important;
+  background: none;
+  color: inherit;
+  font: 500 0.9375rem var(--font-family-body);
+}
+.hand-menu input::placeholder {
+  color: var(--placeholder);
+}
+
+/* --- What to do with all of it */
+.hand-bar {
+  position: absolute;
+  inset: auto 0 calc(var(--edge) * 1.4);
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.4rem 0.4rem 1.4rem;
+  border: 1px solid var(--color-border);
+  border-radius: 99px;
+  background: var(--color-background-card);
+  box-shadow: 0 0.8rem 2.4rem -0.6rem var(--shade);
+  pointer-events: auto;
+  white-space: nowrap;
+  animation: screen-in 0.2s;
+}
+.hand-bar span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--color-text-secondary);
+}
+:is(.hand-bar button, .hand-menu [type="submit"]) {
+  flex: none;
+  height: 2.2rem;
+  padding: 0 1.1rem;
+  border: 0;
+  border-radius: 99px;
+  background: var(--color-background-muted);
+  color: inherit;
+  font: 500 0.9375rem var(--font-family-body);
+  cursor: pointer;
+}
+.hand-bar button:disabled {
+  color: var(--color-text-secondary);
+  opacity: 0.6;
+  cursor: default;
+}
+:is(.hand-bar .hand-done, .hand-menu [type="submit"]:not(:disabled)) {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-weight: 600;
+}
+
+/* --- One panel in the middle, for whoever wants to talk about it */
+.large {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--color-background-body) 72%, transparent);
+  backdrop-filter: blur(0.6rem);
+  animation: screen-in 0.2s;
+}
+.large > .oaui {
+  position: relative;
+  width: min(74vw, 128vh);
+  max-height: 78vh;
+  min-height: 0;
+  display: grid;
+  --font-size-sm: 1.1rem;
+  --text-body-size: 1.2rem;
+  --text-label-size: 1.2rem;
+  --text-supporting-size: 1.05rem;
+  --oaui-text: 1em;
+  font-size: 1.35rem;
+}
+/* A picture takes all there is. Words need as much as there are of them. */
+.large > .oaui:has(.oaui-panel-body > :is(.oaui-chart, .oaui-part, .oaui-drawing)) {
+  height: 78vh;
+}
+.large .oaui-panel {
+  min-height: 0;
+  border: 0;
+  border-radius: var(--round, var(--radius-container));
+  background: var(--color-background-card);
+  box-shadow: 0 2rem 6rem -1rem var(--shade);
+}
+.large .oaui-panel-head {
+  padding: 1.5rem 5rem 0 2rem;
+}
+.large .oaui-panel-head h3 {
+  font-size: 1.6rem;
+}
+.large .oaui-panel-body {
+  min-height: 0;
+  padding: 1.2rem 2rem 2rem;
+}
+.large .oaui-panel-body > .oaui-chart,
+.large .oaui-panel-body > .oaui-chart .oaui-chart-body {
+  flex: 1 1 0;
+  min-height: 0;
+}
+.large .oaui-panel-body > .oaui-scroll {
+  max-height: none;
+}
+.large-close {
+  position: absolute;
+  top: 1.3rem;
+  right: 1.4rem;
+  width: 2.4rem;
+  height: 2.4rem;
+}
+.large-close .icon {
+  width: 1.3rem;
+}
+
+/* --- On screens of another shape. On a very wide one, each column has two of its own, and heights stay as they are. */
+@media (min-aspect-ratio: 249 / 100) {
+  .hand-pull {
+    display: none;
+  }
+}
+@media (max-aspect-ratio: 1 / 1) {
+  .hand-edge {
+    display: none;
+  }
+  .hand-add {
+    bottom: var(--foot);
+    width: calc(50% - 1.5 * var(--edge)) !important;
+  }
+  .screen:not(:has(.screen-left > *)) .hand-add[data-side="Left"],
+  .screen:not(:has(.screen-right > *)) .hand-add[data-side="Right"] {
+    top: auto;
+    height: 20%;
+  }
+  /* On the scene, as what is being added has to be seen */
+  .hand-menu {
+    inset: calc(var(--head) + 6.5rem) 0 auto !important;
+    max-height: calc(100% - var(--head) - var(--foot) - 8rem);
+    margin-inline: auto;
+  }
+}
+/* On a phone everything is one below the other, and there is nothing to arrange. */
+@media (max-width: 760px) {
+  .dock-arrange,
+  .hand-tools,
+  .hand-hold,
+  .hand-pull,
+  .hand-edge,
+  .hand-add {
+    display: none !important;
+  }
+}

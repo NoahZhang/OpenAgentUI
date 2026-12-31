@@ -9,6 +9,7 @@ export type ToConversation =
   | { t: 'undo' }
   | { t: 'retry'; state: Record<string, unknown>; options?: AskOptions }
   | { t: 'edit'; number: number; text: string; state: Record<string, unknown>; options?: AskOptions }
+  | { t: 'change'; number: number; source: string; what: string }
   | { t: 'query'; id: number; source: string; params: Json }
   | { t: 'problems'; list: string[]; version: number }
 
@@ -69,6 +70,10 @@ export class RemoteConversation implements ConversationPort {
   }
   edit(number: number, text: string, state: Record<string, unknown> = {}, options?: AskOptions) {
     this.send({ t: 'edit', number, text, state, ...(options ? { options } : {}) })
+  }
+  change(number: number, source: string, what: string) {
+    // One that waits for the connection to come back would be about a picture from before.
+    if (this.greeted) this.send({ t: 'change', number, source, what })
   }
   problems(list: string[], version: number) {
     if (list.length) this.send({ t: 'problems', list, version })

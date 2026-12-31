@@ -726,6 +726,16 @@ test('a conversation works the same through a socket', async () => {
   other.join((e) => theirs.push(e))
   await until(() => theirs.some((e) => e.t === 'program'))
   assert.equal(theirs[0].t === 'hello' && theirs[0].steps.length, 1)
+
+  // What somebody changes by hand gets to everybody, without a model.
+  const [{ source }] = talk.steps
+  other.change(2, `${source}\nmoved`, 'by hand')
+  await until(() => events.some((e) => e.t === 'finish' && e.count === 2))
+  assert.deepEqual(events.findLast((e) => e.t === 'finish')?.last, {
+    ask: 'by hand',
+    source: `${source}\nmoved`,
+    by: 'hand',
+  })
 })
 
 test('a lost connection comes back by itself', async () => {
@@ -740,6 +750,21 @@ test('a lost connection comes back by itself', async () => {
   for (const s of connections) s.destroy()
   await until(() => events.filter((e) => e.t === 'hello').length === 2)
   assert.equal(events[1].t, 'note')
+})
+
+test('a change by hand does not wait for a connection, as there may be another picture by then', async () => {
+  const { talk, port } = await shop()
+  const remote = new RemoteConversation(`ws://127.0.0.1:${port}/ws`)
+  open.push(remote)
+  const events: ConversationEvent[] = []
+  remote.join((e) => events.push(e))
+  remote.change(1, '## too early', 'by hand')
+  remote.ask('看订单')
+  await until(() => events.some((e) => e.t === 'finish'))
+  assert.deepEqual(
+    talk.steps.map((step) => step.ask),
+    ['看订单'],
+  )
 })
 
 test('the connection ends when nobody listens any more, and a later listener gets a new one', async () => {
@@ -800,6 +825,8 @@ test('nonsense on the socket is ignored', async () => {
     '{"t":"problems","list":3,"version":1}',
     '{"t":"problems","list":["which one?"]}',
     '{"t":"edit","number":"1"}',
+    '{"t":"change","number":1,"source":["no text"],"what":"by hand"}',
+    '{"t":"change","number":1,"source":"## no words for it"}',
     '{"t":"constructor"}',
   ])
     c.send(m)

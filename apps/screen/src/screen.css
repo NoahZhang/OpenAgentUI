@@ -16,7 +16,10 @@ html:lang(en) .screen {
 .screen {
   /* Between things, and to the edge of the screen */
   --edge: 1rem;
+  /* How wide a column is as long as nobody says so. The document may, and then the frame sets the two below. */
   --side: 24.5vw;
+  --left: var(--side);
+  --right: var(--side);
   --head: 4.75rem;
   --foot: 7rem;
   --oaui-num: "IBM Plex Sans", var(--font-family-body);
@@ -24,6 +27,7 @@ html:lang(en) .screen {
   --oaui-down: var(--color-text-error);
   --placeholder: #7c8797;
   --scrollbar: #37424f;
+  --shade: rgb(0 0 0 / 0.7); /* below what is lifted for a while */
   position: relative;
   height: 100dvh;
   overflow: hidden;
@@ -50,7 +54,7 @@ html:lang(en) .screen {
   /* The rows without a name are for what stands in none of the four places. It should not, but it must not be lost. */
   grid-template:
     [head] var(--head) [body] auto [scene] minmax(0, 1fr) repeat(3, auto) [foot] calc(var(--foot) - var(--edge)) [end] /
-    var(--side) minmax(0, 1fr) var(--side);
+    var(--left) minmax(0, 1fr) var(--right);
 }
 .screen > .oaui > * {
   grid-column: 2;
@@ -147,6 +151,9 @@ html:lang(en) .screen {
   align-self: start;
   --covers: top;
   --font-size-sm: 0.95rem;
+  /* With wide columns there is less room, and the numbers get smaller before their units fall below them. */
+  container-type: inline-size;
+  --share: 30cqi;
   display: flex;
   justify-content: space-evenly;
   gap: var(--edge);
@@ -160,8 +167,12 @@ html:lang(en) .screen {
 .screen-top :is(.oaui-stat-label, .oaui-delta) {
   justify-content: center;
 }
+.screen > .oaui > .screen-top:has(> :nth-child(5)) {
+  --share: 25cqi;
+}
 .screen-top .oaui-stat-value {
-  font-size: 2.4rem;
+  font-size: min(2.4rem, var(--share) / 4);
+  white-space: nowrap;
 }
 
 /* --- Left and right. A panel is as tall as what is in it, and charts share what is left. */
@@ -201,7 +212,7 @@ html:lang(en) .screen {
   min-height: 9rem;
 }
 .screen-side > .oaui-panel:has(.oaui-panel-body > :is(.oaui-chart, .oaui-part, .oaui-drawing)) {
-  flex: 1 1 14rem;
+  flex: 1 0.25 14rem; /* a list next to it gets shorter first, as it says how many more there are */
   min-height: 12rem;
   max-height: 24rem;
 }
@@ -282,7 +293,7 @@ html:lang(en) .screen {
 .screen-foot {
   --covers: bottom;
   position: absolute;
-  inset: auto calc(var(--side) + var(--edge) * 2) 0;
+  inset: auto calc(var(--right) + var(--edge) * 2) 0 calc(var(--left) + var(--edge) * 2);
   z-index: 3;
   height: var(--foot);
   pointer-events: none;
@@ -517,7 +528,7 @@ html:lang(en) .screen {
   position: absolute;
   z-index: 4;
   inset: var(--head) var(--edge) var(--edge) auto;
-  width: max(var(--side), 24rem);
+  width: max(var(--right), 24rem);
   border: 1px solid var(--color-border-emphasized);
   border-radius: var(--radius-container);
   box-shadow: 0 0 40px rgba(0, 0, 0, 0.6);
@@ -555,7 +566,7 @@ html:lang(en) .screen {
     --font-size-sm: 1.05rem;
   }
   .screen-top .oaui-stat-value {
-    font-size: 2.8rem;
+    font-size: min(2.8rem, var(--share) / 4);
   }
 }
 
@@ -646,6 +657,7 @@ html:lang(en) .screen {
     display: none;
   }
   .screen > .oaui > .screen-top {
+    --share: 100rem; /* two of them in a line */
     flex-wrap: wrap;
     align-self: stretch;
   }

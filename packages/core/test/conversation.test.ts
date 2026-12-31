@@ -154,6 +154,86 @@ test('a follow-up sends the document and the state, and changes only what it is 
   assert.ok(JSON.stringify(s.tree()).includes('明细'))
 })
 
+test('what somebody changes by hand is one step, however often they change it', async () => {
+  const log: string[] = []
+  const store: StepStore = {
+    load: async () => [],
+    add: async (n, step) => void log.push(`add ${n} ${step.by}`),
+    undo: async (n) => void log.push(`undo ${n}`),
+  }
+  const { write, calls } = scripted(DOC, DOC)
+  const { talk } = conversation({ write, store })
+  const s = screen(talk)
+  await talk.ready
+  talk.ask('看一下')
+  await settled(s)
+  for (const title of ['各区', '各区市']) talk.change(2, DOC.replace('明细', title), '手动调整')
+  assert.deepEqual(talk.steps[1], { ask: '手动调整', source: DOC.replace('明细', '各区市'), by: 'hand' })
+  assert.equal(talk.steps.length, 2)
+  assert.ok(JSON.stringify(s.tree()).includes('各区市'), 'everybody sees it')
+  assert.deepEqual(s.events.at(-1), { t: 'finish', count: 2, last: talk.steps[1], hints: [] })
+  assert.equal(calls.length, 1, 'no model is asked')
+
+  // The model goes on from there, and taking it back takes back all of it.
+  talk.ask('接着改')
+  await settled(s, 4)
+  assert.ok(calls[1].turns[0].content.includes('<Panel title="各区市">'))
+  talk.undo()
+  talk.undo()
+  assert.equal(talk.steps.length, 1)
+  assert.ok(JSON.stringify(s.tree()).includes('明细'))
+  await talk.saved()
+  assert.deepEqual(log, ['add 1 model', 'add 2 hand', 'add 2 hand', 'add 3 model', 'undo 3', 'undo 2'])
+})
+
+test('a change by hand that is about another picture does nothing', async () => {
+  const { write } = scripted(DOC)
+  const { talk } = conversation({ write })
+  const s = screen(talk)
+  talk.change(1, DOC, '手动调整')
+  assert.equal(talk.steps.length, 1, 'an empty screen may begin that way')
+  talk.ask('看一下')
+  talk.change(2, DOC, '手动调整')
+  assert.equal(talk.steps.length, 1, 'not while an answer is written')
+  await settled(s, 2)
+  for (const number of [1, 2, 4, 0]) talk.change(number, DOC, '手动调整')
+  assert.deepEqual(
+    talk.steps.map((step) => step.by),
+    ['hand', 'model'],
+    'a step of the model stays, and so does the order',
+  )
+  talk.change(3, '  ', '手动调整')
+  talk.change(3, 'x'.repeat(200_000), '手动调整')
+  assert.equal(talk.steps.length, 2)
+
+  const chat = conversation({ mode: 'chat', write: scripted(DOC).write }).talk
+  chat.ask('看一下')
+  await chat.settled()
+  chat.change(2, DOC, '手动调整')
+  assert.equal(chat.steps.length, 1, 'in a chat there is nothing to arrange')
+})
+
+test('prepared answers go on after a change by hand', async () => {
+  const edit = `<<<<<<< SEARCH\n## 合计\n=======\n## 总计\n>>>>>>> REPLACE\n`
+  const prepared = [
+    { id: 'all', ask: '看一下', answer: DOC },
+    { id: 'all-total', ask: '换个说法', answer: edit, base: 'all' },
+  ]
+  const { talk } = conversation({ prepared, pace: 0 })
+  const s = screen(talk)
+  talk.ask('看一下')
+  await settled(s)
+  const moved = DOC.replace('明细', '各区市')
+  talk.change(2, moved, '手动调整')
+  const offered = () => (s.events.findLast((e) => e.t === 'finish') as { hints: { ask: string }[] }).hints[0]
+  assert.deepEqual(offered(), { ask: '换个说法' })
+  talk.ask('换个说法')
+  await settled(s, 3)
+  assert.equal(talk.steps[2].source, moved.replace('## 合计', '## 总计'))
+  talk.undo()
+  assert.deepEqual(offered(), { ask: '换个说法' }, 'also once it is taken back to what was moved')
+})
+
 test('what goes wrong is sent back once, with the reasons', async () => {
   const broken = DOC.replace('r.gdp} />', 'r.gdp * ratio} />')
   const fix = `<<<<<<< SEARCH\nr.gdp * ratio\n=======\nr.gdp\n>>>>>>> REPLACE\n`

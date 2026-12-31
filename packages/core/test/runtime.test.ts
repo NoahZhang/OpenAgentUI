@@ -266,6 +266,27 @@ test('an edit changes only what it is about and keeps what the user set', () => 
   assert.equal(sent.filter((op) => op.op === 'put').length, 1)
 })
 
+test('what an edit puts elsewhere stays what it is, with all that is in it', () => {
+  const h = harness()
+  const panel = (title: string, inside: string) => `<Panel title="${title}">\n  ${inside}\n</Panel>\n`
+  const [a, b] = [panel('A', '<Stat label="one" value="1" />'), panel('B', '<Chart type="bar" data={[]} />')]
+  h.run(a + b)
+  const [first, second] = h.store.get('root')!.kids
+  h.ui.length = 0
+  h.runtime.replace(compile(b + a, catalog).ops)
+  h.runtime.flush()
+  assert.deepEqual(h.ui.flat(), [{ op: 'kids', id: 'root', kids: [second, first] }])
+
+  // With two of the same name, nobody can tell. Then they go by their places, as they do while an answer is written.
+  const twins = panel('A', '<Stat label="two" value="2" />')
+  h.runtime.replace(compile(a + twins, catalog).ops)
+  h.runtime.flush()
+  const before = h.store.get('root')!.kids
+  h.runtime.replace(compile(twins + a, catalog).ops)
+  h.runtime.flush()
+  assert.deepEqual(h.store.get('root')!.kids, before)
+})
+
 test('every version says for itself what is wrong with it', () => {
   const h = harness()
   const wrong = '<Button onClick={() => nothing.here}>go</Button> {nowhere.to.be.found}\n'

@@ -50,7 +50,8 @@ export interface Prepared {
 export interface Step {
   ask: string
   source: string
-  by: 'model' | 'prepared'
+  /** 'hand' is what somebody changed without a model, see change(). */
+  by: 'model' | 'prepared' | 'hand'
   /** Web pages the document refers to. */
   pages?: Page[]
 }
@@ -60,7 +61,7 @@ export interface AskOptions {
   search?: boolean
 }
 
-/** Keeps the history. `add` may be called again for the same number, when an answer was repaired. */
+/** Keeps the history. `add` may be called again for the same number, when an answer was repaired or changed by hand. */
 export interface StepStore {
   load(): Promise<Step[]>
   add(number: number, step: Step, about: Outline): Promise<void>
@@ -114,6 +115,12 @@ export interface ConversationPort {
   retry(state?: Record<string, unknown>, options?: AskOptions): void
   /** Ask something else at step `number`. What came after it is gone. */
   edit(number: number, text: string, state?: Record<string, unknown>, options?: AskOptions): void
+  /**
+   * On a screen: put a document there that somebody changed by hand, without a model. `number` is the step it becomes:
+   * the one after the last, or the last one, if that was made by hand as well. So many small changes can be one step.
+   * Any other number is about a picture that is gone, and nothing happens. `what` is what the history says about it.
+   */
+  change(number: number, source: string, what: string): void
   query(source: string, params: Json): Promise<unknown>
   /** Tell it what went wrong while drawing this version of the program, so that it can be repaired. */
   problems(list: string[], version: number): void
@@ -302,6 +309,23 @@ export class Conversation implements ConversationPort {
     if (!said || !Number.isInteger(number) || number < 1 || number > this.history.length) return
     this.stop()
     this.answer(number, said, state, options)
+  }
+
+  change(number: number, source: string, what: string) {
+    const count = this.history.length
+    const again = number === count && this.history.at(-1)?.by === 'hand'
+    // While an answer is written, or after somebody else was faster, this is about another picture.
+    if (this.mode === 'chat' || this.loading || this.live || (number !== count + 1 && !again)) return
+    if (!source.trim() || source.length > LONGEST) return
+    const { ops, program } = compile(source, this.catalog, (s, p) => this.ahead(s, p))
+    const pages = citedIn(source, program, this.pages)
+    const step: Step = { ask: what.trim().slice(0, 200), source, by: 'hand', ...(pages.length ? { pages } : {}) }
+    this.abort?.abort() // an answer that is still being tried out would be repaired as it was before
+    this.history = [...this.history.slice(0, number - 1), step]
+    this.save((s) => s.add(number, step, outline(program)))
+    this.putPages(pages)
+    this.draw(ops, true)
+    this.finish(false)
   }
 
   /** Resolves when the current answer is done, with its repair if it needed one. */
@@ -674,7 +698,9 @@ export class Conversation implements ConversationPort {
   private show(failed?: string, repairing = false) {
     const last = this.history.at(-1)
     this.putPages(last?.pages ?? [])
-    const from = last?.by === 'prepared' ? this.o.prepared?.find((p) => p.ask === last.ask) : undefined
+    // What was moved by hand still is the same answer.
+    const said = this.history.findLast((s) => s.by !== 'hand')
+    const from = said?.by === 'prepared' ? this.o.prepared?.find((p) => p.ask === said.ask) : undefined
     this.at = from && (from.base ?? from.id)
     if (last && (this.mode === 'screen' || repairing))
       this.draw(compile(last.source, this.catalog, (s, p) => this.ahead(s, p)).ops, true)
@@ -754,6 +780,9 @@ export class Conversation implements ConversationPort {
     for (const listen of [...this.listeners]) listen(event)
   }
 }
+
+/** Characters of a document that was changed by hand. Models write a few thousand. */
+const LONGEST = 100_000
 
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms))
 const reason = (err: unknown) => (err instanceof WriterError && err.cause) || err

@@ -54,6 +54,18 @@ interface Code {
 
 type Attribute = { name: string; value: Json } | { name: string; code: Code } | { code: Code }
 
+/** Where something stands in the text of a document, as offsets. For whoever changes that text without a model. */
+export interface Spot {
+  /** Its first character, a "<" or a "{". */
+  from: number
+  /** Right behind the tag that opens it. What is in it begins here. */
+  open: number
+  /** Where the tag that closes it begins. If it has none, this is the same as `to`. */
+  close: number
+  /** Right behind all of it. */
+  to: number
+}
+
 /** A document the way the compiler understands it, for finding out what it is made of. */
 export interface Program {
   elements: Map<
@@ -64,6 +76,8 @@ export interface Program {
   shown: Map<string, Node>
   kids: Map<string, string[]>
   statements: Node[]
+  /** Where elements and expressions stand in the text. What Markdown makes of a line is not among them. */
+  spots: Map<string, Spot>
 }
 
 export interface CompilerOptions {
@@ -87,7 +101,13 @@ export interface CompilerStats {
  */
 export class StreamCompiler {
   readonly diagnostics: Diagnostic[] = []
-  readonly program: Program = { elements: new Map(), shown: new Map(), kids: new Map(), statements: [] }
+  readonly program: Program = {
+    elements: new Map(),
+    shown: new Map(),
+    kids: new Map(),
+    statements: [],
+    spots: new Map(),
+  }
   readonly stats: CompilerStats = { chars: 0, nodes: 0, statements: 0 }
   private readonly catalog: Catalog
   private readonly onQuery?: CompilerOptions['onQuery']
@@ -145,7 +165,7 @@ export class StreamCompiler {
     if (this.ended) {
       if (this.script) this.statements(this.buf.length, true)
       if (this.pos < this.buf.length) this.warn('truncated', 'The answer stopped in the middle of a tag or expression')
-      while (this.stack.length > 1) this.close(this.stack.length - 1)
+      while (this.stack.length > 1) this.close(this.stack.length - 1, this.buf.length)
       this.stack[0].closed = true
       this.dirty.add(this.stack[0])
     }
@@ -370,14 +390,14 @@ export class StreamCompiler {
     if (rest === '</') {
       const close = this.buf.indexOf('>', this.pos)
       if (close < 0) return this.giveUp()
-      const name = this.buf.slice(this.pos + 2, close).trim()
+      const from = this.pos
+      const name = this.buf.slice(from + 2, close).trim()
       this.pos = close + 1
-      this.closeTag(name)
+      this.closeTag(name, from)
       return true
     }
     if (rest === '<>') {
-      this.open('Fragment', [], false)
-      this.pos += 2
+      this.open('Fragment', [], false, this.pos + 2)
       return true
     }
     const m = /^<([A-Za-z][\w.]*)/.exec(this.buf.slice(this.pos, this.pos + 80))
@@ -412,8 +432,7 @@ export class StreamCompiler {
     }
     const tag = this.tag(nameEnd)
     if (!tag) return this.giveUp()
-    this.pos = tag.end
-    this.open(name, tag.attributes, tag.selfClosing)
+    this.open(name, tag.attributes, tag.selfClosing, tag.end)
     return true
   }
 
@@ -491,10 +510,13 @@ export class StreamCompiler {
     }
   }
 
-  private open(name: string, attributes: Attribute[], selfClosing: boolean) {
+  /** A tag that goes from here to `end`. */
+  private open(name: string, attributes: Attribute[], selfClosing: boolean, end: number) {
+    const from = this.pos
+    this.pos = end
     const above = this.stack[this.stack.length - 1]
     // <circle …> without its "/": the next shape stands beside it, not in it.
-    if (SVG[above.tag] === 'leaf' && !INSIDE_LEAF.has(name)) this.close(this.stack.length - 1)
+    if (SVG[above.tag] === 'leaf' && !INSIDE_LEAF.has(name)) this.close(this.stack.length - 1, from)
     const drawing = (name === 'svg' && this.catalog.drawings) || this.inDrawing()
     const known = this.catalog.components.get(name)
     const spec = known?.internal ? undefined : known
@@ -514,6 +536,7 @@ export class StreamCompiler {
             ? 'shapes'
             : 'flow'
     const id = this.newId()
+    this.program.spots.set(id, { from, open: end, close: end, to: end })
     // The search for a picture starts now, long before the picture is drawn.
     for (const a of attributes)
       if ('value' in a && typeof a.value === 'string' && spec?.lookup?.[a.name])
@@ -555,19 +578,23 @@ export class StreamCompiler {
     this.stack.push(this.container(id, name, children))
   }
 
-  private closeTag(name: string) {
+  /** A closing tag that goes from `from` to here. */
+  private closeTag(name: string, from: number) {
     const tag = name === '' ? 'Fragment' : name
     for (let i = this.stack.length - 1; i > 0; i--) {
       if (this.stack[i].tag !== tag) continue
-      while (this.stack.length > i) this.close(this.stack.length - 1)
+      // Whatever is still open in it ends where this tag begins.
+      while (this.stack.length > i + 1) this.close(this.stack.length - 1, from)
+      this.close(i, from, this.pos)
       return
     }
     // A closing tag for something that never holds children, e.g. </Stat>: harmless.
   }
 
-  private close(index: number) {
+  private close(index: number, at: number, to = at) {
     const c = this.stack[index]
     c.closed = true
+    Object.assign(this.program.spots.get(c.id)!, { close: at, to })
     this.touch(c)
     this.stack.length = index
   }
@@ -575,11 +602,13 @@ export class StreamCompiler {
   // --- Expressions -----------------------------------------------------------
 
   private expression(): boolean {
-    const r = this.exprAt(this.pos)
+    const from = this.pos
+    const r = this.exprAt(from)
     if (!r) return this.giveUp()
     this.pos = r.end
     if (r.code) {
       const id = this.newId()
+      this.program.spots.set(id, { from, open: from + 1, close: r.end - 1, to: r.end })
       const c = constantOf(r.code.node)
       // A reference in it, [^3], is for the runtime to look up, and so is a formula.
       if (typeof c === 'number' || (typeof c === 'string' && !c.includes('[^') && !formulasIn(c).length))

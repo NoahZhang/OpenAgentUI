@@ -59,6 +59,7 @@ export function serveConversation(server: Server, options: SocketOptions): { clo
       else if (m.t === 'undo') talk.undo()
       else if (m.t === 'retry') talk.retry(m.state, m.options)
       else if (m.t === 'edit') talk.edit(m.number, m.text, m.state, m.options)
+      else if (m.t === 'change') talk.change(m.number, m.source, m.what)
       else if (m.t === 'problems') talk.problems(m.list, m.version)
       else
         talk.query(m.source, m.params).then(
@@ -120,6 +121,10 @@ function read(raw: string): ToConversation | null {
     case 'edit':
       return typeof m.number === 'number' && typeof m.text === 'string'
         ? { t: 'edit', number: m.number, text: m.text, ...how }
+        : null
+    case 'change':
+      return typeof m.number === 'number' && typeof m.source === 'string' && typeof m.what === 'string'
+        ? { t: 'change', number: m.number, source: m.source, what: m.what }
         : null
     case 'stop':
     case 'undo':

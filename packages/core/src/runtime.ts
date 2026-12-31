@@ -152,6 +152,8 @@ export class Runtime {
   private stale = true
   /** The values at hand belong to the version before. */
   private replaced = false
+  /** The next picture is the first of its version. */
+  private first = false
   private parts: Part[] = []
   private text: string[] = []
   /** Pieces that cannot run, with the reason. */
@@ -240,7 +242,7 @@ export class Runtime {
     this.statements = []
     this.ended = false
     this.version++
-    this.edited = this.stale = this.replaced = true
+    this.edited = this.stale = this.replaced = this.first = true
     this.handlerProblems.clear()
     this.reported = '' // what is still wrong is said again: it is about this version now
     this.crashes = 0
@@ -534,6 +536,7 @@ export class Runtime {
     const ops: UiOp[] = []
     this.handlers = new Map()
     this.reconcile(this.screen, next, ops)
+    this.first = false
     if (ops.length) this.o.onUi(ops)
     this.exchange()
     this.report()
@@ -1020,7 +1023,7 @@ export class Runtime {
 
   private reconcile(parent: Live, next: VNode[], ops: UiOp[]) {
     const before = parent.kids
-    const reuse = match(before, next)
+    const reuse = match(before, next, this.first)
     const after: Live[] = next.map((v, i) => {
       const old = reuse[i]
       const live: Live = old ?? {
@@ -1239,9 +1242,21 @@ function identity(v: { type: string; key: string | undefined; props: Record<stri
   return `${v.type}:${hint ?? ''}`
 }
 
-/** Decide which elements on screen the new ones continue. */
-function match(before: Live[], next: VNode[]): (Live | undefined)[] {
-  if (before.length === next.length && next.every((v, i) => before[i].type === v.type && before[i].key === v.key))
+/** Whether they are the same as before in another order, going by their names. */
+function swapped(before: Live[], next: VNode[]): boolean {
+  const names = before.map(identity)
+  const now = next.map(identity)
+  const all = new Set(names)
+  return now.some((n, i) => n !== names[i]) && all.size === names.length && now.every((n) => all.has(n))
+}
+
+/** Decide which elements on screen the new ones continue. Only another version of the program puts things elsewhere. */
+function match(before: Live[], next: VNode[], first: boolean): (Live | undefined)[] {
+  if (
+    before.length === next.length &&
+    next.every((v, i) => before[i].type === v.type && before[i].key === v.key) &&
+    !(first && swapped(before, next))
+  )
     return before
   const out: (Live | undefined)[] = new Array(next.length).fill(undefined)
   const byIdentity = new Map<string, Live[]>()

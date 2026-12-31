@@ -2,6 +2,7 @@ import type { Hint } from '@openagentui/core'
 import { type FormEvent, type ReactNode, useEffect, useRef } from 'react'
 import { ICONS } from '../../../examples/city/src/common/icons.tsx'
 import { LANGUAGES, type Language } from '../../../examples/city/src/common/language.tsx'
+import { ARRANGE } from './arranging.tsx'
 import type { ScreenWords } from './words.ts'
 
 export interface DockProps {
@@ -23,6 +24,9 @@ export interface DockProps {
   online?: boolean
   onOnline: () => void
   onUndo?: () => void
+  /** What moving and resizing the panels is called. */
+  arrange: string
+  onArrange?: () => void
   making: boolean
   onMaking: () => void
   /** Undefined where others look after the settings. */
@@ -109,6 +113,7 @@ export function Dock(p: DockProps) {
         </div>
         <div className="dock-tools">
           <Tool name={words.undo} icon={ICONS.undo} onClick={p.onUndo} />
+          <Tool name={p.arrange} icon={ARRANGE} onClick={p.onArrange} className="dock-arrange" />
           <Tool name={words.making} icon={ICONS.code} onClick={p.onMaking} on={p.making} />
           {p.onSettings ? (
             <Tool name={words.settings} icon={ICONS.settings} onClick={p.onSettings} call={p.needsSettings} />
@@ -129,16 +134,19 @@ function Tool({
   onClick,
   on,
   call,
+  className,
 }: {
   name: string
   icon: ReactNode
   onClick?: () => void
   on?: boolean
   call?: boolean
+  className?: string
 }) {
   return (
     <button
       type="button"
+      className={className}
       aria-label={name}
       title={name}
       aria-pressed={on}

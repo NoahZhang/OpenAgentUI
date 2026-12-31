@@ -32,6 +32,7 @@ export function Wall({ connection }: { connection: ConversationPort }) {
 - `useRefresh(surface, 60)` reads everything on screen again every 60 seconds. Numbers change in place. When that fails, the last ones stay, and you get to say so.
 - Screens that connect to the same conversation show the same thing. Each has its own sliders and selections.
 - Everything grows with the font size of the page, so a larger wall takes one rule: `html { font-size: 155% }`.
+- `screen.change(number, source, what)` shows a document that was changed without a model, because somebody moved something by hand. It becomes step `number`, the one after the last, and `what` is what the history says about it.
 
 The rest of this page is about an app that does all of it, and about the server behind it.
 
@@ -50,7 +51,7 @@ The first start builds the page, which takes a few seconds. The cities are real,
 
 The screen can be about something else as well. http://localhost:8090/?about=city shows a made-up city, dark, with a map in three dimensions. Each of the two has data, prepared requests and screens of its own.
 
-The app decides where things are, how large, and what moves. The model only decides what goes into four places:
+The app decides where things are, what moves, and how large everything is, unless somebody [arranges it by hand](#arrange-it-by-hand). The model only decides what goes into four places:
 
 | Place     | What belongs there                                                             |
 | --------- | ------------------------------------------------------------------------------ |
@@ -94,6 +95,21 @@ const here = airports.filter(a => !picked || a.name === picked)
 - **It goes round.** After a minute without anybody, it shows the whole earth, a city, the whole earth, the next city: the most important ones, from west to east. If all planes fly to one city, it goes to where they come from instead. The document hears of each stop as if somebody had clicked there, so the panels follow. As soon as somebody moves the mouse, touches the screen or presses a key, it stops where it is. `?tour=30` starts it after 30 seconds, and `?tour=0` turns it off.
 - **Every shape of screen.** Letters, lines and charts grow with its height. Two screens side by side get two columns at each side, an upright one has its panels below the scene, and a phone scrolls.
 - **What is in the wrong place gets repaired.** A document without a scene, with two of them, or with text outside of the four places goes back to the model once.
+
+### Arrange it by hand
+
+The button with the panes, next to "Undo", is for whoever would rather do something than say it. None of this needs a model:
+
+- **Resize.** Drag the edge between a column and the scene, or the lower edge of a panel. The scene makes room, and the charts are drawn again.
+- **Move.** Drag a panel somewhere else, also to the other side. The × takes it away.
+- **Add a panel.** Choose the data, how to show it, and what: a number, a ranking, a curve, a list or a table. It stands in its column from the first choice on, so everybody sees what comes of the next one. What can be chosen follows from what your platform says about its data. Or say in a sentence what you want to see, and the model writes it.
+- "Undo" takes back one change, and "Automatic sizes" all the sizes. "Done" or Escape ends it. The keyboard can do all of this, too.
+
+To talk about one panel, point at it and press the arrows in its corner. It comes to the middle, as large as it gets. That is only for this page, and changes nothing.
+
+What you arrange is written into the document. `<Left width={28} rows="60:40">` is a column that takes 28 percent of the screen, and its two panels share it 60 to 40. So every page of this screen follows, it is still there tomorrow, the next request goes on from there, and "Undo" takes it back like any other step. The model knows about both, for when somebody asks for a wider left side. Panels always stay at the edges, as things that are put just anywhere only fit the screen they were put on.
+
+Some panels only go together, because one expression draws them all, such as a loop. They light up together. On a very wide screen, where each side has two columns, heights stay as the app makes them, and on a phone there is nothing to arrange.
 
 ### A screen about something else
 
@@ -199,7 +215,7 @@ The names have to be the ones your platform uses. The ground is plain by default
 Without `DATABASE_URL`, an embedded PostgreSQL keeps its files in the folder `data` of the app. That is for trying things out. The big screen and the chat can share a real one, where each finds only its own. The tables are made at the start:
 
 - `talk` has a row for every screen and every chat.
-- `talk_step` has a row for every request: what was asked, the whole document, the web pages it refers to, who wrote it, when it was undone, and an `outline`.
+- `talk_step` has a row for every request: what was asked, the whole document, the web pages it refers to, who wrote it, when it was undone, and an `outline`. What somebody has arranged by hand is a row as well, written by `hand`.
 
 `outline` is what can be read out of a document without running it: components, titles, data, controls, actions. So the screens themselves can be searched, for example for all that show companies: `GET /api/screens?about=city&uses=Enterprise`.
 

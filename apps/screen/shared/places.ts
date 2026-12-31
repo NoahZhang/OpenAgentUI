@@ -2,11 +2,18 @@ import { type CatalogInput, type ProgramNode, type ProgramOp, ROOT, type Text } 
 
 /**
  * The four places of the screen are all that a model decides about: what goes into them. Where
- * they are, how large, and what becomes of them on a screen of another shape is up to the page.
- * Nothing in here knows what the screen is about.
+ * they are and what becomes of them on a screen of another shape is up to the page, and so is how
+ * large they are, unless somebody says so. Nothing in here knows what the screen is about.
  */
 export const PLACES = ['Scene', 'Top', 'Left', 'Right'] as const
 export type Place = (typeof PLACES)[number]
+
+/** For when people ask for other sizes, or have set them by hand, see sizes.ts. */
+const SIZES = {
+  en: 'width is how much of the screen it takes, in percent, and rows is how much of it each panel takes, from the top: rows="60:40". Without them both are worked out well, so leave them out unless people ask for other sizes.',
+  'zh-CN':
+    'width 是这一列占屏幕的百分之几，rows 是各块从上到下各占这一列的百分之几：rows="60:40"。不写会自动排好，有人要求调大小时才写。',
+}
 
 /** The places as components. `scenes` are the components of an app that can fill the whole screen, such as a map. */
 export const places = (scenes: string[]): CatalogInput => ({
@@ -29,17 +36,19 @@ export const places = (scenes: string[]): CatalogInput => ({
     },
     Left: {
       desc: {
-        en: 'A column at the left edge with two or three panels: how things are.',
-        'zh-CN': '左侧一列，上下放 2 到 3 块：现在是什么情况。',
+        en: `A column at the left edge with two or three panels: how things are. ${SIZES.en}`,
+        'zh-CN': `左侧一列，上下放 2 到 3 块：现在是什么情况。${SIZES['zh-CN']}`,
       },
+      props: 'width?: number; rows?: string',
       children: ['Panel'],
       parents: [ROOT],
     },
     Right: {
       desc: {
-        en: 'A column at the right edge with two or three panels: what needs attention.',
-        'zh-CN': '右侧一列，上下放 2 到 3 块：有什么需要留意。',
+        en: 'A column at the right edge with two or three panels: what needs attention. width and rows as in <Left>.',
+        'zh-CN': '右侧一列，上下放 2 到 3 块：有什么需要留意。width 和 rows 同 <Left>。',
       },
+      props: 'width?: number; rows?: string',
       children: ['Panel'],
       parents: [ROOT],
     },

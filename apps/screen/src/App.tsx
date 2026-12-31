@@ -17,6 +17,9 @@ import { Settings } from '../../../examples/city/src/common/Settings.tsx'
 import { useSeconds } from '../../../examples/city/src/common/use-seconds.ts'
 import { useSettled } from '../../../examples/city/src/common/use-settled.ts'
 import { useVoice } from '../../../examples/city/src/common/voice.ts'
+import { Arrange, ArrangeBar } from './Arrange.tsx'
+import { InHand, useArranging } from './arranging.tsx'
+import { ARRANGING_WORDS } from './arranging-words.ts'
 import { Dock } from './Dock.tsx'
 import { Frame, Over, PLACE_PARTS } from './frame.tsx'
 import { Making } from './Making.tsx'
@@ -101,9 +104,16 @@ export function App({ about, kind, parts: own, language, onLanguage, kept }: Scr
   })
 
   const busy = talk.phase === 'thinking' || talk.phase === 'writing'
+  const byHand = ARRANGING_WORDS[language]
+  const { arranging, begin } = useArranging(talk, () => cityCatalog(info!.ontology, language, kind), byHand.byHand)
   const inUse = busy || setup !== null || Boolean(voice?.on)
   const touring = useAway(TOUR, inUse || talk.steps.length === 0)
-  const idle = useAway(DOCK, inUse || talk.steps.length === 0 || draft.trim() !== '')
+  const idle = useAway(DOCK, inUse || talk.steps.length === 0 || draft.trim() !== '' || arranging !== null)
+  // Whoever began to arrange things has left. All of it is in the document already.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: it is over once, when the tour begins
+  useEffect(() => {
+    if (touring) arranging?.done()
+  }, [touring])
   const [sign, setSign] = useState<Sign | null>(null)
   const tour = useMemo(() => ({ on: touring, say: setSign }), [touring])
 
@@ -120,7 +130,7 @@ export function App({ about, kind, parts: own, language, onLanguage, kept }: Scr
     ) : null)
 
   return (
-    <Frame steady={busy} data-away={touring || idle || undefined}>
+    <Frame steady={busy} data-away={touring || idle || undefined} data-arranging={arranging ? true : undefined}>
       <Over as="header" className="screen-head">
         <div>
           <h1>{info?.ontology.name ?? words.title}</h1>
@@ -130,40 +140,64 @@ export function App({ about, kind, parts: own, language, onLanguage, kept }: Scr
       </Over>
 
       <Tour.Provider value={tour}>
-        {talk.surface ? (
-          <LiveSurface
-            surface={talk.surface}
-            parts={parts}
-            fill
-            empty={busy || talk.steps.length ? null : <p className="screen-empty">{words.empty}</p>}
-          />
-        ) : null}
+        <InHand.Provider value={arranging?.hand ?? null}>
+          {talk.surface ? (
+            <LiveSurface
+              surface={talk.surface}
+              parts={parts}
+              fill
+              empty={busy || talk.steps.length ? null : <p className="screen-empty">{words.empty}</p>}
+            />
+          ) : null}
+        </InHand.Provider>
       </Tour.Provider>
 
       {showMaking ? <Making language={language} talk={talk} onClose={() => setShowMaking(false)} /> : null}
+      {arranging && info ? (
+        <Arrange
+          arranging={arranging}
+          words={byHand}
+          types={info.ontology.types}
+          read={(type) => port.query(type, { limit: 500 })}
+          onSay={ask}
+        />
+      ) : null}
 
       <Over as="footer" className="screen-foot">
-        <Dock
-          words={words}
-          status={status}
-          draft={draft}
-          onDraft={setDraft}
-          onAsk={ask}
-          busy={busy}
-          onStop={talk.stop}
-          goesOn={talk.steps.length > 0}
-          hints={talk.hints}
-          voice={voice}
-          online={info?.search ? online : undefined}
-          onOnline={() => setOnline(habit('online', online ? 'off' : 'on') !== 'off')}
-          onUndo={talk.steps.length < 2 || busy ? undefined : talk.undo}
-          making={showMaking}
-          onMaking={() => setShowMaking((v) => !v)}
-          onSettings={STANDALONE || info?.settings ? () => setSetup({}) : undefined}
-          needsSettings={Boolean(info?.settings) && !talk.open}
-          otherLanguage={(Object.keys(LANGUAGES) as Language[]).find((l) => l !== language)!}
-          onLanguage={onLanguage}
-        />
+        {arranging ? (
+          <ArrangeBar arranging={arranging} words={byHand} status={status} />
+        ) : (
+          <Dock
+            words={words}
+            status={status}
+            draft={draft}
+            onDraft={setDraft}
+            onAsk={ask}
+            busy={busy}
+            onStop={talk.stop}
+            goesOn={talk.steps.length > 0}
+            hints={talk.hints}
+            voice={voice}
+            online={info?.search ? online : undefined}
+            onOnline={() => setOnline(habit('online', online ? 'off' : 'on') !== 'off')}
+            onUndo={talk.steps.length < 2 || busy ? undefined : talk.undo}
+            arrange={byHand.arrange}
+            onArrange={
+              talk.steps.length === 0 || busy
+                ? undefined
+                : () => {
+                    setShowMaking(false)
+                    begin()
+                  }
+            }
+            making={showMaking}
+            onMaking={() => setShowMaking((v) => !v)}
+            onSettings={STANDALONE || info?.settings ? () => setSetup({}) : undefined}
+            needsSettings={Boolean(info?.settings) && !talk.open}
+            otherLanguage={(Object.keys(LANGUAGES) as Language[]).find((l) => l !== language)!}
+            onLanguage={onLanguage}
+          />
+        )}
         {sign ? (
           <ol className="tour" aria-hidden="true">
             {sign.names.map((name, i) => (

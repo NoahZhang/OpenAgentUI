@@ -77,6 +77,7 @@ export function steady(port: ConversationPort, back: () => void = () => {}): Con
     undo: () => port.undo(),
     retry: (...given) => port.retry(...given),
     edit: (...given) => port.edit(...given),
+    change: (...given) => port.change(...given),
     query: (...given) => port.query(...given),
     problems: (...given) => port.problems(...given),
   }

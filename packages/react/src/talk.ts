@@ -174,6 +174,7 @@ export class Talk {
   readonly retry = (options?: AskOptions) => this.port.retry(this.previous(this.state.messages.length)?.state, options)
   readonly edit = (number: number, text: string, options?: AskOptions) =>
     this.port.edit(number, text, this.previous(number)?.state, options)
+  readonly change = (number: number, source: string, what: string) => this.port.change(number, source, what)
 
   /** What is on screen now, or the last answer of a chat. */
   private current(): Surface | null {
