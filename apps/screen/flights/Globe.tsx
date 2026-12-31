@@ -16,6 +16,8 @@ export interface GlobeProps {
   onPick?: (hit: Hit) => void
   /** What stands on top of it, in pixels from each edge. From the page around it, never from a model. */
   covered?: Covered
+  /** Where something has happened: one ring after the other runs out from there. From the page as well. */
+  call?: string
 }
 /** What was clicked. Without a name it was next to every place: back to where all of it is in view. */
 export interface Hit {
@@ -38,7 +40,7 @@ let last: View | undefined
 
 /** The earth as a component like any other: rows in, picks out. The model never draws on a canvas. */
 export function Globe(props: GlobeProps & PartExtras) {
-  const { size, onPick, covered = BARE, $pending, $meta } = props
+  const { size, onPick, covered = BARE, call, $pending, $meta } = props
   const whole = props.covered !== undefined
   const focus = props.focus ?? undefined
   const words = WORDS[/^zh/i.test(useSurface().language) ? 'zh-CN' : 'en']
@@ -59,6 +61,7 @@ export function Globe(props: GlobeProps & PartExtras) {
   }, [whole])
   useEffect(() => globe.current?.show(places, links, focus, goal), [places, links, focus, goal])
   useEffect(() => globe.current?.look(at), [at])
+  useEffect(() => globe.current?.call(call), [call])
   const { left, right, top, bottom } = covered
   useEffect(() => globe.current?.cover({ left, right, top, bottom }), [left, right, top, bottom])
 
@@ -260,6 +263,7 @@ function start(canvas: HTMLCanvasElement, whole: boolean) {
   let covered = BARE
   let over: string | undefined
   let looked: string | undefined
+  let called: string | undefined
   let [width, height] = [0, 0]
   let ball: ReturnType<typeof middle> | undefined
   let [frame, before, visible, fresh] = [0, 0, true, true]
@@ -298,6 +302,8 @@ function start(canvas: HTMLCanvasElement, whole: boolean) {
       const place = places.find((p) => p.name === name)
       if (place && name === focus) painter.land(place.at)
     }
+    const calls = places.find((p) => p.name === called)
+    if (calls && !calm) painter.land(calls.at)
     painter.paint({
       ...shown(),
       places,
@@ -385,6 +391,10 @@ function start(canvas: HTMLCanvasElement, whole: boolean) {
     },
     look(name: string | undefined) {
       looked = name
+      again()
+    },
+    call(name: string | undefined) {
+      called = name
       again()
     },
     hold() {

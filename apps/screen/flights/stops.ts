@@ -1,4 +1,4 @@
-import type { Route, Stop } from '../src/tour.ts'
+import { oneOf, type Route, type Stop } from '../src/tour.ts'
 
 /** What a globe shows, as the document hands it over. All of it may be missing or on its way. */
 export interface OnGlobe {
@@ -9,6 +9,13 @@ export interface OnGlobe {
 
 const EARTH: Stop = { kind: 'Globe', name: null }
 const place = (name: string): Stop => ({ kind: 'Place', name })
+const finds = (known: readonly Record<string, unknown>[]) => (names: readonly string[]) => {
+  const name = oneOf(
+    known.map((p) => String(p.name)),
+    names,
+  )
+  return name === undefined ? undefined : place(name)
+}
 /** More than this, and nobody waits for the end. */
 const MOST = 6
 
@@ -26,9 +33,10 @@ export function routeOf({ places = [], links = [], size }: OnGlobe): Route {
   const hub = hubOf(links)
   if (hub) {
     const others = new Set(links.map((l) => (l.source === hub ? l.target : l.source)))
-    return { whole: place(hub), stops: around(largest.filter((p) => others.has(String(p.name)) && p.name !== hub)) }
+    const stops = around(largest.filter((p) => others.has(String(p.name)) && p.name !== hub))
+    return { whole: place(hub), stops, find: finds(known) }
   }
-  return { whole: EARTH, stops: around(largest) }
+  return { whole: EARTH, stops: around(largest), find: finds(known) }
 }
 
 /** The place that every link leads to or comes from. With a single link that would be both of them. */

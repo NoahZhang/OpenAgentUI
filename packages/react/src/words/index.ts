@@ -33,6 +33,9 @@ export interface Words {
   data: string
   in(unit: string): string
   target(value: string): string
+  /** Next to a number that is outside of its limits. */
+  below(limit: string): string
+  above(limit: string): string
   low: string
   high: string
   /** Of the parts that a column is made of. */

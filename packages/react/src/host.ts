@@ -53,8 +53,8 @@ export function hostRuntime(send: (m: FromRuntime) => void): (m: ToRuntime) => v
         void setTimeout(() => {
           if (mine.behind) byItself(run) // or an event was faster
         }, 0),
-      onUi(ops) {
-        send({ t: 'ui', ops })
+      onUi(ops, news) {
+        send({ t: 'ui', ops, ...(news ? { news } : {}) })
         tellState()
       },
       onNeedData: (key, source, params) => send({ t: 'need', key, source, params }),

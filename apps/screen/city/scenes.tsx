@@ -9,7 +9,7 @@ type MapProps = ComponentProps<typeof CityMap> & PartExtras
 
 /** As the scene, the map has the whole screen, keeps clear of what floats on it, and goes round by itself. */
 function Everywhere(props: MapProps & { covered: NonNullable<ReturnType<typeof useScene>> }) {
-  const stop = useTour(routeOf(props as OnMap), props.onPick as ((stop: Stop) => void) | undefined)
+  const { stop } = useTour(routeOf(props as OnMap), props.onPick as ((stop: Stop) => void) | undefined, props.focus)
   return (
     <div className="screen-whole">
       <CityMap {...props} focus={stop ? (stop.name ?? undefined) : props.focus} />

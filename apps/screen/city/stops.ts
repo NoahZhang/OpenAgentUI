@@ -1,4 +1,4 @@
-import type { Route, Stop } from '../src/tour.ts'
+import { oneOf, type Route, type Stop } from '../src/tour.ts'
 
 /** What a map of the city shows, as the document hands it over. All of it may be missing or on its way. */
 export interface OnMap {
@@ -14,7 +14,18 @@ const company = (name: string): Stop => ({ kind: 'Enterprise', name })
 const MOST = 6
 
 /** Where to go on a map of the city while nobody is there. */
-export function routeOf({ regions = [], points = [], links = [] }: OnMap): Route {
+export function routeOf(map: OnMap): Route {
+  const { regions = [], points = [] } = map
+  const find = (names: readonly string[]): Stop | undefined => {
+    const firm = oneOf(unique(points.map((p) => p.name)), names)
+    if (firm !== undefined) return company(firm)
+    const place = oneOf(unique(regions.map((r) => r.name)), names)
+    return place === undefined ? undefined : district(place)
+  }
+  return { ...around(map), find }
+}
+
+function around({ regions = [], points = [], links = [] }: OnMap): Route {
   // Everything hangs on one company: from there to each of its partners, the most important ones first.
   const hub = hubOf(links)
   if (hub) {

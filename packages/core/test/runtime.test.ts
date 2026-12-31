@@ -383,6 +383,51 @@ test('a program can begin with something set, whatever was set before', () => {
   assert.deepEqual(h.runtime.state, { rate: 5, name: 'a' })
 })
 
+test('only what new data has changed is news', () => {
+  const h = harness()
+  const doc = `<script>
+const rows = useData('District')
+const [rate, setRate] = useState(1)
+</script>
+
+<Stat label="sum" value={rows.reduce((s, r) => s + r.gdp, 0) * rate} />
+<Stat label="first" value={rows[0].growth} />
+<Slider value={rate} onChange={setRate} />
+{rows.map(r => <Stat key={r.name} label={r.name} value={r.growth} />)}
+`
+  const news = () => [h.find('Stat').news, h.find('Stat', 1).news, h.find('Slider').news]
+  const read = (rows: unknown[]) => h.runtime.setData('District?{}', { value: rows })
+  h.run(doc)
+  assert.deepEqual(news(), [undefined, undefined, undefined], 'the first time it has only arrived')
+  read(DISTRICTS)
+  h.runtime.flush()
+  assert.deepEqual(news(), [undefined, undefined, undefined], 'and nothing is new about the same numbers')
+
+  const more = [{ ...DISTRICTS[0], gdp: 1130 }, ...DISTRICTS.slice(1)]
+  read(more)
+  h.runtime.flush()
+  assert.deepEqual(news(), [1, undefined, undefined])
+  h.fire('Slider', 'onChange', [2])
+  assert.equal(h.find('Stat').props.value, 2 * 3085)
+  assert.deepEqual(news(), [1, undefined, undefined], 'what somebody does is none')
+  read(DISTRICTS)
+  h.fire('Slider', 'onChange', [3]) // both at once: nobody can tell what has changed it
+  assert.deepEqual(news(), [1, undefined, undefined])
+  read([...more, { name: 'New', gdp: 1, growth: 2 }])
+  h.runtime.flush()
+  assert.deepEqual(news(), [2, undefined, undefined])
+  assert.deepEqual([h.find('Stat', 2).news, h.find('Stat', 5).news], [undefined, 1], 'and so is what comes in with it')
+
+  h.runtime.setData('District?{}', { error: 'offline' })
+  h.runtime.flush()
+  read(DISTRICTS)
+  h.runtime.flush()
+  assert.deepEqual(news(), [2, undefined, undefined], 'data that comes back has only been away')
+  h.runtime.replace(compile(doc.replace('* rate}', '* rate + 1}'), catalog).ops)
+  h.runtime.flush()
+  assert.deepEqual(news(), [2, undefined, undefined], 'and another program is another program')
+})
+
 test('a new starting value in an edit takes effect', () => {
   const h = harness()
   h.run(DOCS.dashboard)

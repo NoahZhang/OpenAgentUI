@@ -2,6 +2,7 @@ import { Badge as AxBadge } from '@astryxdesign/core/Badge'
 import { ProgressBar } from '@astryxdesign/core/ProgressBar'
 import { Skeleton } from '@astryxdesign/core/Skeleton'
 import { type CSSProperties, lazy, type ReactNode, Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { beyond, difference, newsAmong } from '../changes.ts'
 import type { Worn } from '../chart-colors.ts'
 import { colorsBetween, type Grid, gridOf, nameIn } from '../chart-grid.ts'
 import type { Off } from '../chart-legend.ts'
@@ -9,6 +10,7 @@ import { anythingIn, howIn, withRoom } from '../chart-parts.ts'
 import { digitsIn, type How } from '../chart-together.ts'
 import { type PartExtras, useFormat, useSurface, useWords } from '../context.ts'
 import { areYears, aroundNumber, isYear } from '../format.ts'
+import { Fresh, useBefore } from '../news.tsx'
 import { isMeasured, nextOrder, type Order, sorted } from '../order.ts'
 import { useTitleLine } from '../title-line.ts'
 import type { ChartProps } from './chart.tsx'
@@ -26,9 +28,13 @@ export function Stat({
   deltaLabel,
   note,
   size = 'md',
+  warnBelow,
+  warnAbove,
+  $beside,
   $pending,
   $error,
   $meta,
+  $news,
 }: {
   label: string
   value: number | string
@@ -38,9 +44,18 @@ export function Stat({
   deltaLabel?: string
   note?: string
   size?: string
+  warnBelow?: number
+  warnAbove?: number
+  /** What the page around it wants to put next to the number, such as a button. Nothing a document can say. */
+  $beside?: ReactNode
 } & PartExtras) {
+  const words = useWords()
   const format = useFormat()
   const waiting = $pending?.includes('value')
+  const last = useBefore(value, $news, 10)
+  const changed =
+    typeof last?.value === 'number' && typeof value === 'number' ? difference(last.value, value, digits) : 0
+  const out = beyond(value, { digits, below: warnBelow, above: warnAbove })
   const there = value !== undefined && value !== null
   // An arrow next to "0%" would say two things at once.
   const places = Number.isInteger(delta) ? 0 : Math.abs(delta ?? 0) < 0.1 ? undefined : 1
@@ -48,10 +63,20 @@ export function Stat({
   const close = before || /^[%‰°]/.test(after)
   const year = !digits && isYear(value, label, unit)
   return (
-    <div className="oaui-stat" data-size={size}>
+    <div className="oaui-stat" data-size={size} data-out={out}>
       <div className="oaui-stat-label">
         {label}
         <OriginMark meta={$meta?.value} also={$meta} />
+        {out ? (
+          <span className="oaui-limit">{words[out](format.unit(out === 'below' ? warnBelow : warnAbove, unit))}</span>
+        ) : null}
+        {changed ? (
+          <span key={last!.at} className="oaui-change">
+            <span className="oaui-num">
+              <span aria-hidden="true">{changed > 0 ? '▲' : '▼'}</span> {format.number(Math.abs(changed), digits)}
+            </span>
+          </span>
+        ) : null}
       </div>
       {waiting ? (
         <Skeleton width="70%" height="1.9rem" />
@@ -60,7 +85,10 @@ export function Stat({
           {there && before ? <span className="oaui-unit">{before}</span> : null}
           <Sourced meta={$meta?.value}>
             <span className="oaui-num">
-              {typeof value === 'number' && !year ? format.number(value, digits) : (value ?? '—')}
+              <Fresh
+                text={typeof value === 'number' && !year ? format.number(value, digits) : String(value ?? '—')}
+                news={$news}
+              />
             </span>
           </Sourced>
           {there && after ? (
@@ -69,6 +97,7 @@ export function Stat({
               <span className="oaui-unit">{after}</span>
             </>
           ) : null}
+          {$beside}
         </div>
       )}
       {delta !== undefined && delta !== null ? (
@@ -431,8 +460,10 @@ export function List({
   $pending,
   $error,
   $meta,
+  $news,
 }: { items: Item[]; limit?: number; onPick?: (item: Item) => void } & PartExtras) {
   const words = useWords()
+  const news = useEntryNews(items, $news)
   const list = Array.isArray(items) ? items : []
   const room = useRoom<HTMLDivElement>(limit, list.length)
   if ($error) return <div className="oaui-problem">{$error}</div>
@@ -459,7 +490,7 @@ export function List({
             </>
           )
           return (
-            <li key={i} data-entry style={room.hide(i)}>
+            <li key={news.key(i)} data-entry data-news={news.of(i)} data-tone={it.tone} style={room.hide(i)}>
               {onPick ? (
                 <button type="button" className="oaui-item" onClick={() => onPick(it)}>
                   {body}
@@ -476,13 +507,27 @@ export function List({
   )
 }
 
+/** Which entries news has brought or changed, for a while. A new one is drawn anew, so that it comes in. */
+function useEntryNews(items: Item[], news: number | undefined) {
+  const before = useBefore(items, news, 10)
+  const found = useMemo(
+    () => (before && Array.isArray(before.value) && Array.isArray(items) ? newsAmong(before.value, items) : undefined),
+    [before, items],
+  )
+  return {
+    of: (i: number) => found?.get(i),
+    key: (i: number) => (found?.has(i) ? `${before!.at} ${i}` : i),
+  }
+}
+
 interface Event extends Item {
   status?: 'done' | 'now' | 'todo' | 'failed'
 }
 
 /** What happened when, along a line. */
-export function Timeline({ items, $pending, $error, $meta }: { items: Event[] } & PartExtras) {
+export function Timeline({ items, $pending, $error, $meta, $news }: { items: Event[] } & PartExtras) {
   const words = useWords()
+  const news = useEntryNews(items, $news)
   const list = Array.isArray(items) ? items : []
   if ($error) return <div className="oaui-problem">{$error}</div>
   if ($pending?.includes('items')) return <Lines n={3} />
@@ -490,7 +535,7 @@ export function Timeline({ items, $pending, $error, $meta }: { items: Event[] } 
   return (
     <ol className="oaui-line">
       {list.map((it, i) => (
-        <li key={i} data-tone={it.tone}>
+        <li key={news.key(i)} data-tone={it.tone} data-news={news.of(i)}>
           {it.time ? <span className="oaui-item-time oaui-num">{it.time}</span> : null}
           <span className="oaui-item-title">
             {withFormulas(it.title)}
@@ -547,6 +592,7 @@ export function Meter({
   $pending,
   $error,
   $meta,
+  $news,
 }: {
   label: string
   value: number
@@ -563,7 +609,9 @@ export function Meter({
       <div className="oaui-meter-head">
         <span>{label}</span>
         <OriginMark meta={$meta?.value} />
-        <span className="oaui-num">{format.unit(value, unit)}</span>
+        <span className="oaui-num">
+          <Fresh text={format.unit(value, unit)} news={$news} />
+        </span>
       </div>
       <ProgressBar
         label={label}

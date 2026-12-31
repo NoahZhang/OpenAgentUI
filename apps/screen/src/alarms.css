@@ -1,0 +1,253 @@
+/* The colours for words are too dark for a frame that has to be seen from metres away. */
+.alarm,
+.oaui-panel:has(> .oaui-panel-body > .alarm-here) {
+  --alarm: var(--color-data-categorical-orange);
+  --alarm-word: var(--color-text-warning);
+}
+.alarm[data-level="bad"],
+.oaui-panel:has(> .oaui-panel-body > .alarm-here[data-level="bad"]) {
+  --alarm: var(--color-data-categorical-red);
+  --alarm-word: var(--color-text-error);
+}
+
+/* Something has got worse. It lies above the controls, or takes the place of the tour while nobody is there. */
+.alarm {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  bottom: calc(var(--foot) + 0.6rem);
+  translate: -50% 0;
+  width: max-content;
+  max-width: min(100%, 52rem);
+  box-sizing: border-box;
+  padding: 0.75rem 0.9rem 0.75rem 1rem;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  border-radius: var(--round, var(--radius-container));
+  background: var(--color-background-popover);
+  box-shadow:
+    0 0 0 0.14rem color-mix(in srgb, var(--alarm) 75%, transparent),
+    0 1.2rem 3.4rem -0.6rem var(--shade);
+  color: var(--color-text-primary);
+  pointer-events: auto;
+  animation: alarm-in 0.55s cubic-bezier(0.2, 1.25, 0.35, 1);
+}
+.screen[data-away] .alarm {
+  bottom: calc(var(--edge) * 1.8);
+}
+@keyframes alarm-in {
+  from {
+    opacity: 0;
+    transform: translateY(2.2rem) scale(0.96);
+  }
+}
+.alarm > .icon {
+  flex: none;
+  box-sizing: border-box;
+  width: 3rem;
+  height: 3rem;
+  padding: 0.65rem;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--alarm) 15%, transparent);
+  color: var(--alarm);
+}
+.alarm > div {
+  min-width: 0;
+  display: grid;
+}
+.alarm strong {
+  font-size: 1.35rem;
+  line-height: 1.35;
+  font-weight: 600;
+}
+.alarm div > span:not(.sr) {
+  color: var(--color-text-secondary);
+  font-size: 1rem;
+}
+.alarm small {
+  flex: none;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+}
+.alarm button {
+  flex: none;
+  height: 2.2rem;
+  padding: 0 1.1rem;
+  border: 0;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--alarm) 15%, transparent);
+  color: var(--alarm-word);
+  font: 600 0.9375rem var(--font-family-body);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.alarm button:hover {
+  background: color-mix(in srgb, var(--alarm) 26%, transparent);
+}
+.alarm .alarm-close {
+  width: 2.2rem;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  background: none;
+  color: var(--color-text-secondary);
+}
+.alarm-close .icon {
+  width: 1.1rem;
+}
+
+/* The panel in which it has happened. It breathes a few times, and then only keeps its frame. */
+.screen .screen-side > .oaui-panel:has(> .oaui-panel-body > .alarm-here) {
+  /* Inside, as a column may cut off what sticks out of it. */
+  outline: 0.16rem solid color-mix(in srgb, var(--alarm) 75%, transparent);
+  outline-offset: -0.16rem;
+  animation: alarm-glow 1.7s ease-in-out 5;
+}
+@keyframes alarm-glow {
+  50% {
+    outline-color: var(--alarm);
+    box-shadow:
+      0 0 2.4rem color-mix(in srgb, var(--alarm) 55%, transparent),
+      inset 0 0 1.8rem color-mix(in srgb, var(--alarm) 22%, transparent);
+  }
+}
+.alarm-here {
+  display: none;
+}
+
+/* The bell next to a key number. It takes no room, so that nothing moves when it comes. */
+.limit {
+  position: relative;
+  display: inline-block;
+  width: 0;
+  font-size: 1rem;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.limit > button {
+  position: absolute;
+  left: 0.15rem;
+  bottom: -0.35rem;
+  width: 1.9rem;
+  height: 1.9rem;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+.limit > button:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  color: var(--color-text-accent);
+}
+.limit > button .icon {
+  width: 1.15rem;
+}
+.screen-top .oaui-stat {
+  pointer-events: auto;
+}
+/* Large as it is, a number beyond its limits can have the bright colour as well. */
+.screen .oaui-stat[data-out] .oaui-stat-value .oaui-num {
+  color: var(--color-data-categorical-orange);
+}
+.screen .oaui-limit {
+  background: color-mix(in srgb, var(--color-data-categorical-orange) 16%, transparent);
+}
+.limit[data-set] {
+  opacity: 0.7;
+}
+.oaui-stat:hover .limit,
+.limit:is(:focus-within, :has(:popover-open)) {
+  opacity: 1;
+}
+@media (hover: none) {
+  .limit {
+    opacity: 0.55;
+  }
+}
+.limit-card {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  box-sizing: border-box;
+  width: 17rem;
+  padding: 1rem 1.1rem 1.1rem;
+  border: 1px solid var(--color-border);
+  border-radius: 1.1rem;
+  background: var(--color-background-popover);
+  box-shadow: 0 1rem 2.6rem -0.5rem var(--shade);
+  color: var(--color-text-primary);
+  /* Not like the large number that it stands next to. */
+  font: 400 1rem / 1.5 var(--font-family-body);
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-align: start;
+  white-space: normal;
+  pointer-events: auto;
+}
+.limit-card p {
+  margin: 0 0 0.8rem;
+  color: var(--color-text-secondary);
+  font-size: 0.9375rem;
+}
+.limit-card label {
+  display: grid;
+  grid-template-columns: max-content 1fr max-content;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.55rem;
+}
+.limit-card input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 2.3rem;
+  padding: 0 0.8rem;
+  border: 0;
+  border-radius: 0.65rem;
+  background: var(--color-background-muted);
+  color: inherit;
+  font: 500 1rem var(--font-family-body);
+  font-variant-numeric: tabular-nums;
+  appearance: textfield;
+}
+.limit-card input::-webkit-inner-spin-button {
+  display: none;
+}
+.limit-card input:focus {
+  outline: 0.13rem solid var(--color-accent);
+}
+.limit-card footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.9rem;
+}
+.limit-card footer button {
+  height: 2.2rem;
+  padding: 0 1.1rem;
+  border: 0;
+  border-radius: 99px;
+  background: var(--color-background-muted);
+  color: var(--color-text-primary);
+  font: 500 0.9375rem var(--font-family-body);
+  cursor: pointer;
+}
+.limit-card footer [type="submit"] {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+@media (max-width: 760px) {
+  .limit {
+    display: none;
+  }
+  .alarm {
+    width: calc(100% - 2 * var(--edge));
+    flex-wrap: wrap;
+  }
+}

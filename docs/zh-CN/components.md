@@ -136,7 +136,7 @@ tone?: 'info' | 'good' | 'warn' | 'bad'
 
 ### Stat
 
-一个关键数字。value 传数值，千分位和小数位会自动处理。delta 是变化的百分比，正负自动带箭头。
+一个关键数字。value 传数值，千分位和小数位会自动处理。delta 是变化的百分比，正负自动带箭头。warnBelow 和 warnAbove 写人们说过的下限和上限，超出时会标出来。
 
 ```
 label: string
@@ -147,6 +147,8 @@ delta?: number
 deltaLabel?: string
 note?: string
 size?: 'md' | 'lg' | 'hero'
+warnBelow?: number
+warnAbove?: number
 ```
 
 ```

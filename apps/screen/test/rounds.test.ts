@@ -13,7 +13,7 @@ function screen(t: TestContext, list: Picture[], seconds = 10) {
   /** What happened, a letter for each picture that began, and what went wrong on the way. */
   const log: string[] = []
   const leave = new AbortController()
-  const is = { online: true, asKept: true, over: false, broken: '' }
+  const is = { online: true, asKept: true, over: false, broken: '', stays: false }
   const stage: Stage = {
     now: () => now,
     here: ({ id }) => log.push(id),
@@ -24,6 +24,7 @@ function screen(t: TestContext, list: Picture[], seconds = 10) {
       log.push(`draw ${id}`)
       handOver()
     },
+    stays: () => is.stays,
     over: () => is.over || leave.signal.aborted,
   }
   const pass = async (seconds: number) => {
@@ -33,8 +34,8 @@ function screen(t: TestContext, list: Picture[], seconds = 10) {
     }
     return log.splice(0)
   }
-  const go = async (there?: string) => {
-    void goRound(stage, there, leave.signal)
+  const go = async (there?: string, first?: string) => {
+    void goRound(stage, there, leave.signal, first)
     return pass(0.1)
   }
   /** Only those that were there, in their order. */
@@ -65,6 +66,26 @@ test('what somebody has left in it is taken back before the first turn', async (
   assert.deepEqual(await s.pass(1), ['draw b', 'data for b', 'b'])
   assert.equal(await s.seen(11), 'c')
 })
+
+test('one in which something has happened comes at once, and stays while that is said', async (t) => {
+  const s = screen(t, pictures('a', 'b', 'c', 'd'))
+  assert.deepEqual(await s.go('a', 'c'), ['leave'])
+  s.is.stays = true
+  assert.equal(await s.seen(1), 'c')
+  assert.equal(await s.seen(30), '')
+  s.is.stays = false
+  assert.equal(await s.seen(5), 'd', 'and then they go on from there')
+})
+
+for (const [why, first] of [
+  ['is there already', 'a'],
+  ['is not kept any more', 'gone'],
+])
+  test(`nothing changes when the one in which something has happened ${why}`, async (t) => {
+    const s = screen(t, pictures('a', 'b'))
+    assert.deepEqual(await s.go('a', first), ['a'])
+    assert.equal(await s.seen(11), 'b')
+  })
 
 test('whatever somebody changes meanwhile counts from the next turn on', async (t) => {
   const s = screen(t, pictures('a', 'b', 'c', 'd'))

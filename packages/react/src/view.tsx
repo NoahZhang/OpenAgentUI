@@ -13,6 +13,7 @@ import {
 import { type Parts, SurfaceContext, useWords } from './context.ts'
 import { isShape, Label, LabelMark, Shape, useInDrawing } from './drawing.tsx'
 import { InLanguage } from './language.tsx'
+import { Fresh } from './news.tsx'
 import { Formula } from './parts/formula.tsx'
 import { standardParts } from './parts/index.ts'
 import { pagesIn, WebMark } from './parts/origin.tsx'
@@ -76,7 +77,9 @@ export const Element = memo(function Element({ id }: { id: string }) {
   }
   if (isShape(node.type) && !parts[node.type]) return <Shape node={node}>{kids}</Shape>
   if (node.type === '#text')
-    return <Words text={node.text ?? ''} meta={node.props.$meta as Record<string, PropMeta> | undefined} />
+    return (
+      <Words text={node.text ?? ''} meta={node.props.$meta as Record<string, PropMeta> | undefined} news={node.news} />
+    )
   if (node.type === '#hole')
     return node.props.kind === 'pending' ? (
       <span className="oaui-wait" role="status" aria-label={words.loading} />
@@ -92,7 +95,7 @@ export const Element = memo(function Element({ id }: { id: string }) {
   if (!Part) return <>{kids}</>
   return (
     <Fence name={node.type} sorry={words.broken}>
-      <Part {...props} $kids={node.kids}>
+      <Part {...props} $id={id} $kids={node.kids} $news={node.news}>
         {kids}
       </Part>
     </Fence>
@@ -118,16 +121,26 @@ function MathNode({ source, block }: { source: string; block: boolean }) {
 }
 
 /** `children` is what to show in place of the text itself. */
-function Words({ text, meta, children }: { text: string; meta?: Record<string, PropMeta>; children?: ReactNode }) {
+function Words({
+  text,
+  meta,
+  news,
+  children,
+}: {
+  text: string
+  meta?: Record<string, PropMeta>
+  news?: number
+  children?: ReactNode
+}) {
   const words = useWords()
   const m = meta?.text
   const pages = pagesIn(m)
-  const shown = children ?? text
+  const shown = children ?? <Fresh text={text} news={news} />
   const short = !children && text.length <= 14
   // A short value becomes the link itself. After anything longer comes the name of the site.
   if (pages.length && m!.origin !== 'estimate')
     return short ? (
-      <WebMark pages={pages}>{text}</WebMark>
+      <WebMark pages={pages}>{shown}</WebMark>
     ) : (
       <>
         {shown}
@@ -139,7 +152,7 @@ function Words({ text, meta, children }: { text: string; meta?: Record<string, P
   if (short)
     return (
       <span className="oaui-estimate" title={words.estimateHow}>
-        {text}
+        {shown}
       </span>
     )
   return (

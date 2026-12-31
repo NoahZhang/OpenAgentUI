@@ -103,10 +103,11 @@ export const standardCatalog: CatalogInput = {
     // Data
     Stat: {
       props:
-        "label: string; value: number | string; unit?: string; digits?: number; delta?: number; deltaLabel?: string; note?: string; size?: 'md' | 'lg' | 'hero'",
+        "label: string; value: number | string; unit?: string; digits?: number; delta?: number; deltaLabel?: string; note?: string; size?: 'md' | 'lg' | 'hero'; warnBelow?: number; warnAbove?: number",
       desc: {
-        en: 'One important number. value is the plain number; separators and decimals are taken care of. delta is the change in percent and gets its arrow by itself.',
-        'zh-CN': '一个关键数字。value 传数值，千分位和小数位会自动处理。delta 是变化的百分比，正负自动带箭头。',
+        en: 'One important number. value is the plain number; separators and decimals are taken care of. delta is the change in percent and gets its arrow by itself. warnBelow and warnAbove are limits that people have named; beyond them the number stands out.',
+        'zh-CN':
+          '一个关键数字。value 传数值，千分位和小数位会自动处理。delta 是变化的百分比，正负自动带箭头。warnBelow 和 warnAbove 写人们说过的下限和上限，超出时会标出来。',
       },
       children: 'none',
       facts: ['value', 'delta'],

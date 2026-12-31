@@ -34,14 +34,15 @@ export function remotePort(mode: Mode, name: string, language: Language, about?:
 export function localPort(kind: Kind, language: Language, steps: readonly Step[] = []): Conversation {
   const claude = (globalThis as { claude?: PageClaude }).claude
   const { ontology, query } = (kind.sample ?? sampleCity)(language)
-  const app = { ontology, sample: true }
+  const began = Date.now()
+  const app = { ontology, sample: true, ...(kind.moves ? { refresh: kind.moves } : {}) }
   const talk = new Conversation({
     mode: kind.mode,
     catalog: cityCatalog(ontology, language, kind),
     system: cityPrompt(kind, ontology, language),
     app: app as never,
     prepared: kind.examples(language),
-    read: async (source, params) => query(source, params as never),
+    read: async (source, params) => query(source, params as never, (Date.now() - began) / 1000),
     write: claude && pageWriter(claude, language),
     pace: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 14,
     onError: (err, what) => console.error(`[city] ${what}`, err),

@@ -10,6 +10,8 @@ export interface Stop {
 export interface Route {
   whole: Stop
   stops: Stop[]
+  /** Where that is what somebody talks about, by any of its names. Also for what is on no tour. */
+  find?: (names: readonly string[]) => Stop | undefined
 }
 /** What people read while it goes round: the whole first, then the stops, and which of them is in view. */
 export interface Sign {
@@ -17,8 +19,32 @@ export interface Sign {
   at: number
 }
 
-/** `on` while nobody is there. Whoever draws the scene goes round then, and says where it is. */
-export const Tour = createContext<{ on: boolean; say: (sign: Sign | null) => void }>({ on: false, say: () => {} })
+/**
+ * `on` while whoever draws the scene is to go round, and to say where it is. With `to`, something has happened: it goes
+ * there first, and stays as long as that is said.
+ */
+export const Tour = createContext<{
+  on: boolean
+  /** Nobody is there. */
+  away: boolean
+  /** All that is said about it. One of these may be a place in the scene. */
+  to?: readonly string[]
+  say: (sign: Sign | null) => void
+  /** Gets to know how to find something in the scene, as only that knows what is in it. */
+  finder?: { current: Route['find'] }
+}>({ on: false, away: false, say: () => {} })
+
+/** Which of the places in the scene is meant: one that is named by itself, or else the first that is mentioned. */
+export function oneOf(places: readonly string[], names: readonly string[]): string | undefined {
+  const named = names.find((name) => places.includes(name))
+  if (named !== undefined) return named
+  for (const said of names) {
+    const mentioned = places.filter((place) => place && said.includes(place))
+    // The longest where they begin at the same letter: New York is not New.
+    mentioned.sort((a, b) => said.indexOf(a) - said.indexOf(b) || b.length - a.length)
+    if (mentioned.length) return mentioned[0]
+  }
+}
 
 const SECONDS = { whole: 8, stop: 10 }
 let picked = 0
@@ -31,16 +57,51 @@ export const byItself = () => picked > lastSign()
 /**
  * Goes round while nobody is there: all of it, a stop, all of it, the next stop. The document
  * hears of every stop as if somebody had clicked there, so what its panels show follows, and when
- * somebody comes, they find the screen as they saw it. Gives back where to look, if on a tour.
+ * somebody comes, they find the screen as they saw it. Gives back where to look, if that is not up to
+ * the document, and the place where something has happened.
  */
-export function useTour(route: Route, pick: ((stop: Stop) => void) | undefined): Stop | null {
-  const { on, say } = useContext(Tour)
+export function useTour(
+  route: Route,
+  pick: ((stop: Stop) => void) | undefined,
+  /** What the document has in view by now. */
+  focus: unknown,
+): { stop: Stop | null; call: Stop | null } {
+  const { on, away, to, say, finder } = useContext(Tour)
   const [now, setNow] = useState<Stop | null>(null)
-  const latest = useRef({ route, pick, next: 0 })
-  latest.current.route = route
-  latest.current.pick = pick
+  const [call, setCall] = useState<Stop | null>(null)
+  const latest = useRef({ route, pick, focus, away, next: 0 })
+  Object.assign(latest.current, { route, pick, focus, away })
   useEffect(() => {
-    if (!on) return
+    if (!finder) return
+    finder.current = (names) => latest.current.route.find?.(names)
+    return () => {
+      finder.current = undefined
+    }
+  }, [finder])
+  useEffect(() => {
+    if (!to) return
+    const here = latest.current
+    const go = (stop: Stop) => {
+      // A second click on the same place may take the first one back.
+      if (stop.name === (here.focus ?? null)) return
+      here.focus = stop.name
+      picked = performance.now()
+      here.pick?.(stop)
+    }
+    const place = here.route.find?.(to)
+    go(place ?? here.route.whole)
+    setCall(place ?? null)
+    // Whoever is there may pick something else meanwhile.
+    if (here.away || !here.pick) setNow(place ?? here.route.whole)
+    return () => {
+      setCall(null)
+      setNow(null)
+      // Nobody is there to go back, and there may be no tour that does it.
+      if (here.away) go(here.route.whole)
+    }
+  }, [to])
+  useEffect(() => {
+    if (!on || to) return
     const here = latest.current
     let timer: ReturnType<typeof setTimeout>
     const go = (at: number, seconds: number, then: () => void) => {
@@ -68,6 +129,6 @@ export function useTour(route: Route, pick: ((stop: Stop) => void) | undefined):
       setNow(null)
       say(null)
     }
-  }, [on, say])
-  return now
+  }, [on, to, say])
+  return { stop: now, call }
 }

@@ -53,6 +53,8 @@ export interface Kind {
   catalog?: CatalogInput
   /** Made-up data of its own, which the prepared answers are about. Without it, that is the sample city. */
   sample?: (language: string) => Sample
+  /** Seconds after which its made-up data is worth reading again. Without it, nothing ever happens there. */
+  moves?: number
   /** Where it is, and who looks at it. */
   purpose: Text
   rules: Text[]

@@ -29,7 +29,8 @@ export function Wall({ connection }: { connection: ConversationPort }) {
 ```
 
 - `fill` stretches the interface to the height of its parent. Charts, maps and lists share the room there is, and lists show only whole entries.
-- `useRefresh(surface, 60)` reads everything on screen again every 60 seconds. Numbers change in place. When that fails, the last ones stay, and you get to say so.
+- `useRefresh(surface, 60)` reads everything on screen again every 60 seconds. When that fails, the last numbers stay, and you get to say so.
+- What new data changes is pointed out: a number rolls over to the next one and says by how much it is different, and new entries of a list light up for a moment. What people do themselves, such as moving a slider, is not.
 - Screens that connect to the same conversation show the same thing. Each has its own sliders and selections.
 - Everything grows with the font size of the page, so a larger wall takes one rule: `html { font-size: 155% }`.
 - `screen.change(number, source, what)` shows a document that was changed without a model, because somebody moved something by hand. It becomes step `number`, the one after the last, and `what` is what the history says about it.
@@ -123,6 +124,19 @@ The button with the two frames opens what is kept on this screen. "Keep this one
 
 `?tour=30` and `?tour=0` count for this as well. Without a server, the pictures are kept in the browser.
 
+### When something gets worse
+
+The screen looks after its data, also while nobody looks at the screen. When something new is wrong, it says so in one sentence at the bottom, and the panel that shows it gets a bright frame.
+
+- **What counts.** What the document itself marks: an event, a step, a bar or a note that has turned to a warning or worse, and a number beyond its limits. How things were when the page was opened is no news. Everything is said once, and again only after it has been fine for ten minutes.
+- **While nobody is there,** the camera goes to where it has happened, and the panels follow. After 25 seconds the tour goes on. If it cannot be seen in the picture that is there, but in another one that takes turns, that one comes first.
+- **While somebody is there,** nothing moves. A card says what has happened, "Show me" goes there, and the × closes it.
+- **Limits for a number.** Point at it, press the bell next to it, and say below or above which number you want to know. Or say it: "Tell me when fewer than 80% are on time." It is written into the document, as `<Stat warnBelow={80} />`. So it counts on every page of this screen, and "Undo" takes it back.
+
+All pictures that take turns are looked after, each as it was kept, whatever somebody has picked meanwhile. `?alarms=0` turns this off. It only happens on the screen: there is no sound, and nobody gets a message.
+
+The made-up flights go on by themselves, so there is something to see: planes land, and every few minutes something happens in one of the cities, and is over again a little later. In the made-up city nothing ever changes.
+
 ### More than one screen
 
 "Screens", in the same place, lists all of them, in the language and about the subject of this one. A new one is empty or a copy. The copy has everything that is kept on the one you are looking at. The empty one has only a scene, and opens with places for panels at both sides. On your own platform it has only a heading.
@@ -137,14 +151,14 @@ Each subject has a folder: [`flights`](../apps/screen/flights) and [`city`](../a
 | --------------- | ------------------------------------------------------------------------------------------- |
 | `kind.ts`       | Which components can be the scene, what the model is told, and whether it is light or dark  |
 | `scenes.tsx`    | How they are drawn when they have the whole screen                                          |
-| `stops.ts`      | Where to go while nobody is there                                                           |
+| `stops.ts`      | Where to go while nobody is there, and how to find a place where something has happened     |
 | `sample.ts`     | Made-up data, as long as there is no platform. The city uses the data of the chat           |
 | `examples.*.ts` | The prepared answers. Those with `teach: true` become worked examples for the model         |
 | `asks.ts`       | What `npm run try-model -w screen` asks a model. `-- --about city` asks about the other one |
 
 The list of subjects is in [`subjects.ts`](../apps/screen/subjects.ts). The first one is what opens without `?about=`. If you add a third one there, the type checker says where else it is missing.
 
-A component in the scene gets the whole screen. `useScene()` tells it which part of that can be seen, and `useTour()` where to look while nobody is there. A factory or a campus in three dimensions goes in the same way, but nobody has tried that yet.
+A component in the scene gets the whole screen. `useScene()` tells it which part of that can be seen, and `useTour()` where to look while nobody is there, or when something has happened. A factory or a campus in three dimensions goes in the same way, but nobody has tried that yet.
 
 ## Models, data and the map
 

@@ -48,6 +48,8 @@ export interface UiNode {
   props: Record<string, unknown>
   kids: string[]
   text?: string
+  /** How often news has changed it: data that was there before and has been read again. Not what people do. */
+  news?: number
 }
 
 /** Incremental updates to the drawn interface: only what changed is sent. */

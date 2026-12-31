@@ -136,7 +136,7 @@ tone?: 'info' | 'good' | 'warn' | 'bad'
 
 ### Stat
 
-One important number. value is the plain number; separators and decimals are taken care of. delta is the change in percent and gets its arrow by itself.
+One important number. value is the plain number; separators and decimals are taken care of. delta is the change in percent and gets its arrow by itself. warnBelow and warnAbove are limits that people have named; beyond them the number stands out.
 
 ```
 label: string
@@ -147,6 +147,8 @@ delta?: number
 deltaLabel?: string
 note?: string
 size?: 'md' | 'lg' | 'hero'
+warnBelow?: number
+warnAbove?: number
 ```
 
 ```

@@ -31,6 +31,7 @@ export const FLIGHTS: Subject = {
   look: 'light',
   catalog: mergeCatalogs(GLOBE, places(['Globe'])),
   sample: sampleFlights,
+  moves: 20,
   purpose: {
     en: 'This interface fills a big screen that shows the flights between large cities all over the world. Most of the time people only look at it from a few metres away, and now and then one of them uses it.',
     'zh-CN': '这块界面占满一整块大屏，展示全球大城市之间的航班。平时大家只是在几米外看，偶尔有一个人操作。',

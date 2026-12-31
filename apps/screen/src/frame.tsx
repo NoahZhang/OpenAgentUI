@@ -14,6 +14,7 @@ import {
 } from 'react'
 import { rowsOf, type Side, WIDTHS, widthsOf } from '../shared/sizes.ts'
 import { InHand, ScreenPanel, Standing, useGlide } from './arranging.tsx'
+import { ScreenStat } from './Limits.tsx'
 
 /** What floats on the scene, in pixels from each edge. A scene shows what matters in the rest. */
 export interface Covered {
@@ -239,4 +240,5 @@ export const PLACE_PARTS = {
   Left: (props: { width?: number; rows?: string } & PartExtras) => <Column side="Left" {...props} />,
   Right: (props: { width?: number; rows?: string } & PartExtras) => <Column side="Right" {...props} />,
   Panel: ScreenPanel,
+  Stat: ScreenStat,
 }

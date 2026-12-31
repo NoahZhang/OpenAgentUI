@@ -65,9 +65,9 @@ export function harness(
   const runtime = new Runtime({
     catalog: used,
     engine,
-    onUi(ops) {
+    onUi(ops, news) {
       ui.push(ops)
-      store.apply(ops)
+      store.apply(ops, news)
     },
     onNeedData(key, source, params) {
       needs.push({ key, source, params })

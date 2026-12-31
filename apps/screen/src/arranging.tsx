@@ -17,6 +17,7 @@ import { ICONS } from '../../../examples/city/src/common/icons.tsx'
 import type { Language } from '../../../examples/city/src/common/language.tsx'
 import type { Arranger, Drawn, Place } from '../shared/arrange.ts'
 import { fit, LOWEST, SIDES, type Side, type Sizes, WIDTHS } from '../shared/sizes.ts'
+import { Alarmed } from './alarms.tsx'
 import { ARRANGING_WORDS } from './arranging-words.ts'
 import { Tour } from './tour.ts'
 import './arranging.css'
@@ -382,9 +383,12 @@ const { Panel } = standardParts
 /** A panel on the screen, with what can be done to it. */
 export function ScreenPanel({ children, ...props }: { title?: string; note?: string } & PartExtras) {
   const place = useContext(Standing)
+  const alarmed = useContext(Alarmed)
+  const here = place && alarmed?.in?.side === place.side && alarmed.in.at === place.at
   return (
     <Panel {...props}>
       <Standing.Provider value={null}>{children}</Standing.Provider>
+      {here ? <i className="alarm-here" data-level={alarmed.level} /> : null}
       {place ? <Tools place={place} title={props.title} /> : null}
     </Panel>
   )

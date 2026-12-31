@@ -56,9 +56,10 @@ export async function openPlatform(config: Config, language: string, kind: Kind)
   // The sample city is behind MCP like a real platform, to show how one is connected. Other samples are read directly.
   if (!url && kind.sample) {
     const { ontology, query } = kind.sample(language)
+    const began = Date.now()
     const platform: OntologySource = {
       describe: async () => ontology,
-      query: async (type, q) => query(type, q),
+      query: async (type, q) => query(type, q, (Date.now() - began) / 1000),
       close: async () => {},
     }
     return { platform, ontology: pick(ontology, types), sample: true }
@@ -154,7 +155,7 @@ export async function startCity(
     const about = () => ({
       ontology: ontology as unknown as Json,
       sample,
-      refresh: config.refresh,
+      refresh: sample && kind.moves ? Math.min(config.refresh, kind.moves) : config.refresh,
       model: settings.model(id.language)?.name ?? null,
       search: Boolean(settings.model(id.language) && settings.search(id.language)),
       settings: settings.editable,

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { routeOf } from '../city/stops.ts'
 import { type OnGlobe, routeOf as routeOnGlobe } from '../flights/stops.ts'
+import { oneOf } from '../src/tour.ts'
 
 const regions = ['Harbourside', 'Eastbay', 'Millfield'].map((name) => ({ name }))
 const firm = (name: string, district: string, revenue: number) => ({ name, district, revenue })
@@ -100,4 +101,25 @@ test('where everything leads to one place: from there to where it comes from', (
 test('nothing on the earth yet, nowhere to go', () => {
   assert.deepEqual(around({}), [null])
   assert.deepEqual(around({ places: [{ name: 'Nowhere' }, { lng: 3 }] }), [null])
+})
+
+test('where something has happened is found by whatever is said about it', () => {
+  const places = ['York', 'New York', 'Rome']
+  assert.equal(oneOf(places, ['Fog in Rome', 'York']), 'York', 'one that is named by itself')
+  assert.equal(oneOf(places, ['Strike', 'New York, 12 minutes', 'All of Rome']), 'New York', 'or else the first')
+  assert.equal(oneOf(places, ['From Rome to New York']), 'Rome')
+  assert.equal(oneOf(places, ['Strike in Oslo']), undefined)
+  assert.equal(oneOf(['', 'Rome'], ['Strike']), undefined)
+})
+
+test('it can be a place that is on no tour', () => {
+  const points = [firm('A', 'Eastbay', 1), firm('B', 'Harbourside', 9)]
+  const map = routeOf({ regions, points })
+  assert.deepEqual(map.find!(['Late', 'A: nobody pays']), { kind: 'Enterprise', name: 'A' })
+  assert.deepEqual(map.find!(['Flood', 'Millfield']), { kind: 'District', name: 'Millfield' })
+  assert.equal(map.find!(['Flood', 'Elsewhere']), undefined)
+  const at = { lng: 11, lat: 60 }
+  const globe = routeOnGlobe({ places: [{ name: 'Oslo', ...at }, { name: 'Rome', ...at }, { name: 'Paris' }] })
+  assert.deepEqual(globe.find!(['Snow', 'Oslo']), { kind: 'Place', name: 'Oslo' })
+  assert.equal(globe.find!(['Snow', 'Paris']), undefined, 'nobody knows where that is')
 })

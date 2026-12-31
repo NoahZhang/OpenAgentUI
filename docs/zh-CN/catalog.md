@@ -76,6 +76,7 @@ export const Interface = ({ surface }: { surface: Surface }) => <LiveSurface sur
 | `$pending` | 哪些属性的数据还没到。这时显示占位                            |
 | `$error`   | 为什么没有东西可以显示                                        |
 | `$meta`    | 每个值是从哪里来的，交给 `<OriginMark meta={$meta?.value} />` |
+| `$news`    | 重新读到的数据改变了它，这个数就加一；用户自己引起的变化不算  |
 
 写组件时可以用这些 Hook：`useFormat()` 按登记表的语言写数字、单位和时间；`useField($meta?.rows)` 查字段的显示名称；`useWords()` 取自带组件用到的几个词；`useLookup()` 取 `lookup` 要找的东西。在画布上画图的组件，可以用 `onThemeChange()` 知道页面颜色什么时候变了。
 

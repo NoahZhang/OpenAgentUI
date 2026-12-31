@@ -80,6 +80,11 @@ export const PLACE_RULES: Text[] = [
     'zh-CN':
       '两边的面板跟着主景走：把选中的对象存进状态，面板显示和它有关的内容，没有选中时显示全部。没有人操作时，屏幕会自己逐个选中，轮流展示。',
   },
+  {
+    en: 'Mark what is out of order, and only that, with tone="warn" or tone="bad", and write the name of the place next to it as it is in the scene. As soon as there is something new of that kind, the screen says so and goes there. Limits of a number are for when people name them: "tell me when it is below 80%" is warnBelow={80}.',
+    'zh-CN':
+      '不正常的内容用 tone="warn" 或 tone="bad" 标出来，正常的不标，旁边写上它在主景里的名称。一旦新出现这样的内容，屏幕会提醒，并转到那里。数字的界限只在有人说了时才写：“低于 80% 就提醒”就是 warnBelow={80}。',
+  },
 ]
 
 /**

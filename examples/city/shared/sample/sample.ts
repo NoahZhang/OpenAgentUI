@@ -7,15 +7,14 @@ export type Both = [en: string, zh: string]
 /** Made-up data, the way an ontology platform would hand it over. */
 export interface Sample {
   ontology: Ontology
-  query(type: string, q?: ObjectQuery): Record<string, unknown>[]
+  /** `at` is how many seconds it has been going on, for a sample in which something happens. */
+  query(type: string, q?: ObjectQuery, at?: number): Record<string, unknown>[]
 }
+type Rows = Record<string, Record<string, unknown>[]>
 
 /** `make` gets to know the language, and the way to say things in it. Everything is made once for each language. */
 export function sampleOf(
-  make: (
-    language: string,
-    say: (text: Both) => string,
-  ) => { ontology: Ontology; rows: Record<string, Record<string, unknown>[]> },
+  make: (language: string, say: (text: Both) => string) => { ontology: Ontology; rows: Rows | ((at: number) => Rows) },
 ): (language: string) => Sample {
   const made = new Map<string, Sample>()
   return (language) => {
@@ -23,7 +22,8 @@ export function sampleOf(
     let sample = made.get(code)
     if (!sample) {
       const { ontology, rows } = make(code, ([en, zh]) => (code === 'en' ? en : zh))
-      made.set(code, (sample = { ontology, query: (type, q) => find(rows[type], type, q, code) }))
+      const now = (at: number) => (typeof rows === 'function' ? rows(at) : rows)
+      made.set(code, (sample = { ontology, query: (type, q, at = 0) => find(now(at)[type], type, q, code) }))
     }
     return sample
   }

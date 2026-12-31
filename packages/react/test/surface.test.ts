@@ -62,6 +62,30 @@ test('reading again changes numbers in place, and a failure keeps the last ones'
   surface.close()
 })
 
+test('it can be told what other data has changed, and what somebody has', async () => {
+  let cups = 10
+  const Slider = { desc: 'x', props: 'value: number; onChange: (n: number) => void', children: 'none' as const }
+  const surface = new Surface({ catalog: { ...CATALOG, components: { Slider } }, query: async () => [{ cups }] })
+  surface.write(`<script>
+const rows = useData('Sales')
+const [times, setTimes] = useState(1)
+</script>
+
+<Slider value={rows[0].cups * times} onChange={setTimes} />
+`)
+  const slider = () => surface.store.get(surface.store.get('root')!.kids[0])!
+  await until(() => slider()?.props.value === 10)
+  assert.equal(slider().news, undefined)
+  cups = 11
+  await surface.refresh()
+  await surface.caughtUp()
+  assert.deepEqual([slider().props.value, slider().news], [11, 1])
+  surface.handler((slider().props.onChange as { $h: string }).$h)(2)
+  await surface.caughtUp()
+  assert.deepEqual([slider().props.value, slider().news], [22, 1])
+  surface.close()
+})
+
 test('data that never arrived shows as missing, and comes in with a later round', async () => {
   let down = true
   const surface = new Surface({

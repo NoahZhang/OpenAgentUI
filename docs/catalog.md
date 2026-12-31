@@ -75,6 +75,7 @@ Callbacks such as `onPick` arrive as ordinary functions. For a control of your o
 | `$pending` | Names of props whose data is still on its way. Show a placeholder    |
 | `$error`   | Why there is nothing to show                                         |
 | `$meta`    | Where each value came from, for `<OriginMark meta={$meta?.value} />` |
+| `$news`    | How often new data has changed it. What people do does not count     |
 
 Hooks for components: `useFormat()` for numbers, units and times in the language of the catalog, `useField($meta?.rows)` for what people call a field, `useWords()` for the few words of the standard set, and `useLookup()` for what `lookup` names. If you draw on a canvas, `onThemeChange()` tells you when the colours of the page changed.
 

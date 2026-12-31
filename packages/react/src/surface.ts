@@ -405,7 +405,7 @@ export class Surface {
         if (this.mode === 'starting') this.mode = 'worker'
         return
       case 'ui':
-        this.store.apply(m.ops)
+        this.store.apply(m.ops, m.news)
         return this.forget(m.ops)
       case 'ahead':
         return this.prefetch(m.source, m.params)

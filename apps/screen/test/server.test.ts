@@ -67,6 +67,23 @@ test('it opens on something, and keeps to itself in a database that others use, 
   assert.deepEqual(flying.steps(), flights.steps())
 })
 
+test('made-up data goes on by itself, and is read as often as something happens in it', async (t) => {
+  const wall = await start(settings(await folder(), { refresh: 60 }), ownScreens)
+  const refreshes = async (query: Record<string, string>) => {
+    const { events, port } = visit(wall, `${unique}-moves`, query)
+    await until(() => events.length > 0)
+    const [hello] = events
+    return { port, refresh: hello.t === 'hello' && (hello.app as { refresh: number }).refresh }
+  }
+  assert.equal((await refreshes(screen)).refresh, 60, 'nothing happens in the city')
+  const { port, refresh } = await refreshes(usual)
+  assert.equal(refresh, 20)
+  const latest = async () => ((await port.query('Event', {})) as { airport: string }[])[0].airport
+  assert.equal(await latest(), 'Delhi')
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 60_000 })
+  assert.equal(await latest(), 'Tokyo')
+})
+
 test('what a screen is about decides its data, and nobody gets something else than what they asked for', async () => {
   const wall = await start(settings(await folder()), ownScreens)
   const health = async (about: string, lang = 'en') => (await call(wall, `/api/health?lang=${lang}${about}`)).body

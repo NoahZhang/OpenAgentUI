@@ -10,7 +10,7 @@ import {
 } from '@openagentui/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { cityCatalog, type Kind } from '../../../examples/city/shared/catalog.ts'
-import { EMPTY, type Shelf as OnShelf } from '../../../examples/city/shared/shelf.ts'
+import { EMPTY, inTurn, type Shelf as OnShelf } from '../../../examples/city/shared/shelf.ts'
 import { habit, type Kept, keep } from '../../../examples/city/src/common/keep.ts'
 import { LANGUAGES, type Language } from '../../../examples/city/src/common/language.tsx'
 import { type Info, localPort, remotePort, STANDALONE } from '../../../examples/city/src/common/port.ts'
@@ -19,12 +19,15 @@ import { useSeconds } from '../../../examples/city/src/common/use-seconds.ts'
 import { useSettled } from '../../../examples/city/src/common/use-settled.ts'
 import { useVoice } from '../../../examples/city/src/common/voice.ts'
 import { Arrange, ArrangeBar } from './Arrange.tsx'
+import { ALARM_WORDS } from './alarm-words.ts'
+import { AlarmCard, Alarmed, useAlarms, useMarkOf } from './alarms.tsx'
 import { InHand, useArranging } from './arranging.tsx'
 import { ARRANGING_WORDS } from './arranging-words.ts'
 import { Dock } from './Dock.tsx'
 import { Frame, Over, PLACE_PARTS } from './frame.tsx'
 import { inPage } from './in-page.ts'
 import { onServer } from './keeping.ts'
+import { Limiting, useLimiting } from './Limits.tsx'
 import { Making } from './Making.tsx'
 import { miniature } from './miniature.ts'
 import { leave, useAway } from './presence.ts'
@@ -33,7 +36,7 @@ import { Shelf, Turns } from './Shelf.tsx'
 import { SHELF_WORDS } from './shelf-words.ts'
 import { steady } from './steady.ts'
 import { Thought } from './Thought.tsx'
-import { byItself, type Sign, Tour } from './tour.ts'
+import { byItself, type Route, type Sign, Tour } from './tour.ts'
 import { SCREEN_WORDS, type ScreenWords } from './words.ts'
 
 export interface ScreenProps {
@@ -56,6 +59,8 @@ const asked = new URLSearchParams(location.search)
 const TOUR = asked.has('tour') ? Number(asked.get('tour')) || 0 : 60
 /** For whoever does not like things that move, a scene only goes round if the address says so. */
 const GOES_ROUND = asked.has('tour') || !matchMedia('(prefers-reduced-motion: reduce)').matches
+/** Whether it says when something has got worse. ?alarms=0 is never. */
+const ALARMS = asked.get('alarms') !== '0'
 /** The same before the controls go out of the way. */
 const DOCK = 15
 
@@ -139,21 +144,67 @@ export function App(props: ScreenProps) {
     arranging?.done()
     setShowShelf(false)
   }, [touring])
+  // While an answer is written, it is still about the picture before.
+  const settled = useRef(last)
+  if (!busy) settled.current = last
+  const { current: shown } = settled
+  const watched = useMemo(
+    () => (ALARMS && shown ? [shown, ...inTurn(shelf).map((p) => ({ ...p, picture: p.id }))] : []),
+    [shelf, shown],
+  )
+  const { alarm, more, next } = useAlarms({
+    documents: watched,
+    catalog: info && (() => cityCatalog(info.ontology, language, kind)),
+    language,
+    query: (source, params) => port.query(source, params),
+    round: fresh,
+    seconds: touring ? 25 : 60,
+  })
+  const [stays, setStays] = useState(false)
   const rounds = useRounds({
     talk,
     shelf,
     away: touring,
     longAway,
     tours: GOES_ROUND,
+    stays,
     query: (source, params) => port.query(source, params),
     show: keeping.show,
   })
+  // Where that can be seen: in the picture that is here, in one that is only kept, or in the one of the screen.
+  const mark = useMarkOf(alarm, talk.surface, language)
+  const told = alarm?.pictures.includes(rounds.picture?.id) ?? false
+  const seen = told || !alarm?.number ? mark : null
+  const here = told || seen !== null
+  const elsewhere = here ? undefined : alarm?.pictures.find((picture) => picture !== undefined)
+  const isSaid = here || elsewhere !== undefined
+  useEffect(() => setStays(isSaid), [isSaid])
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once for each of them
+  useEffect(() => {
+    if (touring && elsewhere) rounds.visit(elsewhere)
+  }, [alarm, touring, elsewhere])
+  const finder = useRef<Route['find']>(undefined)
   const [sign, setSign] = useState<Sign | null>(null)
   // What was kept with something picked in it is about that. To go round would take it back.
   const still = Object.keys((rounds.picture ?? last)?.state ?? {}).length > 0
   // On the way to the next picture nobody knows yet where there is something to see in it.
   const goesRound = touring && !still && !rounds.turning && GOES_ROUND
-  const tour = useMemo(() => ({ on: goesRound, say: setSign }), [goesRound])
+  // It goes to where it has happened by itself. Whoever is there decides about that.
+  const [goesTo, setGoesTo] = useState<typeof alarm>(null)
+  const goes = here && !rounds.turning && (goesTo === alarm || (touring && !still))
+  useEffect(() => {
+    if (goes) setGoesTo(alarm)
+  }, [goes, alarm])
+  const to = goes ? alarm?.names : undefined
+  const tour = useMemo(() => ({ on: goesRound, away: touring, to, say: setSign, finder }), [goesRound, touring, to])
+  const alarmed = useMemo(() => (alarm && seen ? { in: seen.in, level: alarm.level } : null), [alarm, seen])
+  const from = alarm?.number ? shelf.pictures.find(({ id }) => id === alarm.pictures[0])?.title : undefined
+  const isMore = alarm && goesTo !== alarm && (!seen || finder.current?.(alarm.names))
+  const go = () => {
+    if (elsewhere) void rounds.visit(elsewhere)
+    else if (!here) rounds.back()
+    setGoesTo(alarm)
+  }
 
   const say = async (text: string) => {
     // What is offered goes on from the picture of the screen. Anything else is about the one that is here.
@@ -163,6 +214,7 @@ export function App(props: ScreenProps) {
   }
   const now = useRef({ say, begin })
   now.current = { say, begin }
+  const limit = useLimiting(talk, () => cityCatalog(info!.ontology, language, kind), rounds.settle, ask)
   // On a new screen, the first thing to do is to put something on it.
   const begun = useRef(!empty)
   useEffect(() => {
@@ -198,16 +250,20 @@ export function App(props: ScreenProps) {
       </Over>
 
       <Tour.Provider value={tour}>
-        <InHand.Provider value={arranging?.hand ?? null}>
-          {talk.surface ? (
-            <LiveSurface
-              surface={talk.surface}
-              parts={parts}
-              fill
-              empty={busy || talk.steps.length ? null : <p className="screen-empty">{words.empty}</p>}
-            />
-          ) : null}
-        </InHand.Provider>
+        <Alarmed.Provider value={alarmed}>
+          <Limiting.Provider value={busy || arranging || touring ? null : limit}>
+            <InHand.Provider value={arranging?.hand ?? null}>
+              {talk.surface ? (
+                <LiveSurface
+                  surface={talk.surface}
+                  parts={parts}
+                  fill
+                  empty={busy || talk.steps.length ? null : <p className="screen-empty">{words.empty}</p>}
+                />
+              ) : null}
+            </InHand.Provider>
+          </Limiting.Provider>
+        </Alarmed.Provider>
       </Tour.Provider>
 
       {showMaking ? <Making language={language} talk={talk} onClose={() => setShowMaking(false)} /> : null}
@@ -296,7 +352,17 @@ export function App(props: ScreenProps) {
             onClose={() => setShowShelf(false)}
           />
         ) : null}
-        {rounds.turn ? (
+        {alarm ? (
+          <AlarmCard
+            key={alarm.key}
+            alarm={alarm}
+            from={from}
+            more={more}
+            words={ALARM_WORDS[language]}
+            onGo={!touring && isMore ? go : undefined}
+            onClose={touring ? undefined : next}
+          />
+        ) : rounds.turn ? (
           <Turns {...rounds.turn} seconds={shelf.seconds ?? 0} />
         ) : sign ? (
           <ol className="tour" aria-hidden="true">

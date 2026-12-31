@@ -37,8 +37,11 @@ export interface RuntimeOptions {
   catalog: Catalog
   /** The JavaScript engine, from loadEngine(). Left out, it is loaded here, and everything that needs no calculation is drawn meanwhile. */
   engine?: Engine
-  /** Interface changes to draw. Only what changed. */
-  onUi: (ops: UiOp[]) => void
+  /**
+   * Interface changes to draw. Only what changed. It is `news` when all of it comes from data that was there before and
+   * has been read again, and nothing from what somebody did, or from another program.
+   */
+  onUi: (ops: UiOp[], news: boolean) => void
   /** The program needs data that has not been delivered yet. Answer with setData(). */
   onNeedData?: (key: string, source: string, params: Json) => void
   /** Data the program no longer reads. A live source can stop sending it. */
@@ -157,6 +160,9 @@ export class Runtime {
   private first = false
   /** The sandbox does not know yet what is set. */
   private unset = false
+  /** Since the last picture: data has been read again, and something else has happened. */
+  private news = false
+  private other = false
   private parts: Part[] = []
   private text: string[] = []
   /** Pieces that cannot run, with the reason. */
@@ -202,6 +208,7 @@ export class Runtime {
 
   /** Extend the running program with newly compiled parts. */
   apply(ops: ProgramOp[]) {
+    this.other = true
     for (const op of ops) {
       switch (op.op) {
         case 'node':
@@ -259,6 +266,10 @@ export class Runtime {
   }
 
   setData(key: string, result: { value: unknown } | { error: string }) {
+    // What arrives for the first time is no news. It was only not there yet.
+    const known = this.data.get(key)
+    if (known && 'value' in known && 'value' in result) this.news = true
+    else this.other = true
     this.data.set(key, 'error' in result ? { error: result.error } : { value: result.value })
     this.sent.delete(key)
     this.again()
@@ -266,6 +277,7 @@ export class Runtime {
 
   /** The web pages this program may refer to. */
   setPages(pages: Page[]) {
+    this.other = true
     this.pages = pages
     this.schedule()
   }
@@ -274,6 +286,7 @@ export class Runtime {
   event(handler: string, args: unknown[]) {
     const n = this.handlers.get(handler)
     if (n === undefined || !this.sandbox || this.disposed) return
+    this.other = true
     const passing = onlyPasses(handler.slice(handler.indexOf(':') + 1))
     try {
       const { asked, error } = this.sandbox.event(n, args, passing)
@@ -309,7 +322,7 @@ export class Runtime {
     // Nobody was looking, so nothing has happened.
     if (gap > 1000) for (const c of this.clocks.values()) if (c.since !== undefined) c.since += gap
     this.frameAt = now
-    this.stale = true
+    this.stale = this.other = true
     this.flush()
   }
 
@@ -499,7 +512,12 @@ export class Runtime {
   private keepTime(run: Outcome['run'], shown: Record<string, number>) {
     for (const every of run.ticks) {
       if (this.ticks.has(every)) continue
-      const tick = { n: 0, timer: setInterval(() => (tick.n++, this.again()), every * 1000) }
+      const next = () => {
+        tick.n++
+        this.other = true
+        this.again()
+      }
+      const tick = { n: 0, timer: setInterval(next, every * 1000) }
       this.ticks.set(every, tick)
       // On a server, a clock on some screen is no reason to keep the process alive.
       ;(tick.timer as { unref?: () => void }).unref?.()
@@ -526,7 +544,7 @@ export class Runtime {
     this.frameAt = performance.now()
     if (this.o.onMoving) this.o.onMoving(moving)
     else if (moving) {
-      this.frames = setInterval(() => this.again(), 33)
+      this.frames = setInterval(() => ((this.other = true), this.again()), 33)
       ;(this.frames as { unref?: () => void }).unref?.()
     } else clearInterval(this.frames)
   }
@@ -551,7 +569,9 @@ export class Runtime {
     this.handlers = new Map()
     this.reconcile(this.screen, next, ops)
     this.first = false
-    if (ops.length) this.o.onUi(ops)
+    const news = this.news && !this.other
+    this.news = this.other = false
+    if (ops.length) this.o.onUi(ops, news)
     this.exchange()
     this.report()
   }

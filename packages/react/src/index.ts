@@ -1,6 +1,7 @@
 'use client'
 
 export { pictureSearch, standardCatalog } from './catalog.ts'
+export { beyond } from './changes.ts'
 export { type PartExtras, type Parts, useFormat, useLookup, useSurface, useWords } from './context.ts'
 export { type Format, formatIn } from './format.ts'
 export { GeneratedUI, type GeneratedUIProps } from './generated.tsx'

@@ -9,18 +9,20 @@ export class UiStore {
   private listeners = new Map<string, Set<() => void>>()
   private readonly watchers = new Set<(ops: UiOp[]) => void>()
 
-  apply(ops: UiOp[]) {
+  /** With `news`, all of it comes from data that has been read again, see UiNode. */
+  apply(ops: UiOp[], news = false) {
     const touched = new Set<string>()
+    const count = (before = 0) => (news ? { news: before + 1 } : before ? { news: before } : {})
     for (const op of ops) {
       if (op.op === 'put') {
-        this.nodes.set(op.id, { id: op.id, type: op.type, props: op.props, kids: [], text: op.text })
+        this.nodes.set(op.id, { id: op.id, type: op.type, props: op.props, kids: [], text: op.text, ...count() })
         touched.add(op.id)
       } else if (op.op === 'set') {
         const n = this.nodes.get(op.id)
         if (!n) continue
         const props = { ...n.props, ...op.props }
         for (const name of op.drop ?? []) delete props[name]
-        this.nodes.set(op.id, { ...n, props, text: op.text ?? n.text })
+        this.nodes.set(op.id, { ...n, props, text: op.text ?? n.text, ...count(n.news) })
         touched.add(op.id)
       } else if (op.op === 'kids') {
         const n = this.nodes.get(op.id)

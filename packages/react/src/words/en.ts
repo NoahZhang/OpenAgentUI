@@ -27,6 +27,8 @@ export const en: Words = {
   data: 'data',
   in: (unit) => `in ${unit}`,
   target: (value) => `Target ${value}`,
+  below: (limit) => `below ${limit}`,
+  above: (limit) => `above ${limit}`,
   low: 'low',
   high: 'high',
   total: 'Total',

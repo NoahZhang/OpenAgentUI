@@ -5,6 +5,9 @@ import { angleBetween, unit } from './sphere.ts'
 /*
  * What flies between twenty cities. The cities and where they are, are real, and so are the
  * distances. Everything else is made up: the figures, the delays, and what happens there.
+ *
+ * It goes on by itself: planes land, numbers move, and every few minutes something happens somewhere. All of that
+ * follows from how long it has been going on, so whoever looks at the same moment sees the same.
  */
 const REGIONS: Record<string, Both> = {
   europe: ['Europe', '欧洲'],
@@ -130,72 +133,185 @@ const SEVERAL: Record<string, number[]> = {
 const DAY = [5, 2, 1, 1, 3, 16, 46, 66, 64, 58, 52, 55, 60, 57, 52, 55, 61, 68, 64, 54, 44, 33, 21, 11]
 const NIGHT = [40, 45, 47, 38, 28, 26, 30, 40, 46, 42, 33, 28, 27, 32, 38, 34, 28, 25, 26, 30, 35, 39, 41, 42]
 
-const EVENTS: { at: string; kind: keyof typeof KINDS; title: Both; effect: Both; wait: number; time: string }[] = [
-  {
-    at: 'delhi',
-    kind: 'weather',
-    title: ['Fog lifts slowly, departures move back', '雾散得慢，起飞整体顺延'],
-    effect: ['Take-offs wait 27 minutes longer', '起飞平均多等 27 分钟'],
-    wait: 27,
-    time: '14:20',
-  },
-  {
-    at: 'newyork',
-    kind: 'weather',
-    title: ['Thunderstorms nearby, some routes go around', '附近有雷雨，部分航线绕行'],
-    effect: ['Landings wait 18 minutes longer', '降落平均多等 18 分钟'],
-    wait: 18,
-    time: '14:05',
-  },
-  {
-    at: 'london',
-    kind: 'runway',
-    title: ['Northern runway closed for repairs', '北侧跑道关闭检修'],
-    effect: ['Landings wait 12 minutes longer', '降落平均多等 12 分钟'],
-    wait: 12,
-    time: '13:40',
-  },
-  {
-    at: 'sanfrancisco',
-    kind: 'weather',
-    title: ['Low clouds, landings on one runway only', '云层低，只用一条跑道降落'],
-    effect: ['Landings wait 11 minutes longer', '降落平均多等 11 分钟'],
-    wait: 11,
-    time: '13:15',
-  },
-  {
-    at: 'paris',
-    kind: 'traffic',
-    title: ['More planes than usual', '航班比平时密'],
-    effect: ['Landings wait 6 minutes longer', '降落平均多等 6 分钟'],
-    wait: 6,
-    time: '12:50',
-  },
-  {
-    at: 'shanghai',
-    kind: 'traffic',
-    title: ['Limits on traffic have been lifted', '流量限制已经解除'],
-    effect: ['Back to the usual pace', '恢复正常放行'],
-    wait: 0,
-    time: '12:10',
-  },
-  {
-    at: 'singapore',
-    kind: 'weather',
-    title: ['The storm has passed', '雷雨已经过去'],
-    effect: ['Both runways in use again', '两条跑道都已恢复'],
-    wait: 0,
-    time: '11:35',
-  },
-  {
-    at: 'sydney',
-    kind: 'runway',
-    title: ['New runway lights are in use', '新的跑道灯投入使用'],
-    effect: ['Two runways at night again', '夜间恢复双跑道运行'],
-    wait: 0,
-    time: '10:20',
-  },
+interface Happening {
+  at: string
+  kind: keyof typeof KINDS
+  title: Both
+  effect: Both
+  /** Minutes that planes wait longer because of it. */
+  wait: number
+  /** When it began, and when it is over, in seconds. What began before all this has the time it says. */
+  from: number | string
+  till: number
+}
+const happening = (
+  at: string,
+  kind: Happening['kind'],
+  title: Both,
+  effect: Both,
+  wait: number,
+  from: Happening['from'],
+  till: number,
+): Happening => ({ at, kind, title, effect, wait, from, till })
+
+const landings = (minutes: number): Both => [`Landings wait ${minutes} minutes longer`, `降落平均多等 ${minutes} 分钟`]
+const departures = (minutes: number): Both => [
+  `Take-offs wait ${minutes} minutes longer`,
+  `起飞平均多等 ${minutes} 分钟`,
 ]
+/** How things stand at the beginning, latest first. Some of it is over after a while. */
+const BEFORE: Happening[] = [
+  happening(
+    'delhi',
+    'weather',
+    ['Fog lifts slowly, departures move back', '雾散得慢，起飞整体顺延'],
+    departures(27),
+    27,
+    '14:20',
+    200,
+  ),
+  happening(
+    'newyork',
+    'weather',
+    ['Thunderstorms nearby, some routes go around', '附近有雷雨，部分航线绕行'],
+    landings(18),
+    18,
+    '14:05',
+    640,
+  ),
+  happening(
+    'london',
+    'runway',
+    ['Northern runway closed for repairs', '北侧跑道关闭检修'],
+    landings(12),
+    12,
+    '13:40',
+    900,
+  ),
+  happening(
+    'sanfrancisco',
+    'weather',
+    ['Low clouds, landings on one runway only', '云层低，只用一条跑道降落'],
+    landings(11),
+    11,
+    '13:15',
+    400,
+  ),
+  happening('paris', 'traffic', ['More planes than usual', '航班比平时密'], landings(6), 6, '12:50', 760),
+  happening(
+    'shanghai',
+    'traffic',
+    ['Limits on traffic have been lifted', '流量限制已经解除'],
+    ['Back to the usual pace', '恢复正常放行'],
+    0,
+    '12:10',
+    -200,
+  ),
+  happening(
+    'singapore',
+    'weather',
+    ['The storm has passed', '雷雨已经过去'],
+    ['Both runways in use again', '两条跑道都已恢复'],
+    0,
+    '11:35',
+    -300,
+  ),
+  happening(
+    'sydney',
+    'runway',
+    ['New runway lights are in use', '新的跑道灯投入使用'],
+    ['Two runways at night again', '夜间恢复双跑道运行'],
+    0,
+    '10:20',
+    -450,
+  ),
+]
+/** What happens after that, and again and again. */
+const AFTER: Happening[] = [
+  happening(
+    'tokyo',
+    'weather',
+    ['Strong crosswind, planes land further apart', '侧风很大，降落间隔拉长'],
+    landings(14),
+    14,
+    50,
+    290,
+  ),
+  happening('dubai', 'runway', ['Sand on the southern runway', '南侧跑道有积沙'], landings(16), 16, 330, 540),
+  happening(
+    'beijing',
+    'traffic',
+    ['Too many planes at once, take-offs are held', '空域繁忙，放行变慢'],
+    departures(19),
+    19,
+    500,
+    740,
+  ),
+  happening(
+    'singapore',
+    'weather',
+    ['Thunderstorm, landings are paused', '雷暴，暂停降落'],
+    landings(25),
+    25,
+    730,
+    940,
+  ),
+  happening(
+    'saopaulo',
+    'traffic',
+    ['A computer failure slows down check-in', '值机系统故障，登机变慢'],
+    departures(21),
+    21,
+    960,
+    1170,
+  ),
+]
+const ROUND = 1200
+/** When it is over: planes go as usual. */
+const OVER: Both = ['Back to the usual pace', '恢复正常放行']
+/** For so many seconds, it is worth knowing that something is over. After that, nobody has to look out for it. */
+const KNOWN = 500
+
+/** One second here is that many there, or nobody would ever see a plane land. It begins at half past two. */
+const PACE = 12
+const clock = (at: number) => {
+  const minutes = Math.floor(14.5 * 60 + (at * PACE) / 60) % (24 * 60)
+  return [minutes / 60, minutes % 60].map((n) => String(Math.floor(n)).padStart(2, '0')).join(':')
+}
+
+type Happened = Omit<Happening, 'from'> & { from: number; time: string; id: string }
+/** All that has happened by now and still matters, latest first. */
+function happenedBy(at: number): Happened[] {
+  const list = BEFORE.map((e, i): Happened => ({ ...e, from: -i - 1, time: String(e.from), id: `e${i + 1}` }))
+  for (let round = Math.max(0, Math.floor(at / ROUND) - 1); round * ROUND <= at; round++)
+    AFTER.forEach((e, i) => {
+      const from = round * ROUND + Number(e.from)
+      if (from > at) return
+      const id = `r${round + 1}-${i + 1}`
+      list.push({ ...e, from, till: round * ROUND + e.till, time: clock(from), id })
+    })
+  return list.sort((a, b) => b.from - a.from)
+}
+
+/** How much longer planes wait in a city than at the beginning, in minutes. It builds up, and goes back slowly. */
+function waitIn(city: string, happened: readonly Happened[], at: number): number {
+  const share = (since: number, takes: number) => Math.max(0, Math.min(1, since / takes))
+  let wait = 0
+  for (const e of happened) {
+    if (e.at !== city) continue
+    const over = share(at - e.till, 90)
+    wait += e.from < 0 ? -e.wait * over : e.wait * share(at - e.from, 45) * (1 - over)
+  }
+  return wait
+}
+
+/** What goes up and down by itself, between -1 and 1. Everything begins at 0. */
+const drift = (i: number, at: number) => {
+  const wave = (t: number) =>
+    0.62 * Math.sin(2 * Math.PI * (t / 210 + spread(i))) + 0.38 * Math.sin(2 * Math.PI * (t / 83 + spread(i + 31)))
+  return (wave(at) - wave(0)) / 2
+}
+
 const KINDS = {
   weather: ['Weather', '天气'],
   runway: ['Runway', '跑道'],
@@ -303,57 +419,77 @@ export const sampleFlights = sampleOf((language, say) => {
   const routes = Object.entries(ROUTES).flatMap(([a, to]) =>
     Object.entries(to).flatMap(([b, daily]) => [routeFrom(a, b, daily), routeFrom(b, a, daily)]),
   )
-  const rows = {
-    Airport: Object.entries(CITIES).map(([key, c]) => ({
-      id: key,
-      name: say(c.name),
-      region: say(REGIONS[c.in]),
-      lng: c.at[0],
-      lat: c.at[1],
-      departures: c.departures,
-      change: c.change,
-      inbound: c.inbound,
-      onTime: c.onTime,
-      delay: c.delay,
+  const hoursOfAll = Object.entries(CITIES).flatMap(([key, c]) =>
+    share(c.departures, c.night ? NIGHT : DAY).map((departures, h) => ({
+      airport: name(key),
+      hour: String(h).padStart(2, '0'),
+      departures,
     })),
-    Route: routes.map(({ from, to, ...route }) => ({
-      id: `${from}-${to}`,
-      source: name(from),
-      target: name(to),
-      ...route,
-    })),
-    Flight: routes.flatMap(({ from, to, hours, delay }, i) => {
-      const known = LEFT[`${from} ${to}`]
-      const gone = known === undefined ? 0.1 + 0.8 * spread(i) : 1 - known / hours
-      return (SEVERAL[`${from} ${to}`] ?? [gone]).map((share, k) => {
-        const left = Math.max(0.3, round(hours * (1 - share), 1))
-        return {
-          id: `${from}-${to}-${k + 1}`,
-          source: name(from),
-          target: name(to),
-          progress: Math.round((1 - left / hours) * 100),
-          left,
-          delay: Math.max(0, Math.round((spread(i * 7 + k * 3 + 1) - 0.55) * 2.4 * delay)),
-        }
-      })
-    }),
-    Hour: Object.entries(CITIES).flatMap(([key, c]) =>
-      share(c.departures, c.night ? NIGHT : DAY).map((departures, h) => ({
-        airport: name(key),
-        hour: String(h).padStart(2, '0'),
-        departures,
+  )
+  const rowsAt = (at: number) => {
+    const happened = happenedBy(at)
+    const waits = Object.fromEntries(Object.keys(CITIES).map((key) => [key, waitIn(key, happened, at)]))
+    return {
+      Airport: Object.entries(CITIES).map(([key, c], i) => ({
+        id: key,
+        name: say(c.name),
+        region: say(REGIONS[c.in]),
+        lng: c.at[0],
+        lat: c.at[1],
+        departures: c.departures,
+        change: c.change,
+        inbound: c.inbound + Math.round(c.inbound * (0.07 * drift(i, at) + 0.02 * drift(200, at))),
+        ...punctual(c.onTime, c.delay, waits[key], drift(i + 50, at)),
       })),
-    ),
-    Event: EVENTS.map((e, i) => ({
-      id: `e${i + 1}`,
-      title: say(e.title),
-      airport: name(e.at),
-      kind: say(KINDS[e.kind]),
-      state: e.wait ? state.limited : state.normal,
-      effect: say(e.effect),
-      wait: e.wait,
-      time: e.time,
-    })),
+      Route: routes.map(({ from, to, onTime, delay, inAir, ...route }, i) => ({
+        id: `${from}-${to}`,
+        source: name(from),
+        target: name(to),
+        ...route,
+        inAir: Math.max(1, inAir + Math.round(inAir * 0.12 * drift(i + 7, at))),
+        ...punctual(onTime, delay, (waits[from] + waits[to]) / 2, drift(i + 90, at)),
+      })),
+      Flight: routes.flatMap(({ from, to, hours, delay }, i) => {
+        const known = LEFT[`${from} ${to}`]
+        const gone = known === undefined ? 0.1 + 0.8 * spread(i) : 1 - known / hours
+        return (SEVERAL[`${from} ${to}`] ?? [gone]).map((share, k) => {
+          // When one has landed, the next one takes off.
+          const way = share + (at * PACE) / 3600 / hours
+          const lap = Math.floor(way)
+          const left = Math.max(at ? 0.1 : 0.3, round(hours * (1 - (way - lap)), 1))
+          return {
+            id: `${from}-${to}-${k + 1}${lap ? `-${lap}` : ''}`,
+            source: name(from),
+            target: name(to),
+            progress: Math.max(1, Math.round((1 - left / hours) * 100)),
+            left,
+            delay: Math.max(0, Math.round((spread(i * 7 + k * 3 + 1 + lap * 5) - 0.55) * 2.4 * delay)),
+          }
+        })
+      }),
+      Hour: hoursOfAll,
+      Event: happened.flatMap((e) => {
+        if (at >= e.till + KNOWN) return []
+        const over = at >= e.till
+        return {
+          id: e.id,
+          title: say(e.title),
+          airport: name(e.at),
+          kind: say(KINDS[e.kind]),
+          state: over ? state.normal : state.limited,
+          effect: say(over && e.wait ? OVER : e.effect),
+          wait: over ? 0 : e.wait,
+          time: e.time,
+        }
+      }),
+    }
+  }
+  // Everybody asks for the same moment.
+  let last: { at: number; rows: ReturnType<typeof rowsAt> } | undefined
+  const rows = (at: number) => {
+    const moment = Math.max(0, Math.floor(at))
+    if (last?.at !== moment) last = { at: moment, rows: rowsAt(moment) }
+    return last.rows
   }
   return { ontology, rows }
 })
@@ -374,6 +510,14 @@ function routeFrom(from: string, to: string, flights: number) {
     distance,
     onTime: Math.round((a.onTime + b.onTime) / 2 + luck * 8),
     delay: Math.max(3, Math.round((a.delay + b.delay) / 2 - luck * 8)),
+  }
+}
+
+/** Whoever has to wait longer is less often on time. */
+function punctual(onTime: number, delay: number, wait: number, drift: number) {
+  return {
+    onTime: Math.max(30, Math.min(99, Math.round(onTime - 0.5 * wait - 2.4 * drift))),
+    delay: Math.max(2, Math.round(delay + 0.6 * wait + 2.4 * drift)),
   }
 }
 

@@ -18,7 +18,8 @@ export type ToRuntime =
 
 export type FromRuntime =
   | { t: 'ready' }
-  | { t: 'ui'; ops: UiOp[] }
+  /** It is `news` when it comes from data that was read again, see RuntimeOptions.onUi. */
+  | { t: 'ui'; ops: UiOp[]; news?: true }
   /** The document will need this. Its component is still to come. */
   | { t: 'ahead'; source: string; params: Json }
   | { t: 'need'; key: string; source: string; params: Json }

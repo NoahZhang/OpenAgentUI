@@ -26,6 +26,8 @@ export const zhCN: Words = {
   data: '数据',
   in: (unit) => `单位：${unit}`,
   target: (value) => `目标 ${value}`,
+  below: (limit) => `低于 ${limit}`,
+  above: (limit) => `高于 ${limit}`,
   low: '低',
   high: '高',
   total: '合计',

@@ -8,10 +8,11 @@ type Props = GlobeProps & PartExtras
 
 /** As the scene, the earth has the whole screen, keeps clear of what floats on it, and shows one city after the other. */
 function Everywhere(props: Props & { covered: NonNullable<ReturnType<typeof useScene>> }) {
-  const stop = useTour(routeOf(props as OnGlobe), props.onPick as ((stop: Stop) => void) | undefined)
+  const pick = props.onPick as ((stop: Stop) => void) | undefined
+  const { stop, call } = useTour(routeOf(props as OnGlobe), pick, props.focus)
   return (
     <div className="screen-whole" data-clear>
-      <Globe {...props} focus={stop ? (stop.name ?? undefined) : props.focus} />
+      <Globe {...props} focus={stop ? (stop.name ?? undefined) : props.focus} call={call?.name ?? undefined} />
     </div>
   )
 }

@@ -12,8 +12,15 @@ export interface PartExtras {
   $error?: string
   /** Where the values came from, per prop. */
   $meta?: Record<string, PropMeta>
+  /** Its own element id in the store of the surface. */
+  $id?: string
   /** Child element ids, for layouts that treat children differently. */
   $kids?: string[]
+  /**
+   * How often news has changed this: data that was there before and has been read again. What people do does not count.
+   * So a component can point out that something has happened, and keeps quiet while somebody moves a slider.
+   */
+  $news?: number
   children?: ReactNode
 }
 
