@@ -77,6 +77,22 @@ export async function openPlatform(config: Config, language: string, kind: Kind)
   return { platform, ontology: pick(await platform.describe(), types), sample: !url }
 }
 
+/** What something else on this server gets to know, see CityOptions.also. */
+export interface Here {
+  server: Server
+  /** The pages, as anybody gets them. */
+  pages: RequestListener
+  /** Whether a web page from there may talk to this server. */
+  mayTalk(origin: string, request: IncomingMessage): boolean
+}
+export interface Also {
+  /** What every page hears of it, as a part of its app. */
+  app: Record<string, Json>
+  /** Its part of the API. Undefined where a request is meant for somebody else. */
+  api(at: URL, request: IncomingMessage): Promise<[status: number, body: unknown]> | undefined
+  close(): Promise<unknown>
+}
+
 export interface CityOptions {
   /**
    * The sorts of pages this is for, by name and all of one mode. The chat by default. A page says
@@ -85,6 +101,8 @@ export interface CityOptions {
   kinds?: Record<string, Kind>
   /** What it says it is when another one looks for a free port. */
   name?: string
+  /** Something else that this server does, next to pages and conversations. */
+  also?: (here: Here) => Promise<Also>
   /** These take the place of the model and the search that are set up. For tests. */
   write?: Writer
   search?: Search
@@ -96,7 +114,7 @@ export interface CityOptions {
 export async function startCity(
   config: Config,
   pages: (server: Server) => RequestListener | Promise<RequestListener>,
-  { kinds = { chat: CHAT }, name = 'openagentui-city', ...options }: CityOptions = {},
+  { kinds = { chat: CHAT }, name = 'openagentui-city', also, ...options }: CityOptions = {},
 ): Promise<City> {
   const words = serverWords(config.language)
   const wanted = await choosePort(config, name) // before anything is opened: two servers must not share a database
@@ -159,6 +177,7 @@ export async function startCity(
       model: settings.model(id.language)?.name ?? null,
       search: Boolean(settings.model(id.language) && settings.search(id.language)),
       settings: settings.editable,
+      ...more?.app,
       ...(isScreen ? { shelf: shelf as unknown as Json } : {}),
     })
     const talk = new Conversation({
@@ -233,6 +252,8 @@ export async function startCity(
     const language = languageOf(at)
     if (at.pathname.startsWith('/api/settings'))
       return json(response, ...(await settingsApi(at.pathname, request, settings, changed, language)))
+    const said = await more?.api(at, request)
+    if (said) return json(response, ...said)
     const kind = kindOf(at)
     if (!kind) return json(response, 404, { error: 'not found' })
     const one = /^\/api\/chats\/([\w-]{1,40})$/.exec(at.pathname)?.[1]
@@ -298,6 +319,7 @@ export async function startCity(
     return json(response, 404, { error: 'not found' })
   }
   const page = await pages(server)
+  const more = await also?.({ server, pages: page, mayTalk })
   const sockets = serveConversation(server, {
     conversation: (request) => {
       const at = new URL(request.url!, 'http://x')
@@ -328,6 +350,7 @@ export async function startCity(
     async close() {
       for (const { talk } of open.values()) talk.stop()
       sockets.close()
+      await more?.close()
       server.closeAllConnections()
       await new Promise((done) => server.close(done))
       for (const p of platforms.values()) await p.then(({ platform }) => platform.close()).catch(() => {})

@@ -1,0 +1,660 @@
+/* The page for a phone. It is held in one hand: large things to press, and what matters most in the upper half. Its colours
+   have the names that they have on the screen, as the globe looks them up. */
+:root {
+  --color-background-body: #f4f4fa;
+  --color-background-card: #ffffff;
+  --color-background-muted: #ececf5;
+  --color-text-primary: #14181e;
+  --color-text-secondary: #5c6070;
+  --color-accent: #5b3fd6;
+  --color-on-accent: #ffffff;
+  --color-border: #e8e8f0;
+  --color-good: #0b7a4e;
+  --color-data-categorical-blue: #5b3fd6;
+  --color-data-categorical-orange: #e76624;
+  --color-data-categorical-red: #c93f3f;
+  --lifted: 0 0.2rem 1rem rgb(43 26 120 / 0.09);
+  color-scheme: light;
+}
+[data-theme="dark"] {
+  --color-background-body: #0b0e12;
+  --color-background-card: #171d25;
+  --color-background-muted: #222a34;
+  --color-text-primary: #eef1f5;
+  --color-text-secondary: #9aa5b4;
+  --color-accent: #ffb020;
+  --color-on-accent: #080a0d;
+  --color-border: #262f3a;
+  --color-good: #4cc38a;
+  --color-data-categorical-blue: #338ced;
+  --color-data-categorical-red: #eb6263;
+  --lifted: 0 0 0 1px var(--color-border);
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+html {
+  background: var(--color-background-body);
+  color: var(--color-text-primary);
+  font:
+    1rem / 1.45 -apple-system,
+    "PingFang SC",
+    "Noto Sans CJK SC",
+    system-ui,
+    sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  overscroll-behavior: none;
+}
+h1,
+h2,
+p {
+  margin: 0;
+}
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+button {
+  border: 0;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+}
+:focus-visible {
+  outline: 0.15rem solid var(--color-accent);
+  outline-offset: 0.1rem;
+}
+.icon {
+  display: block;
+  width: 1.4rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+main {
+  max-width: 34rem;
+  margin-inline: auto;
+  padding-bottom: calc(10.5rem + env(safe-area-inset-bottom));
+}
+main > section {
+  position: relative;
+  padding: 0 1.1rem;
+  margin-top: 1.7rem;
+}
+main > section:not(.scene) > h2 {
+  margin-bottom: 0.65rem;
+  font-size: 1.0625rem;
+  line-height: 1.9rem;
+  font-weight: 600;
+}
+main[data-off] > :is(section, footer) {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+/* --- Nothing to do yet */
+.alone {
+  min-height: 100dvh;
+  padding: 0 2.2rem 20vh;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 0.9rem;
+  text-align: center;
+}
+.alone .icon {
+  width: 4rem;
+  stroke-width: 1.2;
+  color: var(--color-accent);
+}
+.alone h1 {
+  font-size: 1.3rem;
+  font-weight: 600;
+}
+.alone p {
+  color: var(--color-text-secondary);
+}
+.spin {
+  width: 1.4rem;
+  height: 1.4rem;
+  border: 0.17rem solid color-mix(in srgb, var(--color-accent) 22%, transparent);
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+.alone .spin {
+  width: 2.4rem;
+  height: 2.4rem;
+}
+@keyframes spin {
+  to {
+    rotate: 1turn;
+  }
+}
+
+/* --- Which screen it is */
+header {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  padding: calc(0.7rem + env(safe-area-inset-top)) 1.1rem 0.6rem;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  background: color-mix(in srgb, var(--color-background-body) 82%, transparent);
+  backdrop-filter: blur(1rem);
+}
+header h1 {
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+header p {
+  grid-row: 2;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+}
+header p::before {
+  content: "";
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: var(--color-data-categorical-orange);
+}
+header p[data-state="here"]::before {
+  background: var(--color-good);
+}
+header button {
+  grid-row: 1 / 3;
+  grid-column: 2;
+  width: 2.6rem;
+  height: 2.6rem;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--color-background-card);
+  box-shadow: var(--lifted);
+}
+
+/* --- What is in the scene */
+main > .scene {
+  margin-top: 0.4rem;
+  padding: 0;
+}
+.scene > h2 {
+  padding: 0 1.6rem;
+  font-size: 1.3rem;
+  line-height: 1.4;
+  font-weight: 600;
+  text-align: center;
+  text-wrap: balance;
+}
+.globe {
+  position: relative;
+  height: min(44dvh, 92vw, 25rem);
+}
+.globe canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  /* Close up, it is larger than the room for it. */
+  mask: linear-gradient(transparent, #000 9%, #000 91%, transparent);
+}
+.scene[data-bare] > .chips {
+  margin-top: 1rem;
+}
+.chips {
+  position: relative;
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.35rem 1.1rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.chips button {
+  flex: none;
+  height: 2.5rem;
+  padding: 0 1.05rem;
+  border-radius: 99px;
+  background: var(--color-background-card);
+  box-shadow: var(--lifted);
+  font-size: 0.9375rem;
+  white-space: nowrap;
+  transition: background 0.2s;
+}
+.chips button[aria-pressed="true"] {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-weight: 500;
+}
+
+/* --- What is kept on it */
+.play {
+  position: absolute;
+  top: 0;
+  right: 1.1rem;
+  height: 1.9rem;
+  padding: 0 0.9rem 0 0.6rem;
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--color-accent) 13%, transparent);
+  color: var(--color-accent);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+.play .icon {
+  width: 1rem;
+}
+.pictures {
+  display: flex;
+  gap: 0.75rem;
+  margin: 0 -1.1rem;
+  padding: 0.2rem 1.1rem 0.4rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.pictures button {
+  flex: none;
+  width: 9.6rem;
+  text-align: start;
+}
+.pictures :is(img, i) {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 0.8rem;
+  background: var(--color-background-card);
+  box-shadow: var(--lifted);
+}
+.pictures button[aria-pressed="true"] :is(img, i) {
+  outline: 0.17rem solid var(--color-accent);
+  outline-offset: -0.02rem;
+}
+.pictures span {
+  display: block;
+  padding: 0.35rem 0.15rem 0;
+  font-size: 0.875rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pictures button[aria-pressed="true"] span {
+  color: var(--color-accent);
+  font-weight: 500;
+}
+
+/* --- What can be set in the picture */
+.group {
+  border-radius: 1.1rem;
+  background: var(--color-background-card);
+  box-shadow: var(--lifted);
+}
+.group > * + * {
+  border-top: 1px solid var(--color-border);
+}
+.row,
+.row-slider,
+.row-choice {
+  padding: 0.65rem 1rem;
+}
+.row {
+  min-height: 3.3rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.row > span {
+  flex: none;
+  max-width: 55%;
+}
+.row select,
+.row input[type="text"] {
+  min-width: 0;
+  max-width: 60%;
+  height: 2.3rem;
+  padding: 0 0.8rem;
+  border: 0;
+  border-radius: 0.7rem;
+  background: var(--color-background-muted);
+}
+.row input[type="text"] {
+  flex: 1;
+}
+output {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+.row-slider {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.1rem 1rem;
+}
+.row-slider input {
+  grid-column: 1 / 3;
+  width: 100%;
+  height: 2.4rem;
+  margin: 0;
+  appearance: none;
+  background:
+    linear-gradient(to right, var(--color-accent) var(--at), var(--color-background-muted) var(--at)) center / 100%
+    0.35rem no-repeat;
+  border-radius: 99px;
+  touch-action: pan-y;
+}
+.row-slider input::-webkit-slider-thumb {
+  appearance: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.12),
+    0 0.15rem 0.6rem rgb(0 0 0 / 0.22);
+}
+.row-slider input::-moz-range-thumb {
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0.15rem 0.6rem rgb(0 0 0 / 0.25);
+}
+.row-choice > span {
+  display: block;
+  margin-bottom: 0.5rem;
+}
+.row-choice > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+.row-choice button {
+  min-height: 2.3rem;
+  padding: 0.3rem 0.95rem;
+  border-radius: 99px;
+  background: var(--color-background-muted);
+  font-size: 0.9375rem;
+}
+.row-choice button:is([aria-checked="true"], [aria-pressed="true"]) {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+.row-steps {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+.row-steps button {
+  width: 2.3rem;
+  height: 2.3rem;
+  border-radius: 50%;
+  background: var(--color-background-muted);
+  font-size: 1.25rem;
+  line-height: 1;
+}
+.row input[role="switch"] {
+  flex: none;
+  position: relative;
+  width: 3.1rem;
+  height: 1.9rem;
+  margin: 0;
+  appearance: none;
+  border-radius: 99px;
+  background: var(--color-background-muted);
+  transition: background 0.2s;
+}
+.row input[role="switch"]::after {
+  content: "";
+  position: absolute;
+  inset: 0.15rem auto auto 0.15rem;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0.1rem 0.4rem rgb(0 0 0 / 0.25);
+  transition: translate 0.2s;
+}
+.row input[role="switch"]:checked {
+  background: var(--color-accent);
+}
+.row input[role="switch"]:checked::after {
+  translate: 1.2rem 0;
+}
+.row-button {
+  width: 100%;
+  min-height: 3.3rem;
+  padding: 0 1rem;
+  color: var(--color-accent);
+  font-weight: 500;
+  text-align: start;
+}
+
+/* --- What can be shown larger */
+.panels {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.65rem;
+}
+.panels button {
+  min-width: 0;
+  min-height: 3.6rem;
+  padding: 0.6rem 0.9rem;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  border-radius: 1.1rem;
+  background: var(--color-background-card);
+  box-shadow: var(--lifted);
+  font-size: 0.9375rem;
+  line-height: 1.35;
+  text-align: start;
+}
+.panels .icon {
+  flex: none;
+  width: 1.15rem;
+  color: var(--color-accent);
+}
+.panels button[aria-pressed="true"] {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+.panels button[aria-pressed="true"] .icon {
+  color: inherit;
+}
+
+/* --- Something has got worse */
+.alarm {
+  --alarm: var(--color-data-categorical-orange);
+  margin: 0.2rem 1.1rem 0.9rem;
+  padding: 0.9rem 1rem;
+  border-radius: 1.1rem;
+  background: color-mix(in srgb, var(--alarm) 9%, var(--color-background-card));
+  box-shadow: 0 0 0 0.12rem color-mix(in srgb, var(--alarm) 70%, transparent);
+  animation: alarm 0.4s cubic-bezier(0.2, 1.2, 0.35, 1);
+}
+.alarm[data-level="bad"] {
+  --alarm: var(--color-data-categorical-red);
+}
+@keyframes alarm {
+  from {
+    opacity: 0;
+    translate: 0 -1rem;
+  }
+}
+.alarm strong {
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+.alarm p {
+  color: var(--color-text-secondary);
+  font-size: 0.9375rem;
+}
+.alarm div {
+  display: flex;
+  gap: 0.6rem;
+  margin-top: 0.7rem;
+}
+.alarm button {
+  height: 2.4rem;
+  padding: 0 1.2rem;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--alarm) 14%, transparent);
+  font-weight: 500;
+}
+.alarm button[data-main] {
+  background: var(--alarm);
+  color: #fff;
+}
+
+/* --- What else to show */
+footer {
+  position: fixed;
+  z-index: 3;
+  inset: auto 0 0;
+  max-width: 34rem;
+  margin-inline: auto;
+  padding: 0.7rem 0 calc(0.8rem + env(safe-area-inset-bottom));
+  background: color-mix(in srgb, var(--color-background-body) 82%, transparent);
+  backdrop-filter: blur(1rem);
+}
+footer > p {
+  padding: 0 1.3rem 0.3rem;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+}
+footer .chips button {
+  height: 2.3rem;
+  font-size: 0.875rem;
+}
+footer form {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin: 0.35rem 1.1rem 0;
+  padding: 0.3rem;
+  border-radius: 99px;
+  background: var(--color-background-card);
+  box-shadow: var(--lifted);
+}
+footer form:focus-within {
+  box-shadow: 0 0 0 0.13rem var(--color-accent);
+}
+footer input {
+  flex: 1;
+  min-width: 0;
+  height: 2.5rem;
+  padding: 0 0.9rem;
+  border: 0;
+  outline: none;
+  background: none;
+}
+footer form button {
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+footer form button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  color: var(--color-accent);
+}
+footer form button[type="submit"] {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+footer form button:disabled {
+  opacity: 0.35;
+}
+.busy {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin: 0 1.1rem;
+  min-height: 3.1rem;
+  padding: 0 0.5rem 0 1rem;
+  border-radius: 99px;
+  background: var(--color-background-card);
+  box-shadow: var(--lifted);
+}
+.busy span {
+  flex: 1;
+}
+.busy button {
+  height: 2.2rem;
+  padding: 0 1rem;
+  border-radius: 99px;
+  background: var(--color-background-muted);
+  font-size: 0.9375rem;
+}
+/* On a tablet, a row of buttons does not end where the screen does. */
+@media (min-width: 36rem) {
+  .chips {
+    mask: linear-gradient(to right, transparent, #000 1.1rem, #000 calc(100% - 1.6rem), transparent);
+  }
+}
+/* A phone on its side: the globe stays on the left, and everything else goes by on the right. */
+@media (orientation: landscape) and (max-height: 32rem) {
+  main:not(.alone) {
+    max-width: none;
+    display: grid;
+    grid-template-columns: 46% 1fr;
+    align-content: start;
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  }
+  header {
+    grid-column: 1 / 3;
+  }
+  main > .scene {
+    grid-column: 1;
+    grid-row: 2 / span 9;
+    position: sticky;
+    top: 3.9rem;
+    align-self: start;
+    min-width: 0;
+  }
+  .scene > h2 {
+    font-size: 1rem;
+  }
+  .globe {
+    height: calc(100dvh - 9.6rem);
+  }
+  main > :is(section:not(.scene), .alarm) {
+    grid-column: 2;
+    min-width: 0;
+    margin-top: 0.6rem;
+  }
+  footer {
+    max-width: none;
+    left: calc(46% + env(safe-area-inset-left));
+    padding-block: 0.4rem calc(0.4rem + env(safe-area-inset-bottom));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .alarm {
+    animation: none;
+  }
+  .spin {
+    animation-duration: 3s;
+  }
+}

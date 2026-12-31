@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, type RefObject, useContext, useEffect, useRef, useState } from 'react'
+import type { View } from '../shared/remote.ts'
 import { lastSign } from './presence.ts'
 
 /** Something a scene can show by itself, in the form in which the document hears of what was clicked. */
@@ -12,6 +13,22 @@ export interface Route {
   stops: Stop[]
   /** Where that is what somebody talks about, by any of its names. Also for what is on no tour. */
   find?: (names: readonly string[]) => Stop | undefined
+  /** Everything in it that can be picked, the most important first, and where on the earth that is. */
+  all?: (Stop & { lng?: number; lat?: number })[]
+}
+/** Takes hold of the camera of a scene from elsewhere. */
+export interface Hand {
+  view(): View
+  look(view: View): void
+}
+/** What a scene says about itself, as only that knows what is in it. */
+export interface InView {
+  route: Route
+  /** As if somebody had clicked there. Undefined where the document does not listen. */
+  pick: ((stop: Stop) => void) | undefined
+  /** What the document has in view by now. */
+  focus: unknown
+  hand?: RefObject<Hand | null>
 }
 /** What people read while it goes round: the whole first, then the stops, and which of them is in view. */
 export interface Sign {
@@ -30,8 +47,8 @@ export const Tour = createContext<{
   /** All that is said about it. One of these may be a place in the scene. */
   to?: readonly string[]
   say: (sign: Sign | null) => void
-  /** Gets to know how to find something in the scene, as only that knows what is in it. */
-  finder?: { current: Route['find'] }
+  /** Whatever is in the scene right now. */
+  scene?: RefObject<InView | null>
 }>({ on: false, away: false, say: () => {} })
 
 /** Which of the places in the scene is meant: one that is named by itself, or else the first that is mentioned. */
@@ -63,21 +80,22 @@ export const byItself = () => picked > lastSign()
 export function useTour(
   route: Route,
   pick: ((stop: Stop) => void) | undefined,
-  /** What the document has in view by now. */
   focus: unknown,
+  hand?: RefObject<Hand | null>,
 ): { stop: Stop | null; call: Stop | null } {
-  const { on, away, to, say, finder } = useContext(Tour)
+  const { on, away, to, say, scene } = useContext(Tour)
   const [now, setNow] = useState<Stop | null>(null)
   const [call, setCall] = useState<Stop | null>(null)
-  const latest = useRef({ route, pick, focus, away, next: 0 })
-  Object.assign(latest.current, { route, pick, focus, away })
+  const latest = useRef({ route, pick, focus, hand, away, next: 0 })
+  Object.assign(latest.current, { route, pick, focus, hand, away })
   useEffect(() => {
-    if (!finder) return
-    finder.current = (names) => latest.current.route.find?.(names)
+    if (!scene) return
+    const own = latest.current
+    scene.current = own
     return () => {
-      finder.current = undefined
+      if (scene.current === own) scene.current = null
     }
-  }, [finder])
+  }, [scene])
   useEffect(() => {
     if (!to) return
     const here = latest.current

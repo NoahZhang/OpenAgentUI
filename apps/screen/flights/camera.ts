@@ -26,6 +26,8 @@ export class Camera {
   private own: { lat: number; zoom: number } | null = null
   private held = false
   private rest = 0
+  /** Where somebody has it look from elsewhere. */
+  private led: View | null = null
 
   constructor(lng: number) {
     this.view = { lng, ...HOME }
@@ -36,7 +38,7 @@ export class Camera {
     const same = (['lng', 'lat', 'zoom'] as const).every((k) => goal?.[k] === this.goal?.[k])
     if (same && !instant) return
     if (!same) {
-      this.own = null
+      this.own = this.led = null
       this.rest = 0
     }
     this.goal = goal
@@ -45,7 +47,16 @@ export class Camera {
     this.speed = { lng: 0, lat: 0, zoom: 0 }
   }
 
+  /** To there, at the hand of somebody elsewhere. What arrives comes in steps, so it glides from one to the next. */
+  follow({ lng, lat, zoom }: View) {
+    if (![lng, lat, zoom].every(Number.isFinite)) return
+    this.led = { lng: wrap(lng), lat: clamp(lat, -75, 75), zoom: clamp(zoom, 0.8, 4) }
+    this.own = { lat: this.led.lat, zoom: this.led.zoom }
+    this.rest = REST
+  }
+
   hold() {
+    this.led = null
     this.held = true
     this.own = { lat: this.view.lat, zoom: this.view.zoom }
     this.speed = { lng: 0, lat: 0, zoom: 0 }
@@ -81,6 +92,18 @@ export class Camera {
       return
     }
     this.rest = Math.max(0, this.rest - seconds)
+    if (this.led) {
+      const to = { ...this.led, lng: view.lng + wrap(this.led.lng - view.lng) }
+      for (const k of ['lng', 'lat', 'zoom'] as const)
+        [view[k], speed[k]] = spring(view[k], speed[k], to[k], 24, seconds)
+      view.lng = wrap(view.lng)
+      // It stays there for as long as after a hand on the screen itself. Then it goes on.
+      if (!this.rest) {
+        this.led = null
+        this.speed = { lng: 0, lat: 0, zoom: 0 }
+      }
+      return
+    }
     const zoom = this.own?.zoom ?? this.goal?.zoom ?? HOME.zoom
     ;[view.zoom, speed.zoom] = spring(view.zoom, speed.zoom, zoom, this.own ? 9 : 3, seconds)
     if (this.goal && !this.own) {

@@ -17,6 +17,8 @@
     "@openagentui/core": "0.1.0",
     "@openagentui/react": "0.1.0",
     "react": "^19.3.0",
-    "react-dom": "^19.3.0"
+    "react-dom": "^19.3.0",
+    "ws": "^8.23.0",
+    "zod": "^4.0.0"
   }
 }

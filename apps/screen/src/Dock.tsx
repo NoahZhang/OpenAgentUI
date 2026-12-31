@@ -3,6 +3,7 @@ import { type FormEvent, type ReactNode, useEffect, useRef } from 'react'
 import { ICONS } from '../../../examples/city/src/common/icons.tsx'
 import { LANGUAGES, type Language } from '../../../examples/city/src/common/language.tsx'
 import { ARRANGE } from './arranging.tsx'
+import { PHONE } from './Phones.tsx'
 import type { ScreenWords } from './words.ts'
 
 export interface DockProps {
@@ -31,6 +32,8 @@ export interface DockProps {
   pictures: string
   shelf: boolean
   onShelf?: () => void
+  /** Phones as remotes. Undefined where none can reach the server. `here` is that one is in somebody's hand. */
+  phones?: { name: string; here: boolean; on: boolean; toggle: () => void }
   making: boolean
   onMaking: () => void
   /** Undefined where others look after the settings. */
@@ -119,6 +122,9 @@ export function Dock(p: DockProps) {
           <Tool name={words.undo} icon={ICONS.undo} onClick={p.onUndo} />
           <Tool name={p.arrange} icon={ARRANGE} onClick={p.onArrange} className="dock-arrange" />
           <Tool name={p.pictures} icon={PICTURES} onClick={p.onShelf} on={p.shelf} />
+          {p.phones ? (
+            <Tool name={p.phones.name} icon={PHONE} onClick={p.phones.toggle} on={p.phones.on} here={p.phones.here} />
+          ) : null}
           <Tool name={words.making} icon={ICONS.code} onClick={p.onMaking} on={p.making} />
           {p.onSettings ? (
             <Tool name={words.settings} icon={ICONS.settings} onClick={p.onSettings} call={p.needsSettings} />
@@ -139,6 +145,7 @@ function Tool({
   onClick,
   on,
   call,
+  here,
   className,
 }: {
   name: string
@@ -146,6 +153,7 @@ function Tool({
   onClick?: () => void
   on?: boolean
   call?: boolean
+  here?: boolean
   className?: string
 }) {
   return (
@@ -156,6 +164,7 @@ function Tool({
       title={name}
       aria-pressed={on}
       data-call={call || undefined}
+      data-here={here || undefined}
       disabled={!onClick}
       onClick={onClick}>
       {icon}

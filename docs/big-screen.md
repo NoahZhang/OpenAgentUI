@@ -137,6 +137,27 @@ All pictures that take turns are looked after, each as it was kept, whatever som
 
 The made-up flights go on by themselves, so there is something to see: planes land, and every few minutes something happens in one of the cities, and is over again a little later. In the made-up city nothing ever changes.
 
+### Use a phone as a remote
+
+Whoever talks about a screen does not stand at its keyboard. Press the phone at the bottom of the screen, and read the code that appears with the camera of a phone. It opens a small page of its own there:
+
+- **The globe in your hand.** It turns with the one on the screen. Turn it with a finger, and the big one follows. Two fingers bring it closer, and a city that you touch is picked.
+- **Everything else that can be done from afar.** The places by name, the pictures that are kept, playing them in turn and stopping, every slider and choice in the picture, and which panel to enlarge. What has got worse shows on the phone as well.
+- **Asking.** Type a question, or say it with the keyboard of the phone. Without a model, the prepared ones are there. The microphone in the page itself needs an address with `https`.
+
+For five minutes after somebody has used a phone, the screen does not begin to go round by itself, as they may be talking. "Play" on the phone starts it at once.
+
+**Who can do this.** Only a phone that has read a code. The code works once, for five minutes. What the phone gets for it counts for this one screen, until somebody removes the phone there. It gets to know titles, names, what can be set, and small images of the pictures that are kept. It gets neither the data nor the settings.
+
+**How it gets there.** Usually nobody but the computer itself can reach the server, and that stays so. While a code waits to be read, or a screen is open that phones belong to, there is a second entrance at the next port, 8091, with nothing behind it but the page for phones. So the phone has to be in the same network. If the computer asks whether Node.js may accept connections, allow it. This line is not encrypted, unless a server with `https` is in front. Which phone belongs to which screen is kept in `apps/screen/data/phones.json`, and nobody can pass for a phone with what is in there.
+
+| Setting       | Meaning                                                                                               |
+| ------------- | ----------------------------------------------------------------------------------------------------- |
+| `REMOTE=off`  | No phones                                                                                             |
+| `REMOTE_PORT` | A certain port for the entrance, such as one that a firewall lets through                             |
+| `REMOTE_HOST` | The network it listens to. While developing it is `127.0.0.1`, as the page comes with all of its code |
+| `REMOTE_URL`  | The address by which phones reach the server without that entrance, because another one is in front   |
+
 ### More than one screen
 
 "Screens", in the same place, lists all of them, in the language and about the subject of this one. A new one is empty or a copy. The copy has everything that is kept on the one you are looking at. The empty one has only a scene, and opens with places for panels at both sides. On your own platform it has only a heading.
@@ -151,14 +172,14 @@ Each subject has a folder: [`flights`](../apps/screen/flights) and [`city`](../a
 | --------------- | ------------------------------------------------------------------------------------------- |
 | `kind.ts`       | Which components can be the scene, what the model is told, and whether it is light or dark  |
 | `scenes.tsx`    | How they are drawn when they have the whole screen                                          |
-| `stops.ts`      | Where to go while nobody is there, and how to find a place where something has happened     |
+| `stops.ts`      | Where to go while nobody is there, what can be picked, and where something has happened     |
 | `sample.ts`     | Made-up data, as long as there is no platform. The city uses the data of the chat           |
 | `examples.*.ts` | The prepared answers. Those with `teach: true` become worked examples for the model         |
 | `asks.ts`       | What `npm run try-model -w screen` asks a model. `-- --about city` asks about the other one |
 
 The list of subjects is in [`subjects.ts`](../apps/screen/subjects.ts). The first one is what opens without `?about=`. If you add a third one there, the type checker says where else it is missing.
 
-A component in the scene gets the whole screen. `useScene()` tells it which part of that can be seen, and `useTour()` where to look while nobody is there, or when something has happened. A factory or a campus in three dimensions goes in the same way, but nobody has tried that yet.
+A component in the scene gets the whole screen. `useScene()` tells it which part of that can be seen, and `useTour()` where to look while nobody is there, or when something has happened. A factory or a campus in three dimensions goes in the same way, but nobody has tried that yet. What a phone shows of the scene is a component as well, such as [`Small.tsx`](../apps/screen/flights/Small.tsx) for the globe. It is listed in [`remote/main.tsx`](../apps/screen/src/remote/main.tsx). Without one, as in the city, the phone only has the names.
 
 ## Models, data and the map
 
@@ -254,7 +275,7 @@ Without `DATABASE_URL`, an embedded PostgreSQL keeps its files in the folder `da
 ## Going live
 
 - **There is no login.** Whoever can open a page can ask, at your expense, read everything the data platform offers, and change or delete what is kept on the screens. By default only this computer can open it. Put it behind the login your organisation has, and do not just set `HOST` to `0.0.0.0`.
-- Behind a proxy, let the WebSocket at `/ws` through, and put the address people see into `ALLOWED_ORIGINS`.
+- Behind a proxy, let the WebSockets at `/ws` and `/remote` through, and put the address people see into `ALLOWED_ORIGINS`.
 - Use a real PostgreSQL.
 - The app only reads. If you add actions that change something, register them in the `kind.ts` of your subject, and let a person confirm each in `onAction`.
 - Read [what is protected, and what is not](security.md).

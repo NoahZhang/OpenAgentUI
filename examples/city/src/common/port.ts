@@ -21,6 +21,8 @@ export interface Info {
   search?: boolean
   /** Whether all this can be set up from here. */
   settings?: boolean
+  /** Whether phones can reach this server and say what a big screen should do. */
+  remote?: boolean
 }
 
 /** A big screen or a chat on the server, by its name. `about` says which sort, where the server has several. */

@@ -19,7 +19,6 @@ import type { Arranger, Drawn, Place } from '../shared/arrange.ts'
 import { fit, LOWEST, SIDES, type Side, type Sizes, WIDTHS } from '../shared/sizes.ts'
 import { Alarmed } from './alarms.tsx'
 import { ARRANGING_WORDS } from './arranging-words.ts'
-import { Tour } from './tour.ts'
 import './arranging.css'
 
 /**
@@ -57,6 +56,12 @@ export interface Hand {
   lit(place: Place): boolean
 }
 export const InHand = createContext<Hand | null>(null)
+
+/** Which panel is shown as large as it gets, by its element id. */
+export const Enlarged = createContext<{ id: string | null; set: (id: string | null) => void }>({
+  id: null,
+  set: () => {},
+})
 
 /** The place of a panel in its column. Null for whatever is in a panel itself. */
 export const Standing = createContext<(Place & { id: string }) | null>(null)
@@ -397,13 +402,8 @@ export function ScreenPanel({ children, ...props }: { title?: string; note?: str
 function Tools({ place, title }: { place: Place & { id: string }; title?: string }) {
   const words = ARRANGING_WORDS[useSurface().language as Language]
   const hand = useContext(InHand)
-  const { on: touring } = useContext(Tour)
-  const [large, setLarge] = useState(false)
+  const enlarged = useContext(Enlarged)
   const button = useRef<HTMLButtonElement>(null)
-  // Nobody is there any more to look at it closely.
-  useEffect(() => {
-    if (touring) setLarge(false)
-  }, [touring])
   const name = title ?? words.untitled
   const { side, at } = place
   const share = hand?.live?.side === side ? hand.live.rows?.[at] : undefined
@@ -464,7 +464,7 @@ function Tools({ place, title }: { place: Place & { id: string }; title?: string
           type="button"
           aria-label={words.larger(name)}
           title={words.larger(name)}
-          onClick={() => setLarge(true)}>
+          onClick={() => enlarged.set(place.id)}>
           {LARGER}
         </button>
         {hand ? (
@@ -477,13 +477,13 @@ function Tools({ place, title }: { place: Place & { id: string }; title?: string
           </button>
         ) : null}
       </div>
-      {large ? (
+      {enlarged.id === place.id ? (
         <Large
           id={place.id}
           name={name}
           back={words.smaller}
           onClose={() => {
-            setLarge(false)
+            enlarged.set(null)
             button.current?.focus({ preventScroll: true })
           }}
         />

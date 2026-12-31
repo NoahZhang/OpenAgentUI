@@ -29,14 +29,16 @@ export function routeOf({ places = [], links = [], size }: OnGlobe): Route {
       .slice(0, MOST)
       .toSorted((a, b) => Number(a.lng) - Number(b.lng))
       .map((p) => place(String(p.name)))
+  const all = largest.map(({ name, lng, lat }) => ({ ...place(String(name)), lng: Number(lng), lat: Number(lat) }))
+  const rest = { find: finds(known), all }
   // Every way leads to one place or comes from it: from there to the most important ones at the other ends.
   const hub = hubOf(links)
   if (hub) {
     const others = new Set(links.map((l) => (l.source === hub ? l.target : l.source)))
     const stops = around(largest.filter((p) => others.has(String(p.name)) && p.name !== hub))
-    return { whole: place(hub), stops, find: finds(known) }
+    return { whole: place(hub), stops, ...rest }
   }
-  return { whole: EARTH, stops: around(largest), find: finds(known) }
+  return { whole: EARTH, stops: around(largest), ...rest }
 }
 
 /** The place that every link leads to or comes from. With a single link that would be both of them. */

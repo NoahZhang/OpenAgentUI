@@ -9,8 +9,8 @@ import {
   useRefresh,
 } from '@openagentui/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { cityCatalog, type Kind } from '../../../examples/city/shared/catalog.ts'
-import { EMPTY, inTurn, type Shelf as OnShelf } from '../../../examples/city/shared/shelf.ts'
+import { cityCatalog } from '../../../examples/city/shared/catalog.ts'
+import { EMPTY, inTurn, type Shelf as OnShelf, pictureOf } from '../../../examples/city/shared/shelf.ts'
 import { habit, type Kept, keep } from '../../../examples/city/src/common/keep.ts'
 import { LANGUAGES, type Language } from '../../../examples/city/src/common/language.tsx'
 import { type Info, localPort, remotePort, STANDALONE } from '../../../examples/city/src/common/port.ts'
@@ -18,11 +18,14 @@ import { Settings } from '../../../examples/city/src/common/Settings.tsx'
 import { useSeconds } from '../../../examples/city/src/common/use-seconds.ts'
 import { useSettled } from '../../../examples/city/src/common/use-settled.ts'
 import { useVoice } from '../../../examples/city/src/common/voice.ts'
+import type { Board, Errand } from '../shared/remote.ts'
+import type { Subject } from '../shared/subject.ts'
 import { Arrange, ArrangeBar } from './Arrange.tsx'
 import { ALARM_WORDS } from './alarm-words.ts'
 import { AlarmCard, Alarmed, useAlarms, useMarkOf } from './alarms.tsx'
-import { InHand, useArranging } from './arranging.tsx'
+import { Enlarged, InHand, useArranging } from './arranging.tsx'
 import { ARRANGING_WORDS } from './arranging-words.ts'
+import { drawnIn, settingOf } from './board.ts'
 import { Dock } from './Dock.tsx'
 import { Frame, Over, PLACE_PARTS } from './frame.tsx'
 import { inPage } from './in-page.ts'
@@ -30,19 +33,22 @@ import { onServer } from './keeping.ts'
 import { Limiting, useLimiting } from './Limits.tsx'
 import { Making } from './Making.tsx'
 import { miniature } from './miniature.ts'
-import { leave, useAway } from './presence.ts'
+import { PhonesPanel } from './Phones.tsx'
+import { usePhones } from './phones.ts'
+import { PHONES_WORDS } from './phones-words.ts'
+import { leave, reach, useAway } from './presence.ts'
 import { useRounds } from './rounds.ts'
 import { Shelf, Turns } from './Shelf.tsx'
 import { SHELF_WORDS } from './shelf-words.ts'
 import { steady } from './steady.ts'
 import { Thought } from './Thought.tsx'
-import { byItself, type Route, type Sign, Tour } from './tour.ts'
+import { byItself, type InView, type Sign, Tour } from './tour.ts'
 import { SCREEN_WORDS, type ScreenWords } from './words.ts'
 
 export interface ScreenProps {
   /** What the screen is about, by its name in subjects.ts: what a model is told, and the components that draw it. */
   about: string
-  kind: Kind
+  kind: Subject
   parts: Parts
   language: Language
   onLanguage: (language: Language) => void
@@ -130,19 +136,29 @@ export function App(props: ScreenProps) {
   const byHand = ARRANGING_WORDS[language]
   const { arranging, begin } = useArranging(talk, () => cityCatalog(info!.ontology, language, kind), byHand.byHand)
   const [showShelf, setShowShelf] = useState(false)
+  const [showPhones, setShowPhones] = useState(false)
+  const [large, setLarge] = useState<string | null>(null)
+  const enlarged = useMemo(() => ({ id: large, set: setLarge }), [large])
   const last = talk.steps.at(-1)
   const inUse = busy || setup !== null || Boolean(voice?.on) || !last
   // Another picture, also when it comes from another page: somebody is at work on this screen.
   const { program } = talk.raw
   const touring = useAway(TOUR, inUse, program)
   const longAway = useAway(TOUR * 5, inUse, program)
-  const idle = useAway(DOCK, inUse || draft.trim() !== '' || arranging !== null || showShelf)
+  const idle = useAway(
+    DOCK,
+    inUse || draft.trim() !== '' || arranging !== null || showShelf || showPhones,
+    undefined,
+    false, // what somebody does with a phone needs nothing of what is at the bottom of the screen
+  )
   // Whoever began to arrange things has left. All of it is in the document already.
   // biome-ignore lint/correctness/useExhaustiveDependencies: it is over once, when the tour begins
   useEffect(() => {
     if (!touring) return
     arranging?.done()
     setShowShelf(false)
+    setShowPhones(false)
+    setLarge(null)
   }, [touring])
   // While an answer is written, it is still about the picture before.
   const settled = useRef(last)
@@ -183,7 +199,7 @@ export function App(props: ScreenProps) {
   useEffect(() => {
     if (touring && elsewhere) rounds.visit(elsewhere)
   }, [alarm, touring, elsewhere])
-  const finder = useRef<Route['find']>(undefined)
+  const scene = useRef<InView>(null)
   const [sign, setSign] = useState<Sign | null>(null)
   // What was kept with something picked in it is about that. To go round would take it back.
   const still = Object.keys((rounds.picture ?? last)?.state ?? {}).length > 0
@@ -196,10 +212,10 @@ export function App(props: ScreenProps) {
     if (goes) setGoesTo(alarm)
   }, [goes, alarm])
   const to = goes ? alarm?.names : undefined
-  const tour = useMemo(() => ({ on: goesRound, away: touring, to, say: setSign, finder }), [goesRound, touring, to])
+  const tour = useMemo(() => ({ on: goesRound, away: touring, to, say: setSign, scene }), [goesRound, touring, to])
   const alarmed = useMemo(() => (alarm && seen ? { in: seen.in, level: alarm.level } : null), [alarm, seen])
   const from = alarm?.number ? shelf.pictures.find(({ id }) => id === alarm.pictures[0])?.title : undefined
-  const isMore = alarm && goesTo !== alarm && (!seen || finder.current?.(alarm.names))
+  const isMore = alarm && goesTo !== alarm && (!seen || scene.current?.route.find?.(alarm.names))
   const go = () => {
     if (elsewhere) void rounds.visit(elsewhere)
     else if (!here) rounds.back()
@@ -222,6 +238,97 @@ export function App(props: ScreenProps) {
     begun.current = true
     now.current.begin()
   }, [last])
+
+  const show = async (id: string) => {
+    await keeping.show(id)
+    rounds.end()
+  }
+  const undo = busy ? undefined : rounds.picture ? rounds.back : talk.steps.length < 2 ? undefined : talk.undo
+
+  /** What somebody with a phone wants done here, as if they had done it at the screen. */
+  const act = (errand: Errand) => {
+    const { surface, hints } = talk
+    const inView = scene.current
+    if (errand.do === 'play' && errand.on) {
+      setLarge(null)
+      if (!shelf.seconds && shelf.pictures.length > 1) void keeping.turns(30).catch(() => {})
+      return leave()
+    }
+    reach()
+    switch (errand.do) {
+      case 'pick': {
+        const { route, focus, pick } = inView ?? {}
+        const stop = errand.name === null ? route?.whole : route?.all?.find(({ name }) => name === errand.name)
+        // A second click on the same place may take the first one back.
+        if (stop && stop.name !== (focus ?? null)) pick?.({ kind: stop.kind, name: stop.name })
+        return
+      }
+      case 'look':
+        return inView?.hand?.current?.look(errand.view)
+      case 'set': {
+        const setting = surface && settingOf(surface.store, errand.id, errand.value)
+        return setting ? surface.handler(setting.handler).latest(...setting.args) : undefined
+      }
+      case 'ask':
+        if (busy) return
+        return talk.open || hints.some((h) => h.ask === errand.text) ? ask(errand.text) : setSaid(words.needsModel)
+      case 'stop':
+        return talk.stop()
+      case 'undo':
+        return undo?.()
+      case 'show':
+        return void show(errand.id).catch((err) => setSaid(err instanceof Error ? err.message : String(err)))
+      case 'enlarge':
+        return setLarge(errand.id)
+      case 'alarm':
+        return errand.go ? go() : next()
+    }
+  }
+  /** What a phone has to know about all this. */
+  const describe = (): Board => {
+    const { route, focus, pick } = scene.current ?? {}
+    const notice = said ?? talk.notice
+    const drawn = talk.surface ? drawnIn(talk.surface.store) : { controls: [], panels: [] }
+    const shown = busy ? undefined : (rounds.picture ?? pictureOf(shelf, last?.source, talk.surface?.changed as never))
+    return {
+      language,
+      look: kind.look,
+      about,
+      title: title ?? words.title,
+      ...drawn,
+      spots: pick && route?.all ? route.all.map(({ name, lng, lat }) => ({ name: name!, lng, lat })) : [],
+      picked: typeof focus === 'string' ? focus : null,
+      pictures: shelf.pictures.map(({ id, title }) => ({ id, title })),
+      ...(shown ? { shown: shown.id } : {}),
+      playing: touring,
+      ...(large && drawn.panels.some(({ id }) => id === large) ? { large } : {}),
+      ...(alarm
+        ? {
+            alarm: {
+              level: alarm.level,
+              title: from ? `${from} · ${alarm.title}` : alarm.title,
+              ...(alarm.note ? { note: alarm.note } : {}),
+              go: Boolean(isMore),
+              more,
+            },
+          }
+        : {}),
+      hints: talk.hints.map((h) => h.ask),
+      free: talk.open,
+      busy,
+      ...(notice ? { notice } : {}),
+      undo: undo !== undefined,
+    }
+  }
+  const phones = usePhones({
+    on: !STANDALONE && info?.remote === true,
+    language,
+    surface: talk.surface,
+    describe,
+    looks: shelf.pictures,
+    view: () => scene.current?.hand?.current?.view(),
+    act,
+  })
 
   const status =
     said ??
@@ -252,16 +359,18 @@ export function App(props: ScreenProps) {
       <Tour.Provider value={tour}>
         <Alarmed.Provider value={alarmed}>
           <Limiting.Provider value={busy || arranging || touring ? null : limit}>
-            <InHand.Provider value={arranging?.hand ?? null}>
-              {talk.surface ? (
-                <LiveSurface
-                  surface={talk.surface}
-                  parts={parts}
-                  fill
-                  empty={busy || talk.steps.length ? null : <p className="screen-empty">{words.empty}</p>}
-                />
-              ) : null}
-            </InHand.Provider>
+            <Enlarged.Provider value={enlarged}>
+              <InHand.Provider value={arranging?.hand ?? null}>
+                {talk.surface ? (
+                  <LiveSurface
+                    surface={talk.surface}
+                    parts={parts}
+                    fill
+                    empty={busy || talk.steps.length ? null : <p className="screen-empty">{words.empty}</p>}
+                  />
+                ) : null}
+              </InHand.Provider>
+            </Enlarged.Provider>
           </Limiting.Provider>
         </Alarmed.Provider>
       </Tour.Provider>
@@ -298,7 +407,7 @@ export function App(props: ScreenProps) {
             voice={voice}
             online={info?.search ? online : undefined}
             onOnline={() => setOnline(habit('online', online ? 'off' : 'on') !== 'off')}
-            onUndo={busy ? undefined : rounds.picture ? rounds.back : talk.steps.length < 2 ? undefined : talk.undo}
+            onUndo={undo}
             arrange={byHand.arrange}
             onArrange={
               !last || busy
@@ -312,7 +421,27 @@ export function App(props: ScreenProps) {
             }
             pictures={SHELF_WORDS[language].pictures}
             shelf={showShelf}
-            onShelf={last ? () => setShowShelf((v) => !v) : undefined}
+            onShelf={
+              last
+                ? () => {
+                    setShowPhones(false)
+                    setShowShelf((v) => !v)
+                  }
+                : undefined
+            }
+            phones={
+              phones
+                ? {
+                    name: PHONES_WORDS[language].title,
+                    here: phones.list.some((phone) => phone.here),
+                    on: showPhones,
+                    toggle: () => {
+                      setShowShelf(false)
+                      setShowPhones((v) => !v)
+                    },
+                  }
+                : undefined
+            }
             making={showMaking}
             onMaking={async () => {
               await rounds.settle().catch(() => {})
@@ -338,10 +467,7 @@ export function App(props: ScreenProps) {
                 look: miniature(document.querySelector<HTMLElement>('.screen')!),
               }
             }}
-            onShow={async (id) => {
-              await keeping.show(id)
-              rounds.end()
-            }}
+            onShow={show}
             wait={TOUR}
             onPlay={() => {
               setShowShelf(false)
@@ -351,6 +477,9 @@ export function App(props: ScreenProps) {
             onScreen={onScreen}
             onClose={() => setShowShelf(false)}
           />
+        ) : null}
+        {showPhones && !arranging && phones ? (
+          <PhonesPanel words={PHONES_WORDS[language]} phones={phones} onClose={() => setShowPhones(false)} />
         ) : null}
         {alarm ? (
           <AlarmCard

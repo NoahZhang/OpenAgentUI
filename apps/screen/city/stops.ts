@@ -22,7 +22,9 @@ export function routeOf(map: OnMap): Route {
     const place = oneOf(unique(regions.map((r) => r.name)), names)
     return place === undefined ? undefined : district(place)
   }
-  return { ...around(map), find }
+  const largest = points.toSorted((a, b) => (b.revenue ?? 0) - (a.revenue ?? 0)).map((p) => p.name)
+  const all = [...unique(regions.map((r) => r.name)).map(district), ...unique(largest).map(company)]
+  return { ...around(map), find, all }
 }
 
 function around({ regions = [], points = [], links = [] }: OnMap): Route {

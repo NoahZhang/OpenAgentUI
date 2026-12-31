@@ -13,7 +13,11 @@ export default defineConfig(({ mode }) => ({
     chunkSizeWarningLimit: 4000,
     target: 'es2023',
     // Without a server, the page needs the compiler at once, and not only when it is asked for.
-    rolldownOptions: { checks: { ineffectiveDynamicImport: false } },
+    rolldownOptions: {
+      checks: { ineffectiveDynamicImport: false },
+      // The second page is for phones that say what the screen should do. That takes a server.
+      input: mode === 'standalone' ? 'index.html' : ['index.html', 'remote.html'],
+    },
   },
   worker: { format: 'es' as const },
 }))

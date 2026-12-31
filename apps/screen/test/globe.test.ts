@@ -230,3 +230,35 @@ test('a name that would be cut off at the edge goes to the other side, or is not
   assert.equal(arrange([spot('a', 960, 300)], none, ROOM, 10).get('a'), 'left')
   assert.equal(arrange([spot('a', 30, 300, { width: 980 })], none, ROOM, 10).size, 0)
 })
+
+test('led from elsewhere, it goes there, stays for a while, and then goes on by itself', () => {
+  const camera = new Camera(20)
+  const run = (seconds: number, still = false) => {
+    for (let t = 0; t < seconds; t += 1 / 60) camera.step(1 / 60, still)
+  }
+  camera.follow({ lng: 175, lat: 40, zoom: 1.5 })
+  run(0.12)
+  assert.ok(camera.view.lng > 100, 'at once, but not in one jump')
+  camera.follow({ lng: -170, lat: 40, zoom: 1.5 })
+  run(1)
+  assert.ok(Math.abs(camera.view.lng + 170) < 0.1 && Math.abs(camera.view.zoom - 1.5) < 0.01, 'the short way round')
+  run(3)
+  assert.ok(Math.abs(camera.view.lng + 170) < 0.1)
+  run(6)
+  assert.ok(Math.abs(camera.view.lng + 170) > 2, 'after that it turns as usual')
+
+  camera.follow({ lng: 10, lat: 500, zoom: 99 })
+  run(1)
+  assert.deepEqual([Math.round(camera.view.lat), Math.round(camera.view.zoom)], [75, 4], 'as far as it goes')
+  camera.follow({ lng: Number.NaN, lat: 0, zoom: 1 })
+  run(1)
+  assert.equal(Math.round(camera.view.lat), 75)
+  camera.aim({ lng: 0, lat: 50, zoom: 1.14 }, false)
+  run(4)
+  assert.deepEqual([Math.round(camera.view.lng), Math.round(camera.view.lat)], [0, 50], 'something new to look at wins')
+
+  const small = new Camera(20)
+  small.follow({ lng: 90, lat: 10, zoom: 1 })
+  for (let t = 0; t < 20; t += 1 / 60) small.step(1 / 60, true)
+  assert.ok(Math.abs(small.view.lng - 90) < 0.1, 'one that only follows never turns by itself')
+})
