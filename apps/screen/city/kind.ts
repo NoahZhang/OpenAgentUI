@@ -1,7 +1,7 @@
 import { mergeCatalogs, nearest } from '@openagentui/core'
 import { CITY_MAP } from '../../../examples/city/shared/catalog.ts'
 import type { Example } from '../../../examples/city/shared/sample/examples.ts'
-import { PLACE_RULES, places } from '../shared/places.ts'
+import { blankWith, PLACE_RULES, places } from '../shared/places.ts'
 import type { Subject } from '../shared/subject.ts'
 import { examples as en } from './examples.en.ts'
 import { examples as zh } from './examples.zh-CN.ts'
@@ -27,4 +27,14 @@ export const CITY: Subject = {
     },
   ],
   examples: (language) => EXAMPLES[nearest(Object.keys(EXAMPLES), language)!],
+  blank: blankWith(`<script>
+const districts = useData('District', { sort: '-gdp' })
+const firms = useData('Enterprise', { sort: '-revenue' })
+const [picked, setPicked] = useState(null)
+</script>
+
+<Scene>
+  <CityMap regions={districts} height="gdp" points={firms} focus={picked} onPick={hit => setPicked(hit.name)} />
+</Scene>
+`),
 }

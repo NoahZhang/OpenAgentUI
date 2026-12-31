@@ -242,7 +242,7 @@ export class Talk {
   private message(number: number, step: Step): ChatMessage {
     const surface = this.open()
     if (step.pages?.length) surface.setPages(step.pages)
-    surface.write(step.source)
+    surface.write(step.source, true, step.state)
     const { ask, by, source, pages = [] } = step
     return { number, ask, by, source, pages, surface, live: false, lookups: [], reads: [], thoughts: '' }
   }
@@ -343,7 +343,7 @@ export class Talk {
       case 'program':
         if (e.fresh) this.program = [...e.ops]
         else this.program.push(...e.ops)
-        return this.current()?.program(e.ops, e.fresh, e.version)
+        return this.current()?.program(e.ops, e.fresh, e.version, e.state)
       case 'doing': {
         if (!e.what) return this.set({ doing: null })
         const lookups = [...(state.answer?.lookups ?? []), e.what]

@@ -113,6 +113,7 @@ const NOTHING: Outcome['run'] = {
   needs: [],
   used: [],
   state: {},
+  set: [],
   ticks: [],
   clocks: {},
   notes: [],
@@ -154,6 +155,8 @@ export class Runtime {
   private replaced = false
   /** The next picture is the first of its version. */
   private first = false
+  /** The sandbox does not know yet what is set. */
+  private unset = false
   private parts: Part[] = []
   private text: string[] = []
   /** Pieces that cannot run, with the reason. */
@@ -233,9 +236,14 @@ export class Runtime {
 
   /**
    * Swap in the next version of the program. State is kept by variable name, elements
-   * by what they are, so an edit changes only what it is about.
+   * by what they are, so an edit changes only what it is about. With a `state`, it begins
+   * with that instead, and what is not in there begins as the program says.
    */
-  replace(ops: ProgramOp[]) {
+  replace(ops: ProgramOp[], state?: Record<string, unknown>) {
+    if (state) {
+      this.last = { ...this.last, state, set: Object.keys(state) }
+      this.unset = true
+    }
     this.nodes = new Map()
     this.kids = new Map()
     this.flows = new Map()
@@ -325,6 +333,11 @@ export class Runtime {
     return this.last.state
   }
 
+  /** The names of those that somebody has set to something else than what the program begins with. */
+  get set(): readonly string[] {
+    return this.last.set
+  }
+
   /** Something has changed since the last picture, and the next one is on its way. */
   get behind(): boolean {
     return this.scheduled && !this.disposed
@@ -392,9 +405,10 @@ export class Runtime {
           actions: [...actions.keys()],
         })
         this.sent.clear()
-        this.edited = true
-        if (Object.keys(this.last.state).length) this.sandbox.restore(this.last.state)
+        this.edited = this.unset = true
       }
+      if (this.unset) this.sandbox.restore(this.last.state)
+      this.unset = false
       for (const [key, d] of this.data) {
         if (!d || this.sent.has(key)) continue
         if ('error' in d) this.sandbox.missing(key, d.error)

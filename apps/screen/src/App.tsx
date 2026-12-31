@@ -10,6 +10,7 @@ import {
 } from '@openagentui/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { cityCatalog, type Kind } from '../../../examples/city/shared/catalog.ts'
+import { EMPTY, type Shelf as OnShelf } from '../../../examples/city/shared/shelf.ts'
 import { habit, type Kept, keep } from '../../../examples/city/src/common/keep.ts'
 import { LANGUAGES, type Language } from '../../../examples/city/src/common/language.tsx'
 import { type Info, localPort, remotePort, STANDALONE } from '../../../examples/city/src/common/port.ts'
@@ -22,8 +23,14 @@ import { InHand, useArranging } from './arranging.tsx'
 import { ARRANGING_WORDS } from './arranging-words.ts'
 import { Dock } from './Dock.tsx'
 import { Frame, Over, PLACE_PARTS } from './frame.tsx'
+import { inPage } from './in-page.ts'
+import { onServer } from './keeping.ts'
 import { Making } from './Making.tsx'
-import { useAway } from './presence.ts'
+import { miniature } from './miniature.ts'
+import { leave, useAway } from './presence.ts'
+import { useRounds } from './rounds.ts'
+import { Shelf, Turns } from './Shelf.tsx'
+import { SHELF_WORDS } from './shelf-words.ts'
 import { steady } from './steady.ts'
 import { Thought } from './Thought.tsx'
 import { byItself, type Sign, Tour } from './tour.ts'
@@ -38,48 +45,59 @@ export interface ScreenProps {
   onLanguage: (language: Language) => void
   /** From the version of this page that was open before. */
   kept: Kept
+  /** Its name in the address. An empty one was made a moment ago, to put something on it. */
+  screen: string
+  empty: boolean
+  onScreen: (name: string, empty?: boolean) => void
 }
 
 const asked = new URLSearchParams(location.search)
-const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
-/** Seconds without anybody before the screen goes round by itself. ?tour=30 is sooner, and ?tour=0 is never. */
-const TOUR = asked.has('tour') ? Number(asked.get('tour')) || 0 : calm ? 0 : 60
+/** Seconds without anybody before the screen goes on by itself. ?tour=30 is sooner, and ?tour=0 is never. */
+const TOUR = asked.has('tour') ? Number(asked.get('tour')) || 0 : 60
+/** For whoever does not like things that move, a scene only goes round if the address says so. */
+const GOES_ROUND = asked.has('tour') || !matchMedia('(prefers-reduced-motion: reduce)').matches
 /** The same before the controls go out of the way. */
 const DOCK = 15
 
-export function App({ about, kind, parts: own, language, onLanguage, kept }: ScreenProps) {
+export function App(props: ScreenProps) {
+  const { about, kind, parts: own, language, onLanguage, kept, screen, empty, onScreen } = props
   const words = SCREEN_WORDS[language]
   const surface = useRef<Surface>(null)
   // One screen for as long as this is open. Another language is another screen.
-  const [port] = useState(() =>
-    steady(
-      STANDALONE
-        ? localPort(kind, language, kept.steps)
-        : remotePort('screen', asked.get('screen') ?? 'main', language, about),
-      () => void surface.current?.refresh(),
-    ),
-  )
+  const [{ port, keeping }] = useState(() => {
+    const catalog = (app: Info) => cityCatalog(app.ontology, language, kind)
+    const back = () => void surface.current?.refresh()
+    if (!STANDALONE)
+      return {
+        port: steady(remotePort('screen', screen, language, about), back),
+        keeping: onServer(screen, language, about),
+      }
+    const talk = localPort(kind, language, kept.steps)
+    return { port: steady(talk, back), keeping: inPage(talk, `shelf-${about}-${language}`, catalog) }
+  })
   const parts = useMemo(() => ({ ...PLACE_PARTS, ...own }), [own])
   const [online, setOnline] = useState(() => habit('online') !== 'off')
   const talk = useConversation(port, {
     catalog: (app: Info) => cityCatalog(app.ontology, language, kind),
-    onAction: (name: string, params: Json, talk) => {
-      if (name === 'ask' && !byItself()) talk.ask((params as { text: string }).text, { search: online })
+    onAction: (name: string, params: Json) => {
+      if (name === 'ask' && !byItself()) void now.current.say((params as { text: string }).text)
     },
     // Open on something real rather than an empty frame. With a server, the server does this.
     opening: STANDALONE ? kind.examples(language)[0].ask : undefined,
   })
   surface.current = talk.surface
-  const info = talk.app as Info | undefined
+  const info = talk.app as (Info & { shelf?: OnShelf }) | undefined
+  const shelf = info?.shelf ?? EMPTY
+  const title = shelf.title ?? info?.ontology.name
   const fresh = useRefresh(talk.surface, info?.refresh ?? 0)
   const [showMaking, setShowMaking] = useState(false)
   const [draft, setDraft] = useState(kept.draft ?? '')
-  const now = useRef<Kept>({})
-  now.current = { steps: talk.steps, draft, language, about }
-  useEffect(() => void keep(() => now.current), [])
+  const later = useRef<Kept>({})
+  later.current = { steps: talk.steps, draft, language, about }
+  useEffect(() => void keep(() => later.current), [])
   useEffect(() => {
-    if (info) document.title = info.ontology.name
-  }, [info])
+    if (title) document.title = title
+  }, [title])
 
   // Setting up a model: open, and why. `said` is what came of it.
   const [setup, setSetup] = useState<{ why?: string } | null>(null)
@@ -96,7 +114,7 @@ export function App({ about, kind, parts: own, language, onLanguage, kept }: Scr
     if (!talk.open && info?.settings && !talk.hints.some((h) => h.ask === value.trim()))
       return setSetup({ why: words.needsModel })
     setDraft('')
-    talk.ask(value, { search: online })
+    void say(value)
   }
   const voice = useVoice(language, (heard, final) => {
     setDraft(heard)
@@ -106,16 +124,52 @@ export function App({ about, kind, parts: own, language, onLanguage, kept }: Scr
   const busy = talk.phase === 'thinking' || talk.phase === 'writing'
   const byHand = ARRANGING_WORDS[language]
   const { arranging, begin } = useArranging(talk, () => cityCatalog(info!.ontology, language, kind), byHand.byHand)
-  const inUse = busy || setup !== null || Boolean(voice?.on)
-  const touring = useAway(TOUR, inUse || talk.steps.length === 0)
-  const idle = useAway(DOCK, inUse || talk.steps.length === 0 || draft.trim() !== '' || arranging !== null)
+  const [showShelf, setShowShelf] = useState(false)
+  const last = talk.steps.at(-1)
+  const inUse = busy || setup !== null || Boolean(voice?.on) || !last
+  // Another picture, also when it comes from another page: somebody is at work on this screen.
+  const { program } = talk.raw
+  const touring = useAway(TOUR, inUse, program)
+  const longAway = useAway(TOUR * 5, inUse, program)
+  const idle = useAway(DOCK, inUse || draft.trim() !== '' || arranging !== null || showShelf)
   // Whoever began to arrange things has left. All of it is in the document already.
   // biome-ignore lint/correctness/useExhaustiveDependencies: it is over once, when the tour begins
   useEffect(() => {
-    if (touring) arranging?.done()
+    if (!touring) return
+    arranging?.done()
+    setShowShelf(false)
   }, [touring])
+  const rounds = useRounds({
+    talk,
+    shelf,
+    away: touring,
+    longAway,
+    tours: GOES_ROUND,
+    query: (source, params) => port.query(source, params),
+    show: keeping.show,
+  })
   const [sign, setSign] = useState<Sign | null>(null)
-  const tour = useMemo(() => ({ on: touring, say: setSign }), [touring])
+  // What was kept with something picked in it is about that. To go round would take it back.
+  const still = Object.keys((rounds.picture ?? last)?.state ?? {}).length > 0
+  // On the way to the next picture nobody knows yet where there is something to see in it.
+  const goesRound = touring && !still && !rounds.turning && GOES_ROUND
+  const tour = useMemo(() => ({ on: goesRound, say: setSign }), [goesRound])
+
+  const say = async (text: string) => {
+    // What is offered goes on from the picture of the screen. Anything else is about the one that is here.
+    if (talk.hints.some((h) => h.ask === text.trim())) rounds.back()
+    else await rounds.settle().catch(() => {})
+    talk.ask(text, { search: online })
+  }
+  const now = useRef({ say, begin })
+  now.current = { say, begin }
+  // On a new screen, the first thing to do is to put something on it.
+  const begun = useRef(!empty)
+  useEffect(() => {
+    if (begun.current || !last) return
+    begun.current = true
+    now.current.begin()
+  }, [last])
 
   const status =
     said ??
@@ -130,10 +184,14 @@ export function App({ about, kind, parts: own, language, onLanguage, kept }: Scr
     ) : null)
 
   return (
-    <Frame steady={busy} data-away={touring || idle || undefined} data-arranging={arranging ? true : undefined}>
+    <Frame
+      steady={busy}
+      data-away={touring || idle || undefined}
+      data-arranging={arranging ? true : undefined}
+      data-turning={rounds.turning ?? undefined}>
       <Over as="header" className="screen-head">
         <div>
-          <h1>{info?.ontology.name ?? words.title}</h1>
+          <h1>{title ?? words.title}</h1>
           {info?.sample ? <p>{words.sample}</p> : null}
         </div>
         <Clock language={language} words={words} fresh={fresh} />
@@ -165,7 +223,11 @@ export function App({ about, kind, parts: own, language, onLanguage, kept }: Scr
 
       <Over as="footer" className="screen-foot">
         {arranging ? (
-          <ArrangeBar arranging={arranging} words={byHand} status={status} />
+          <ArrangeBar
+            arranging={arranging}
+            words={byHand}
+            status={status ?? (last?.source.includes('<Panel') ? byHand.how : byHand.begin)}
+          />
         ) : (
           <Dock
             words={words}
@@ -180,25 +242,63 @@ export function App({ about, kind, parts: own, language, onLanguage, kept }: Scr
             voice={voice}
             online={info?.search ? online : undefined}
             onOnline={() => setOnline(habit('online', online ? 'off' : 'on') !== 'off')}
-            onUndo={talk.steps.length < 2 || busy ? undefined : talk.undo}
+            onUndo={busy ? undefined : rounds.picture ? rounds.back : talk.steps.length < 2 ? undefined : talk.undo}
             arrange={byHand.arrange}
             onArrange={
-              talk.steps.length === 0 || busy
+              !last || busy
                 ? undefined
-                : () => {
+                : async () => {
                     setShowMaking(false)
-                    begin()
+                    setShowShelf(false)
+                    await rounds.settle().catch(() => {})
+                    now.current.begin()
                   }
             }
+            pictures={SHELF_WORDS[language].pictures}
+            shelf={showShelf}
+            onShelf={last ? () => setShowShelf((v) => !v) : undefined}
             making={showMaking}
-            onMaking={() => setShowMaking((v) => !v)}
+            onMaking={async () => {
+              await rounds.settle().catch(() => {})
+              setShowMaking((v) => !v)
+            }}
             onSettings={STANDALONE || info?.settings ? () => setSetup({}) : undefined}
             needsSettings={Boolean(info?.settings) && !talk.open}
             otherLanguage={(Object.keys(LANGUAGES) as Language[]).find((l) => l !== language)!}
             onLanguage={onLanguage}
           />
         )}
-        {sign ? (
+        {showShelf && !arranging && talk.surface ? (
+          <Shelf
+            words={SHELF_WORDS[language]}
+            shelf={shelf}
+            source={(rounds.picture ?? last)?.source}
+            surface={talk.surface}
+            keeping={keeping}
+            now={async () => {
+              await rounds.settle()
+              return {
+                state: surface.current!.changed as never,
+                look: miniature(document.querySelector<HTMLElement>('.screen')!),
+              }
+            }}
+            onShow={async (id) => {
+              await keeping.show(id)
+              rounds.end()
+            }}
+            wait={TOUR}
+            onPlay={() => {
+              setShowShelf(false)
+              leave()
+            }}
+            screen={screen}
+            onScreen={onScreen}
+            onClose={() => setShowShelf(false)}
+          />
+        ) : null}
+        {rounds.turn ? (
+          <Turns {...rounds.turn} seconds={shelf.seconds ?? 0} />
+        ) : sign ? (
           <ol className="tour" aria-hidden="true">
             {sign.names.map((name, i) => (
               <li key={name} data-on={i === sign.at || undefined}>
@@ -220,7 +320,7 @@ export function App({ about, kind, parts: own, language, onLanguage, kept }: Scr
           if (!draft.trim()) return setSaid(message)
           // Go on with what was being asked. An answer says more than a message.
           setDraft('')
-          talk.ask(draft, { search: online })
+          void say(draft)
         }}
       />
     </Frame>

@@ -7,10 +7,10 @@ import { chatExamples } from '../../../examples/city/shared/sample/examples.ts'
 import { call, folder, settings, start, unique, until, visit } from '../../../examples/city/test/serve.ts'
 import { CITY } from '../city/kind.ts'
 import { FLIGHTS } from '../flights/kind.ts'
-import { screenOptions } from '../server/options.ts'
 import { SCREEN_SOURCES } from '../server/sources.ts'
 import { steady } from '../src/steady.ts'
 import { SUBJECTS } from '../subjects.ts'
+import { ownScreens } from './own.ts'
 
 const EXAMPLES = CITY.examples('en')
 const OVERVIEW = EXAMPLES[0]
@@ -31,7 +31,7 @@ const knock = ({ port }: City, query: string) =>
 test('it opens on something, and keeps to itself in a database that others use, too', async () => {
   const dir = await folder()
   const name = `${unique}-open`
-  const open = () => start(settings(dir, { opening: undefined }), screenOptions)
+  const open = () => start(settings(dir, { opening: undefined }), ownScreens)
   const wall = await open()
   const first = visit(wall, name, screen)
   await first.finished()
@@ -68,7 +68,7 @@ test('it opens on something, and keeps to itself in a database that others use, 
 })
 
 test('what a screen is about decides its data, and nobody gets something else than what they asked for', async () => {
-  const wall = await start(settings(await folder()), screenOptions)
+  const wall = await start(settings(await folder()), ownScreens)
   const health = async (about: string, lang = 'en') => (await call(wall, `/api/health?lang=${lang}${about}`)).body
   assert.equal((await health('')).ontology, 'Flights around the world')
   assert.equal((await health('', 'zh-CN')).ontology, '全球航班')
@@ -91,7 +91,7 @@ test('what a screen is about decides its data, and nobody gets something else th
 test('a screen can be changed and taken back, and is found by the data it shows', async () => {
   const dir = await folder()
   const name = `${unique}-a`
-  const wall = await start(settings(dir), screenOptions)
+  const wall = await start(settings(dir), ownScreens)
   const main = visit(wall, name, screen)
   const using = async (type: string) =>
     (await call(wall, `/api/screens?about=city&uses=${type}`)).body.screens.find((s: any) => s.screen === name)
@@ -117,7 +117,7 @@ test('a screen can be changed and taken back, and is found by the data it shows'
   await until(() => using('Indicator'))
   await wall.close()
 
-  const back = visit(await start(settings(dir), screenOptions), name, screen)
+  const back = visit(await start(settings(dir), ownScreens), name, screen)
   await until(() => back.events.some((e) => e.t === 'program'))
   assert.deepEqual(
     back.steps().map((s) => s.ask),
@@ -137,7 +137,7 @@ test('the model hears what a screen has to say about the places, and only the re
     yield answers.shift()!
   }
   const name = `${unique}-b`
-  const wall = await start(settings(await folder()), { ...screenOptions, write })
+  const wall = await start(settings(await folder()), { ...ownScreens, write })
   const main = visit(wall, name, screen)
   steady(main.port).join(() => {}) // what the page does
   main.port.ask('Where is it made?')
@@ -157,7 +157,7 @@ test('the model hears what a screen has to say about the places, and only the re
 })
 
 test('screens are separate, names are checked, and there are no chats here', async () => {
-  const wall = await start(settings(await folder()), screenOptions)
+  const wall = await start(settings(await folder()), ownScreens)
   const a = visit(wall, `${unique}-c`, screen)
   const b = visit(wall, `${unique}-d`, screen)
   a.port.ask(OVERVIEW.ask)

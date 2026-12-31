@@ -144,7 +144,7 @@ test('after a program was shut down, the next one starts in a new worker, with w
   const a = show('a')
   const [worker] = Scripted.all
   worker.answer(1)
-  worker.say(1, { t: 'state', state: { rate: 7 } })
+  worker.say(1, { t: 'state', state: { rate: 7 }, set: ['rate'] })
   worker.say(1, { t: 'busy', on: true })
   seconds(3)
   a.program(program('more'), false) // the rest of what was shut down

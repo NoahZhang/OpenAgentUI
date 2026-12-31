@@ -6,7 +6,7 @@ import type { Page, Search } from './pages.ts'
 import { editRequest, type Mode, nextQuestion, repairRequest, withDate, withWeb } from './prompt.ts'
 import { compile, type SessionResult, UiSession } from './session.ts'
 import { Shelf, type Tool, webTools } from './tools.ts'
-import { dataKey, type Json, type ProgramOp } from './types.ts'
+import { dataKey, type Json, type ProgramOp, stableJson } from './types.ts'
 import { type PromptWords, type TalkWords, wordsIn } from './words/index.ts'
 
 export interface Turn {
@@ -50,10 +50,12 @@ export interface Prepared {
 export interface Step {
   ask: string
   source: string
-  /** 'hand' is what somebody changed without a model, see change(). */
-  by: 'model' | 'prepared' | 'hand'
+  /** 'hand' is what somebody changed without a model, see change(), and 'kept' what was brought back, see bring(). */
+  by: 'model' | 'prepared' | 'hand' | 'kept'
   /** Web pages the document refers to. */
   pages?: Page[]
+  /** What is set in it to begin with, by variable. Without it, whatever people have set stays. */
+  state?: Record<string, Json>
 }
 
 export interface AskOptions {
@@ -85,8 +87,11 @@ export type ConversationEvent =
   | { t: 'thought'; delta: string }
   /** Raw text, for showing how it is made. */
   | { t: 'text'; delta: string }
-  /** Every `fresh` one is another `version`. Whoever has something to say in problems() has to say about which. */
-  | { t: 'program'; ops: ProgramOp[]; fresh: boolean; version: number }
+  /**
+   * Every `fresh` one is another `version`. Whoever has something to say in problems() has to say about which. With a
+   * `state` it begins with that, and not with what people have set before.
+   */
+  | { t: 'program'; ops: ProgramOp[]; fresh: boolean; version: number; state?: Record<string, Json> }
   /** What the model looks up before it writes, for people to read. Null when that is done. */
   | { t: 'doing'; what: string | null }
   /** The web pages the document may refer to. All of them, every time. */
@@ -210,8 +215,9 @@ export class Conversation implements ConversationPort {
   private history: Step[] = []
   /** Web pages the document at work may refer to. */
   private pages: Page[] = []
-  /** The program at work, for whoever joins later. */
+  /** The program at work, for whoever joins later, and what it begins with. */
   private program: ProgramOp[] = []
+  private state: Record<string, Json> | undefined
   private version = 0
   /** Which prepared answer is on screen, if it is one. */
   private at: string | undefined
@@ -274,7 +280,8 @@ export class Conversation implements ConversationPort {
     // In a chat, every answer that is finished is drawn from its source.
     if (live || this.mode === 'screen') {
       if (this.pages.length) listen({ t: 'pages', pages: this.pages })
-      if (this.program.length) listen({ t: 'program', ops: this.program, fresh: true, version: this.version })
+      const { program, version, state } = this
+      if (program.length) listen({ t: 'program', ops: program, fresh: true, version, ...(state ? { state } : {}) })
     }
     if (live?.text) listen({ t: 'text', delta: live.text })
     this.listeners.add(listen)
@@ -313,18 +320,44 @@ export class Conversation implements ConversationPort {
 
   change(number: number, source: string, what: string) {
     const count = this.history.length
-    const again = number === count && this.history.at(-1)?.by === 'hand'
+    const last = this.history.at(-1)
+    const again = number === count && last?.by === 'hand'
     // While an answer is written, or after somebody else was faster, this is about another picture.
     if (this.mode === 'chat' || this.loading || this.live || (number !== count + 1 && !again)) return
+    // Moving things about changes nothing of what is set.
+    this.put(number, { ask: what, source, by: 'hand', state: last?.state }, this.pages)
+  }
+
+  /**
+   * On a screen: show a document that was kept somewhere, with what is set in it, and not with what people have set since.
+   * `ask` is what it once was the answer to. Going from one to the next is one step, so undo() leads back to what was
+   * there before. What is being written ends here.
+   */
+  bring({ ask, source, state = {}, pages = [] }: Omit<Step, 'by'>) {
+    if (this.mode === 'chat' || this.loading) return
+    this.stop()
+    const count = this.history.length
+    this.put(this.history.at(-1)?.by === 'kept' ? count : count + 1, { ask, source, by: 'kept', state }, pages)
+  }
+
+  /** A document that nobody has to write. It may refer to these pages. */
+  private put(number: number, { ask, source, by, state }: Omit<Step, 'pages'>, known: Page[]) {
     if (!source.trim() || source.length > LONGEST) return
     const { ops, program } = compile(source, this.catalog, (s, p) => this.ahead(s, p))
-    const pages = citedIn(source, program, this.pages)
-    const step: Step = { ask: what.trim().slice(0, 200), source, by: 'hand', ...(pages.length ? { pages } : {}) }
+    const pages = citedIn(source, program, known)
+    const step: Step = {
+      ask: ask.trim().slice(0, 200),
+      source,
+      by,
+      ...(pages.length ? { pages } : {}),
+      ...(state ? { state } : {}),
+    }
     this.abort?.abort() // an answer that is still being tried out would be repaired as it was before
     this.history = [...this.history.slice(0, number - 1), step]
     this.save((s) => s.add(number, step, outline(program)))
+    if (by === 'kept') this.locate()
     this.putPages(pages)
-    this.draw(ops, true)
+    this.draw(ops, true, state, by === 'hand')
     this.finish(false)
   }
 
@@ -353,8 +386,9 @@ export class Conversation implements ConversationPort {
     this.stop()
     // A screen always shows something. A chat may start over.
     if (this.history.length < (this.mode === 'screen' ? 2 : 1)) return
+    const gone = this.history.at(-1)!
     this.forget(this.history.length)
-    this.show()
+    this.show({ gone })
   }
 
   /** Change the model, or what screens know about the app, while people are looking. */
@@ -369,7 +403,7 @@ export class Conversation implements ConversationPort {
     this.history = [...steps]
     this.at = undefined
     this.emit(this.hello())
-    if (steps.length) this.show()
+    if (steps.length) this.show({ anew: true })
   }
 
   query(source: string, params: Json): Promise<unknown> {
@@ -465,7 +499,7 @@ export class Conversation implements ConversationPort {
       if (signal.aborted) return
       if (!live.text.trim()) {
         this.live = null
-        return this.show(this.words.failed)
+        return this.show({ failed: this.words.failed })
       }
       this.at = undefined
       const result = this.done(live, false)
@@ -503,7 +537,7 @@ export class Conversation implements ConversationPort {
       const why = (err instanceof WriterError && err.message) || this.words.failed
       // Half a picture is worse than the last whole one. Half an answer in words is still worth reading.
       if (this.mode === 'chat' && broken?.text.trim() && this.history.length < number) this.done(broken, true, why)
-      else this.show(why, broken !== live)
+      else this.show({ failed: why, repairing: broken !== live })
     }
   }
 
@@ -693,18 +727,36 @@ export class Conversation implements ConversationPort {
 
   /**
    * Nothing is being written, and the last step is what counts. On a screen it is drawn again, in a chat only
-   * when a repair has already changed something about it.
+   * when a repair has already changed something about it. What people have set stays, unless all of it is `anew`, or
+   * the step that is `gone` began with something else than this one.
    */
-  private show(failed?: string, repairing = false) {
+  private show({
+    failed,
+    repairing = false,
+    anew = false,
+    gone,
+  }: {
+    failed?: string
+    repairing?: boolean
+    anew?: boolean
+    gone?: Step
+  } = {}) {
     const last = this.history.at(-1)
     this.putPages(last?.pages ?? [])
-    // What was moved by hand still is the same answer.
-    const said = this.history.findLast((s) => s.by !== 'hand')
-    const from = said?.by === 'prepared' ? this.o.prepared?.find((p) => p.ask === said.ask) : undefined
-    this.at = from && (from.base ?? from.id)
-    if (last && (this.mode === 'screen' || repairing))
-      this.draw(compile(last.source, this.catalog, (s, p) => this.ahead(s, p)).ops, true)
+    this.locate()
+    if (last && (this.mode === 'screen' || repairing)) {
+      const other = gone !== undefined && stableJson(gone.state) !== stableJson(last.state)
+      const state = last.state ?? (other ? {} : undefined)
+      this.draw(compile(last.source, this.catalog, (s, p) => this.ahead(s, p)).ops, true, state, !anew && !other)
+    }
     this.finish(false, failed)
+  }
+
+  /** Finds out which prepared answer is on screen. What was moved by hand still is the same one. */
+  private locate() {
+    const said = this.history.findLast((s) => s.by !== 'hand')
+    const from = said && said.by !== 'model' ? this.o.prepared?.find((p) => p.ask === said.ask) : undefined
+    this.at = from && (from.base ?? from.id)
   }
 
   private putPages(pages: Page[]) {
@@ -713,13 +765,15 @@ export class Conversation implements ConversationPort {
     this.emit({ t: 'pages', pages })
   }
 
-  private draw(ops: ProgramOp[], fresh: boolean) {
+  /** `state` is what a fresh one begins with. If it is `kept`, only whoever joins later has to hear of it. */
+  private draw(ops: ProgramOp[], fresh: boolean, state?: Record<string, Json>, kept = false) {
     this.program = fresh ? [...ops] : [...this.program, ...ops]
     if (fresh) {
       this.version++
       this.reported.clear()
+      this.state = state
     }
-    this.emit({ t: 'program', ops, fresh, version: this.version })
+    this.emit({ t: 'program', ops, fresh, version: this.version, ...(state && !kept ? { state } : {}) })
   }
 
   /** Read data as soon as the request for it is written. The component that needs it is still to come. */

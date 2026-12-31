@@ -64,7 +64,7 @@ const sum = (list: readonly number[]) => list.reduce((all, n) => all + n, 0)
 const between = (least: number, n: number, most: number) => Math.max(least, Math.min(n, most))
 
 /** Follows a pointer until it is let go. Escape takes it back. */
-function follow(e: Press, move: (x: number, y: number) => void, end: (kept: boolean) => void) {
+export function follow(e: Press, move: (x: number, y: number) => void, end: (kept: boolean) => void) {
   const on = e.currentTarget as HTMLElement
   const [x, y] = [e.clientX, e.clientY]
   const over = new AbortController()
@@ -532,7 +532,7 @@ function Large({ id, name, back, onClose }: { id: string; name: string; back: st
 }
 
 /** Slides from where it was to where it is now. Without that, it is new here. */
-function glide(el: HTMLElement, was?: DOMRect) {
+export function glide(el: HTMLElement, was?: DOMRect) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
   const now = el.getBoundingClientRect()
   const how = { duration: 260, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' }

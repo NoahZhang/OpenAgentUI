@@ -57,6 +57,8 @@ export interface Kind {
   purpose: Text
   rules: Text[]
   examples: (language: string) => Example[]
+  /** The document that a new screen begins with: a scene on the made-up data, and nothing else. A chat begins with nothing. */
+  blank?: string
 }
 
 export const CHAT: Kind = {

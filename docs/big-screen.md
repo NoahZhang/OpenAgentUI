@@ -33,6 +33,7 @@ export function Wall({ connection }: { connection: ConversationPort }) {
 - Screens that connect to the same conversation show the same thing. Each has its own sliders and selections.
 - Everything grows with the font size of the page, so a larger wall takes one rule: `html { font-size: 155% }`.
 - `screen.change(number, source, what)` shows a document that was changed without a model, because somebody moved something by hand. It becomes step `number`, the one after the last, and `what` is what the history says about it.
+- `surface.changed` is what people have picked, moved or typed, by the names of the variables. Keep it with the document, and it can be shown again as it was: on one page with `surface.write(source, true, changed)`, or on all of them with `conversation.bring({ ask, source, state: changed })`, where the conversation runs.
 
 The rest of this page is about an app that does all of it, and about the server behind it.
 
@@ -92,7 +93,7 @@ const here = airports.filter(a => !picked || a.name === picked)
 - **The scene does not wait for the panels.** While a script is being written, nothing of it can be seen. So each stands right before the place that needs it, and until the scene is there, the app says which data is being prepared.
 - **It says what it is thinking about.** While the model thinks, one sentence of that stands above the field, and every few seconds the next one. "Behind the scenes" shows all of it.
 - **What matters is not covered.** The app tells the scene how much the panels take up at each edge, and the camera shows what matters in the rest.
-- **It goes round.** After a minute without anybody, it shows the whole earth, a city, the whole earth, the next city: the most important ones, from west to east. If all planes fly to one city, it goes to where they come from instead. The document hears of each stop as if somebody had clicked there, so the panels follow. As soon as somebody moves the mouse, touches the screen or presses a key, it stops where it is. `?tour=30` starts it after 30 seconds, and `?tour=0` turns it off.
+- **It goes round.** After a minute without anybody, it shows the whole earth, a city, the whole earth, the next city: the most important ones, from west to east. If all planes fly to one city, it goes to where they come from instead. The document hears of each stop as if somebody had clicked there, so the panels follow. As soon as somebody moves the mouse, touches the screen or presses a key, it stops where it is. `?tour=30` starts it after 30 seconds, and `?tour=0` turns it off. It can also [show several pictures in turn](#keep-pictures-and-let-them-take-turns).
 - **Every shape of screen.** Letters, lines and charts grow with its height. Two screens side by side get two columns at each side, an upright one has its panels below the scene, and a phone scrolls.
 - **What is in the wrong place gets repaired.** A document without a scene, with two of them, or with text outside of the four places goes back to the model once.
 
@@ -110,6 +111,23 @@ To talk about one panel, point at it and press the arrows in its corner. It come
 What you arrange is written into the document. `<Left width={28} rows="60:40">` is a column that takes 28 percent of the screen, and its two panels share it 60 to 40. So every page of this screen follows, it is still there tomorrow, the next request goes on from there, and "Undo" takes it back like any other step. The model knows about both, for when somebody asks for a wider left side. Panels always stay at the edges, as things that are put just anywhere only fit the screen they were put on.
 
 Some panels only go together, because one expression draws them all, such as a loop. They light up together. On a very wide screen, where each side has two columns, heights stay as the app makes them, and on a phone there is nothing to arrange.
+
+### Keep pictures, and let them take turns
+
+The button with the two frames opens what is kept on this screen. "Keep this one" keeps what is there right now, together with what is picked in it: the whole earth is one picture, and London is another. One click brings it back, without a model. Its numbers are read anew each time.
+
+- **In order.** Each card shows what the picture looked like. Drag it to another place. Its menu renames it, replaces it with what is on the screen now, or deletes it.
+- **In turn.** Switch that on, and after a minute without anybody the pictures follow each other, 15 seconds, 30 seconds, one minute or five minutes each. "Play now" shows it at once. From one globe to the next only the camera moves, and everything else fades. In a picture without a pick it goes round as usual, and one with a pick stays as it was kept.
+- **When somebody comes,** the picture that is there stays, and everything in it works. As soon as they ask something or arrange it, it becomes the picture of the screen, on every page. "Undo" leads back to what the screen showed before.
+- **No surprises.** After an answer that nobody has kept, it waits five times as long, as somebody may still be talking about it. What somebody changes on another page shows at once. And the data of the next picture is read before it comes, so without a connection the last one stays.
+
+`?tour=30` and `?tour=0` count for this as well. Without a server, the pictures are kept in the browser.
+
+### More than one screen
+
+"Screens", in the same place, lists all of them, in the language and about the subject of this one. A new one is empty or a copy. The copy has everything that is kept on the one you are looking at. The empty one has only a scene, and opens with places for panels at both sides. On your own platform it has only a heading.
+
+The name of a screen stands at its top left. On the wall, open its address, such as `/?screen=lobby`. Each screen has its own history and its own pictures, and a `lobby` about flights and a `lobby` about the city are two. It can be deleted while it is not open anywhere.
 
 ### A screen about something else
 
@@ -214,16 +232,14 @@ The names have to be the ones your platform uses. The ground is plain by default
 
 Without `DATABASE_URL`, an embedded PostgreSQL keeps its files in the folder `data` of the app. That is for trying things out. The big screen and the chat can share a real one, where each finds only its own. The tables are made at the start:
 
-- `talk` has a row for every screen and every chat.
-- `talk_step` has a row for every request: what was asked, the whole document, the web pages it refers to, who wrote it, when it was undone, and an `outline`. What somebody has arranged by hand is a row as well, written by `hand`.
+- `talk` has a row for every screen and every chat. For a screen, `shelf` has its name, the pictures that are kept on it, and how long each of them is shown.
+- `talk_step` has a row for every request: what was asked, the whole document, the web pages it refers to, who wrote it, when it was undone, and an `outline`. What somebody has arranged by hand is a row as well, written by `hand`, and so is a picture that was brought back, written by `kept`, with what was picked in it as its `state`.
 
 `outline` is what can be read out of a document without running it: components, titles, data, controls, actions. So the screens themselves can be searched, for example for all that show companies: `GET /api/screens?about=city&uses=Enterprise`.
 
-Several screens are a matter of names: `/?screen=lobby`. A `lobby` about flights and a `lobby` about the city are two.
-
 ## Going live
 
-- **There is no login.** Whoever can open a page can ask, at your expense, and read everything the data platform offers. By default only this computer can open it. Put it behind the login your organisation has, and do not just set `HOST` to `0.0.0.0`.
+- **There is no login.** Whoever can open a page can ask, at your expense, read everything the data platform offers, and change or delete what is kept on the screens. By default only this computer can open it. Put it behind the login your organisation has, and do not just set `HOST` to `0.0.0.0`.
 - Behind a proxy, let the WebSocket at `/ws` through, and put the address people see into `ALLOWED_ORIGINS`.
 - Use a real PostgreSQL.
 - The app only reads. If you add actions that change something, register them in the `kind.ts` of your subject, and let a person confirm each in `onAction`.

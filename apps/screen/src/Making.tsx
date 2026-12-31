@@ -16,11 +16,14 @@ export function Making({ language, talk, onClose }: { language: Language; talk: 
   const [compiled, setCompiled] = useState(false)
   const scroll = useRef<HTMLPreElement>(null)
   const follow = useRef(true)
-  const last = useRef(0)
-  const { raw, phase, answer, steps } = talk
+  const seen = useRef(0)
+  const { raw, phase, steps } = talk
   const busy = phase === 'thinking' || phase === 'writing'
-  // Whoever moved a panel by hand has written nothing. What they changed is in the document.
-  const byHand = !busy && steps.at(-1)?.by === 'hand' ? steps.at(-1) : undefined
+  // Whoever moved a panel by hand has written nothing, and neither has who brought back a picture. There is the document.
+  const last = steps.at(-1)
+  const unwritten = !busy && (last?.by === 'hand' || last?.by === 'kept') ? last : undefined
+  // The last answer has nothing to do with a picture that was brought back.
+  const answer = unwritten?.by === 'kept' ? null : talk.answer
   const model = (talk.app as Info | undefined)?.model
 
   // `answer` and `steps` say when there is something else to read.
@@ -28,7 +31,7 @@ export function Making({ language, talk, onClose }: { language: Language; talk: 
   useEffect(() => {
     let frame = 0
     const tick = () => {
-      setShown(compiled ? toJavaScript(raw.program) : (byHand?.source ?? raw.text))
+      setShown(compiled ? toJavaScript(raw.program) : (unwritten?.source ?? raw.text))
       const el = scroll.current
       if (el && follow.current) el.scrollTop = el.scrollHeight
       if (busy) frame = requestAnimationFrame(tick)
@@ -42,7 +45,7 @@ export function Making({ language, talk, onClose }: { language: Language; talk: 
     [words.firstWord, seconds(answer?.firstAt)],
     [words.firstDrawn, seconds(answer?.drawnAt)],
     [words.allWritten, busy ? '…' : seconds(answer?.endedAt)],
-    [words.length, words.characters(raw.text.length.toLocaleString(language))],
+    [words.length, words.characters((unwritten?.source ?? raw.text).length.toLocaleString(language))],
     [words.elements, words.elementsOf(talk.surface?.store.size ?? 0)],
     [words.updates, words.updatesOf(raw.updates)],
   ]
@@ -59,8 +62,8 @@ export function Making({ language, talk, onClose }: { language: Language; talk: 
           </button>
         </div>
         <span>
-          {byHand
-            ? words.byHand
+          {unwritten
+            ? words[unwritten.by === 'kept' ? 'kept' : 'byHand']
             : !answer
               ? ''
               : answer.by === 'prepared'
@@ -85,8 +88,8 @@ export function Making({ language, talk, onClose }: { language: Language; talk: 
         onScroll={(e) => {
           const el = e.currentTarget
           if (el.scrollHeight - el.scrollTop - el.clientHeight < 40) follow.current = true
-          else if (el.scrollTop < last.current) follow.current = false // somebody is reading further up
-          last.current = el.scrollTop
+          else if (el.scrollTop < seen.current) follow.current = false // somebody is reading further up
+          seen.current = el.scrollTop
         }}>
         {answer?.thoughts && !compiled ? (
           <span className="making-thoughts">

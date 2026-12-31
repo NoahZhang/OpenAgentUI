@@ -129,15 +129,21 @@ const go = () => {
   }
   settle()
   freeze(G.$) // whatever an event changes in here would be gone with the next run
-  if (ended) for (const id of cells.keys()) if (!run.state.has(id)) cells.delete(id)
+  // While data is missing, what depends on it is only not there yet.
+  if (ended && !run.needs.length) for (const id of cells.keys()) if (!run.state.has(id)) cells.delete(id)
   const state = {}
+  const set = []
   for (const id of run.state) {
-    try { state[id] = parse(stringify(cells.get(id).v) ?? 'null') } catch { state[id] = null }
+    const { v, init } = cells.get(id)
+    let print
+    try { print = stringify(v) } catch {}
+    state[id] = parse(print ?? 'null')
+    if ((print ?? 'undefined') !== init) set.push(id)
   }
   const keys = {}
   for (const site in run.keys) keys[site] = [...run.keys[site]]
   const { failed, cites, needs, clocks, notes } = run
-  return '{"values":{' + out.join() + '},"run":' + stringify({ failed, marks: [...run.marks], keys, cites, needs, used: [...run.used], state, ticks: [...run.ticks], clocks, notes }) + '}'
+  return '{"values":{' + out.join() + '},"run":' + stringify({ failed, marks: [...run.marks], keys, cites, needs, used: [...run.used], state, set, ticks: [...run.ticks], clocks, notes }) + '}'
 }
 
 /** The current job was stopped from outside. Leave it and go on with the next one. */
@@ -522,6 +528,10 @@ return {
   data(key, text) { data.set(key, { value: keep(parse(text), key) }); ranks = undefined },
   missing(key, error) { data.set(key, { error }) },
   drop(key) { data.delete(key); ranks = undefined },
-  restore(text) { const state = parse(text); for (const id in state) cells.set(id, { v: state[id], touched: true, version }) },
+  restore(text) {
+    const state = parse(text)
+    cells.clear()
+    for (const id in state) cells.set(id, { v: state[id], touched: true, version })
+  },
 }
 }`

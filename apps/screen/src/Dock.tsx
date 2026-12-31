@@ -27,6 +27,10 @@ export interface DockProps {
   /** What moving and resizing the panels is called. */
   arrange: string
   onArrange?: () => void
+  /** What the pictures are called that are kept, and whether they are open. */
+  pictures: string
+  shelf: boolean
+  onShelf?: () => void
   making: boolean
   onMaking: () => void
   /** Undefined where others look after the settings. */
@@ -114,6 +118,7 @@ export function Dock(p: DockProps) {
         <div className="dock-tools">
           <Tool name={words.undo} icon={ICONS.undo} onClick={p.onUndo} />
           <Tool name={p.arrange} icon={ARRANGE} onClick={p.onArrange} className="dock-arrange" />
+          <Tool name={p.pictures} icon={PICTURES} onClick={p.onShelf} on={p.shelf} />
           <Tool name={words.making} icon={ICONS.code} onClick={p.onMaking} on={p.making} />
           {p.onSettings ? (
             <Tool name={words.settings} icon={ICONS.settings} onClick={p.onSettings} call={p.needsSettings} />
@@ -157,6 +162,12 @@ function Tool({
     </button>
   )
 }
+
+const PICTURES = (
+  <svg viewBox="0 0 24 24" aria-hidden="true" className="icon">
+    <path d="M7.5 4.5h13v9.5h-13zM3.5 8.5v10.5h13" />
+  </svg>
+)
 
 const fullScreen = () =>
   void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(

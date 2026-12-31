@@ -1,6 +1,6 @@
 import { mergeCatalogs, nearest } from '@openagentui/core'
 import type { Example } from '../../../examples/city/shared/sample/examples.ts'
-import { PLACE_RULES, places } from '../shared/places.ts'
+import { blankWith, PLACE_RULES, places } from '../shared/places.ts'
 import type { Subject } from '../shared/subject.ts'
 import { examples as en } from './examples.en.ts'
 import { examples as zh } from './examples.zh-CN.ts'
@@ -44,4 +44,14 @@ export const FLIGHTS: Subject = {
     },
   ],
   examples: (language) => EXAMPLES[nearest(Object.keys(EXAMPLES), language)!],
+  blank: blankWith(`<script>
+const airports = useData('Airport', { sort: '-inbound' })
+const routes = useData('Route', { sort: '-inAir' })
+const [picked, setPicked] = useState(null)
+</script>
+
+<Scene>
+  <Globe places={airports} size="departures" links={routes.slice(0, 40)} focus={picked} onPick={hit => setPicked(hit.name)} />
+</Scene>
+`),
 }

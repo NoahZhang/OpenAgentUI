@@ -55,6 +55,9 @@ export const places = (scenes: string[]): CatalogInput => ({
   },
 })
 
+/** A document with nothing but a scene in it, and two columns to put something into. */
+export const blankWith = (scene: string): string => `${scene}\n<Left>\n</Left>\n\n<Right>\n</Right>\n`
+
 /** What a model has to know about any screen of this sort. */
 export const PLACE_RULES: Text[] = [
   {

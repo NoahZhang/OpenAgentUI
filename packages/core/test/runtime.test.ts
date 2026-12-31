@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { compile, defineCatalog, UiSession } from '../src/index.ts'
 import { DOCS } from './docs.ts'
-import { catalog, harness } from './helpers.ts'
+import { catalog, DISTRICTS, harness } from './helpers.ts'
 
 test('moving a slider only sends what depends on it', () => {
   const h = harness()
@@ -314,6 +314,73 @@ test('state goes with the program it belongs to', () => {
   h.runtime.replace(compile(`<script>\nconst [other] = useState(1)\n</script>\n\n{other}\n`, catalog).ops)
   h.runtime.flush()
   assert.deepEqual(h.runtime.state, { other: 1 })
+})
+
+test('it is known what somebody has set, also where the first value is worked out', () => {
+  const h = harness()
+  const first = `<script>
+const rows = useData('District')
+const [name, setName] = useState(rows[0].name)
+const [rate, setRate] = useState(5)
+const [list, setList] = useState([1])
+</script>
+
+<Slider value={rate} onChange={v => { setRate(v); setList([1, 2]) }} />
+<Button onClick={() => setName('X')}>x</Button> {name} {list.length}
+`
+  h.run(first)
+  assert.deepEqual(h.runtime.set, [])
+  h.fire('Slider', 'onChange', [9])
+  assert.deepEqual(h.runtime.set, ['rate', 'list'])
+  h.fire('Button', 'onClick')
+  assert.deepEqual(h.runtime.set, ['name', 'rate', 'list'])
+  h.runtime.replace(compile(first, catalog).ops, { name: 'X' })
+  assert.deepEqual(h.runtime.set, ['name'])
+  h.runtime.flush()
+  assert.deepEqual([h.runtime.set, h.runtime.state.rate], [['name'], 5])
+})
+
+test('what a program begins with is not lost while its data is still on the way', () => {
+  const { runtime, store } = harness({ data: false })
+  const { ops } = compile(
+    `<script>\nconst rows = useData('District')\nconst [name] = useState(rows[0].name)\n</script>\n\n{name}\n`,
+    catalog,
+  )
+  runtime.replace(ops, { name: 'X', gone: 1 })
+  runtime.flush()
+  runtime.setData('District?{}', { value: DISTRICTS })
+  runtime.flush()
+  assert.deepEqual([runtime.state, runtime.set, store.text()], [{ name: 'X' }, ['name'], 'X'])
+  runtime.replace(ops, {})
+  runtime.flush()
+  assert.deepEqual([runtime.state, runtime.set], [{ name: DISTRICTS[0].name }, []])
+})
+
+test('a program can begin with something set, whatever was set before', () => {
+  const two = `<script>\nconst [rate, setRate] = useState(5)\nconst [name, setName] = useState('a')\n</script>\n\n<Slider value={rate} onChange={setRate} /> {name}\n`
+  const { ops } = compile(two, catalog)
+  const h = harness()
+  h.run(two)
+  h.fire('Slider', 'onChange', [9])
+  assert.deepEqual(h.runtime.state, { rate: 9, name: 'a' })
+  h.runtime.replace(ops, { name: 'b', other: 1 })
+  assert.deepEqual(
+    h.runtime.state,
+    { name: 'b', other: 1 },
+    'known at once, should it have to start over before it is drawn',
+  )
+  h.runtime.flush()
+  assert.deepEqual(h.runtime.state, { rate: 5, name: 'b' }, 'what is not given begins as the program says')
+  assert.equal(h.find('Slider').props.value, 5)
+
+  // From there on it is like anything that people have set.
+  h.fire('Slider', 'onChange', [7])
+  h.runtime.replace(compile(`${two}\n## x\n`, catalog).ops)
+  h.runtime.flush()
+  assert.deepEqual(h.runtime.state, { rate: 7, name: 'b' })
+  h.runtime.replace(ops, {})
+  h.runtime.flush()
+  assert.deepEqual(h.runtime.state, { rate: 5, name: 'a' })
 })
 
 test('a new starting value in an edit takes effect', () => {

@@ -26,11 +26,12 @@ function stage() {
 
 const el = (id: string, type: string): ProgramOp => ({ op: 'node', node: { k: 'el', id, type, props: [] } })
 const kids = (id: string, ...list: string[]): ProgramOp => ({ op: 'kids', id, kids: list })
-const program = (ops: ProgramOp[], fresh = false, version = 1): ConversationEvent => ({
+const program = (ops: ProgramOp[], fresh = false, version = 1, state?: Step['state']): ConversationEvent => ({
   t: 'program',
   ops,
   fresh,
   version,
+  ...(state ? { state } : {}),
 })
 const END: ProgramOp = { op: 'end' }
 const MAP = [el('s', 'Scene'), kids('root', 's'), el('m', 'CityMap'), kids('s', 'm')]
@@ -111,6 +112,72 @@ test('a lost connection leaves the picture alone, but asks for the data again', 
     finish(2), // which also takes the note away
   ])
   assert.equal(on.backs(), 1)
+})
+
+test('what somebody has picked stays when the connection comes back, and not when the picture is shown anew', () => {
+  const on = stage()
+  const shown = (state: Step['state']) => program([...MAP, END], true, 1, state)
+  const at = (state: Step['state']) => hello(1, { steps: [{ ...step(1), by: 'kept', state }] })
+  const london = shown({ picked: 'London', rate: 1 })
+  on.say(at({ picked: 'London', rate: 1 }), london)
+  assert.deepEqual(on.heard()[1], london)
+  // By now it may be Tokyo. A database may have changed the order of what is set.
+  const other = { rate: 1, picked: 'London' }
+  on.say({ t: 'note', message: 'lost' }, at(other), shown(other))
+  assert.equal(
+    on.heard().some((e) => e.t === 'program'),
+    false,
+  )
+  on.say(london)
+  assert.deepEqual(on.heard(), [london], 'somebody has chosen it once more')
+
+  // In the meantime, somebody else has shown the same with something else set in it.
+  const paris = shown({ picked: 'Paris', rate: 1 })
+  on.say({ t: 'note', message: 'lost' }, at({ picked: 'Paris', rate: 1 }), paris)
+  assert.deepEqual(on.heard().at(-1), paris)
+})
+
+test('nothing is drawn anew after a lost connection when nothing has happened, however it was written', () => {
+  const on = stage()
+  // Written in pieces, with something that was replaced on the way.
+  on.say(hello(0), begin, program([el('s', 'Panel')], true), program([...MAP, END]), finish(1))
+  on.heard()
+  on.say(hello(1), program([...MAP, END], true, 2))
+  assert.deepEqual(
+    on.heard().map((e) => e.t),
+    ['update', 'finish'],
+  )
+  // Only that one program is known. What comes next is something else.
+  on.say(program([el('x', 'h2'), ...MAP, END], true, 3))
+  assert.deepEqual(
+    on.heard().map((e) => e.t),
+    ['program'],
+  )
+})
+
+test('a picture that is held back does not lose what is set in it', () => {
+  const on = stage()
+  on.say(hello(1), begin)
+  on.heard()
+  const state = { picked: 'London' }
+  on.say(program([el('s', 'Scene'), kids('root', 's')], true, 1, state))
+  assert.deepEqual(on.heard(), [])
+  on.say(program([el('m', 'CityMap'), kids('s', 'm')]))
+  assert.deepEqual(on.heard(), [program(MAP, true, 1, state)])
+})
+
+test('another shelf is no reason to begin anew', () => {
+  const on = stage()
+  const app = (pictures: number) => ({ ontology: { name: 'Seaward' }, shelf: { pictures } })
+  on.say(hello(1, { app: app(1) }), program([...MAP, END], true))
+  on.heard()
+  on.say(hello(1, { app: app(2) }), program([...MAP, END], true))
+  assert.deepEqual(
+    on.heard().map((e) => e.t),
+    ['update', 'finish'],
+  )
+  on.say(hello(1, { app: { ontology: { name: 'Elsewhere' } } }))
+  assert.equal(on.heard()[0].t, 'hello')
 })
 
 test('that also holds after another model was chosen', () => {

@@ -122,6 +122,8 @@ export interface Outcome {
     needs: [key: string, source: string, params: Json][]
     used: string[]
     state: Record<string, unknown>
+    /** Those that are not as the program begins with them. */
+    set: string[]
     ticks: number[]
     clocks: Record<string, boolean>
     notes: [code: string, message: string][]
@@ -254,6 +256,7 @@ export class Sandbox {
     this.set('drop', key)
   }
 
+  /** Exactly this is set now, and nothing else. */
   restore(state: Record<string, unknown>) {
     this.set('restore', JSON.stringify(state))
   }

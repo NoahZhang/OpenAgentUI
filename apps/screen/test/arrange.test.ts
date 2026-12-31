@@ -28,6 +28,27 @@ const drawnIn = (store: UiStore): Drawn => ({
 })
 
 for (const [name, subject] of Object.entries<Subject>(SUBJECTS))
+  test(`${name}: an empty screen has its scene, and room for panels on both sides`, () => {
+    for (const language of ['en', 'zh-CN']) {
+      const hand = handFor(subject, language)
+      let { store, problems, program } = play(language, subject.blank!, undefined, subject)
+      assert.deepEqual([problems(), checkPlaces(program), drawnIn(store)], [[], [], { Left: 0, Right: 0 }])
+      const places = () => store.get('root')!.kids.map((id) => store.get(id)!)
+      assert.deepEqual(
+        places().map((node) => node.type),
+        ['Scene', 'Left', 'Right'],
+      )
+      assert.equal(places()[0].kids.length, 1)
+      let source = subject.blank!
+      for (const side of SIDES) source = hand.add(source, drawnIn(store), side, `<Panel title="${side}">x</Panel>\n`)!
+      ;({ store, problems, program } = play(language, source, undefined, subject))
+      assert.deepEqual([problems(), checkPlaces(program)], [[], []])
+      assert.deepEqual([column(store, 'Left'), column(store, 'Right')], [['Left'], ['Right']])
+      assert.doesNotMatch(subject.blank!, /\p{Script=Han}/u, 'it is the same in every language')
+    }
+  })
+
+for (const [name, subject] of Object.entries<Subject>(SUBJECTS))
   test(`${name}: every prepared picture can be arranged by hand, and stays without a single problem`, () => {
     for (const language of ['en', 'zh-CN']) {
       const hand = handFor(subject, language)

@@ -79,6 +79,7 @@ export function call(
   { method, ...headers }: Record<string, string> = {},
 ): Promise<{ status: number; body: any }> {
   const host = `127.0.0.1:${city.port}`
+  const said = body === undefined ? '' : JSON.stringify(body)
   return new Promise((done, fail) => {
     const r = request(
       {
@@ -88,7 +89,8 @@ export function call(
         method: method ?? (body === undefined ? 'GET' : 'POST'),
         headers: {
           host,
-          ...(body === undefined ? {} : { origin: `http://${host}`, 'content-type': 'application/json' }),
+          ...(said && { origin: `http://${host}`, 'content-type': 'application/json' }),
+          'content-length': Buffer.byteLength(said), // for DELETE, Node.js does not say it by itself
           ...headers,
         },
       },
@@ -99,6 +101,6 @@ export function call(
       },
     )
     r.on('error', fail)
-    r.end(body === undefined ? undefined : JSON.stringify(body))
+    r.end(said)
   })
 }

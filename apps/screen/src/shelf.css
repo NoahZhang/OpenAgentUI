@@ -1,0 +1,486 @@
+/* The pictures that are kept on a screen, and the other screens there are. It lies above the controls, between the columns. */
+.shelf {
+  position: absolute;
+  inset: auto 0 calc(var(--foot) + 0.4rem);
+  box-sizing: border-box;
+  padding: 0.9rem 1.2rem 1rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.8rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--round, var(--radius-container));
+  background: var(--color-background-popover);
+  box-shadow: 0 1.4rem 4rem -0.8rem var(--shade);
+  pointer-events: auto;
+  user-select: none;
+  animation: screen-in 0.18s;
+}
+.shelf > header {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+.shelf > header > :last-child {
+  margin-inline-start: auto;
+}
+.shelf :is(h2, p) {
+  margin: 0;
+}
+.shelf h2 {
+  font-size: 1.1rem;
+}
+.shelf p {
+  color: var(--color-text-secondary);
+}
+.shelf > header p {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.875rem;
+}
+.shelf p[role="alert"] {
+  color: var(--color-text-error);
+}
+.shelf-tabs,
+.shelf-long {
+  display: flex;
+  gap: 0.15rem;
+  padding: 0.18rem;
+  border-radius: 99px;
+  background: var(--color-background-muted);
+}
+.shelf :is(.shelf-tabs, .shelf-long) button {
+  padding: 0.2rem 0.95rem;
+  border: 0;
+  border-radius: 99px;
+  background: none;
+  color: var(--color-text-secondary);
+  font: 500 0.9375rem / 1.5 var(--font-family-body);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.shelf .shelf-long button {
+  padding-inline: 0.7rem;
+  font-size: 0.875rem;
+}
+.shelf :is(.shelf-tabs, .shelf-long) :is([aria-selected="true"], [aria-pressed="true"]) {
+  background: var(--color-background-card);
+  color: var(--color-text-primary);
+  box-shadow: 0 0.05rem 0.2rem var(--shade);
+}
+
+/* --- The strip. It is a little wider than what is in it, or it would cut off the frame around a card. */
+.shelf-strip {
+  --card: 10.4rem;
+  position: relative;
+  margin: -0.4rem 0 -0.4rem -1.2rem;
+  padding: 0.4rem 0 0.4rem 1.2rem;
+  display: flex;
+  gap: 0.85rem;
+  overflow: auto hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  list-style: none;
+}
+.shelf-strip > li {
+  position: relative;
+  flex: none;
+  width: var(--card);
+}
+/* However many there are, there is always a way to one more. The others go by below it. */
+.shelf-strip > .shelf-last {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background: var(--color-background-popover);
+}
+.shelf-last::before {
+  content: "";
+  position: absolute;
+  inset: -0.4rem 100% 0 auto;
+  width: 1.6rem;
+  background: linear-gradient(to left, var(--color-background-popover), transparent);
+  pointer-events: none;
+}
+.shelf-card {
+  position: relative;
+}
+.shelf-card > :is(button, a),
+.shelf-new {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0.7rem;
+  background: var(--color-background-muted);
+  box-shadow: 0 0 0 1px var(--color-border);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition: box-shadow 0.15s;
+}
+.shelf-card > :is(button, a):hover {
+  box-shadow: 0 0 0 0.12rem color-mix(in srgb, var(--color-accent) 45%, transparent);
+}
+.shelf-strip > [data-on] .shelf-card > :is(button, a) {
+  box-shadow: 0 0 0 0.16rem var(--color-accent);
+}
+.shelf-card img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+.shelf-bare {
+  display: grid;
+  place-items: center;
+  height: 100%;
+}
+.shelf-bare .icon {
+  width: 2rem;
+  opacity: 0.55;
+}
+.shelf-sketch {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: var(--color-background-card);
+}
+.shelf-sketch :is(circle, [data-line]) {
+  fill: color-mix(in srgb, var(--color-accent) 22%, var(--color-background-card));
+}
+.shelf-card small {
+  position: absolute;
+  inset: auto auto 0.4rem 0.4rem;
+  padding: 0.05rem 0.55rem;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--color-background-popover) 88%, transparent);
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+  pointer-events: none;
+}
+.shelf-name,
+.shelf-naming {
+  height: 1.8rem;
+  margin-top: 0.3rem;
+}
+.shelf-name {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+.shelf-name span {
+  flex: 1;
+  min-width: 0;
+  padding-inline-start: 0.2rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.875rem;
+}
+.shelf-more {
+  flex: none;
+  width: 1.8rem;
+  height: 1.8rem;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+.shelf-more:hover {
+  background: var(--color-background-muted);
+  color: var(--color-text-primary);
+}
+.shelf-more .icon {
+  width: 1.2rem;
+  stroke-width: 3;
+}
+.shelf-naming {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0 0.6rem;
+  border: 0;
+  border-radius: 0.45rem;
+  outline: none !important;
+  background: var(--color-background-muted);
+  box-shadow: 0 0 0 0.11rem var(--color-accent);
+  color: inherit;
+  font: 500 0.875rem var(--font-family-body);
+}
+.shelf-new {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  border: 0.1rem dashed color-mix(in srgb, var(--color-accent) 55%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 7%, transparent);
+  box-shadow: none;
+  color: var(--color-text-accent);
+  font: 600 0.9rem var(--font-family-body);
+}
+.shelf-new:hover {
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+}
+.shelf-new .icon {
+  width: 1.4rem;
+}
+/* A card on its way, and where it would go */
+.shelf-strip > [data-carried] {
+  z-index: 2;
+  opacity: 0.88;
+}
+.shelf-strip[data-mark="true"]::before {
+  content: "";
+  position: absolute;
+  z-index: 3;
+  left: calc(var(--mark) * 1px);
+  top: 0.4rem;
+  width: 0.24rem;
+  height: calc(var(--card) * 9 / 16);
+  margin-inline-start: -0.12rem;
+  border-radius: 99px;
+  background: var(--color-accent);
+}
+
+/* --- Taking turns */
+.shelf > footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.1rem;
+  min-height: 2.3rem;
+}
+.shelf-long {
+  align-items: center;
+}
+.shelf-long > span {
+  padding-inline: 0.7rem 0.2rem;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+}
+.shelf-switch {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.shelf-switch input {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 2.6rem;
+  height: 1.5rem;
+  margin: 0;
+  border-radius: 99px;
+  background: var(--color-border-emphasized);
+  cursor: pointer;
+  transition: background 0.2s;
+}
+.shelf-switch input::before {
+  content: "";
+  position: absolute;
+  inset: 0.15rem auto 0.15rem 0.15rem;
+  width: 1.2rem;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0.05rem 0.2rem rgb(0 0 0 / 0.25);
+  transition: translate 0.2s;
+}
+.shelf-switch input:checked {
+  background: var(--color-accent);
+}
+.shelf-switch input:checked::before {
+  translate: 1.1rem 0;
+}
+.shelf-play {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 2.1rem;
+  margin-inline-start: auto;
+  padding: 0 1rem 0 0.7rem;
+  border: 0;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--color-accent) 12%, var(--color-background-popover));
+  color: var(--color-text-accent);
+  font: 600 0.9375rem var(--font-family-body);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.shelf-play:hover {
+  background: color-mix(in srgb, var(--color-accent) 22%, var(--color-background-popover));
+}
+.shelf-play .icon {
+  width: 1.2rem;
+  stroke: none;
+}
+
+/* --- Another screen */
+.shelf-add {
+  display: flex;
+  gap: 0.4rem;
+  padding: 0.25rem 0.25rem 0.25rem 1.1rem;
+  border-radius: 99px;
+  background: var(--color-background-muted);
+}
+.shelf-add:focus-within {
+  box-shadow: 0 0 0 0.11rem var(--color-accent);
+}
+.shelf-add input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none !important;
+  background: none;
+  color: inherit;
+  font: 500 0.9375rem var(--font-family-body);
+}
+.shelf-add input::placeholder {
+  color: var(--placeholder);
+}
+.shelf-add button {
+  flex: none;
+  height: 2.1rem;
+  padding: 0 1.1rem;
+  border: 0;
+  border-radius: 99px;
+  background: var(--color-background-card);
+  color: inherit;
+  font: 600 0.9375rem var(--font-family-body);
+  cursor: pointer;
+}
+.shelf-add button:disabled {
+  color: var(--color-text-secondary);
+  cursor: default;
+}
+.shelf-add button:not(:disabled) {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+/* --- What else can be done with one of them. It is in the top layer, as the strip would cut it off. */
+.shelf-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  min-width: 11rem;
+  padding: 0.4rem;
+  box-sizing: border-box;
+  border: 1px solid var(--color-border);
+  border-radius: 0.9rem;
+  background: var(--color-background-popover);
+  box-shadow: 0 1rem 2.6rem -0.5rem var(--shade);
+  color: var(--color-text-primary);
+}
+.shelf-menu p {
+  padding: 0.35rem 0.8rem 0.45rem;
+  font-size: 0.875rem;
+}
+.shelf-menu button {
+  display: block;
+  width: 100%;
+  padding: 0.35rem 0.8rem;
+  border: 0;
+  border-radius: 0.55rem;
+  background: none;
+  color: inherit;
+  font: 500 0.9375rem / 1.5 var(--font-family-body);
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.shelf-menu button:is(:hover, :focus-visible) {
+  outline: none;
+  background: var(--color-background-muted);
+}
+.shelf-menu [data-bad] {
+  color: var(--color-text-error);
+}
+
+/* --- From one picture to the next: what is around the scene goes, and comes back with the next one. The scene itself
+   stays and turns to what the next one is about, unless that has another one. */
+.screen > .oaui > * {
+  transition: opacity 0.5s;
+}
+.screen[data-turning] > .oaui > :not(.screen-scene),
+.screen[data-turning="all"] > .oaui > .screen-scene {
+  opacity: 0;
+  transition-duration: 0.35s;
+}
+.turns {
+  position: absolute;
+  inset: auto 0 calc(var(--edge) * 1.8);
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+  padding: 0.5rem 1.3rem;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 1.1rem;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--color-background-card) 92%, transparent);
+  box-shadow: var(--lifted, 0 0 0 1px var(--color-border));
+  color: var(--color-text-primary);
+  white-space: nowrap;
+  animation: screen-in 0.6s 0.3s both;
+}
+.turns span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+  animation: screen-in 0.5s;
+}
+.turns ol {
+  flex: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  gap: 0.45rem;
+  list-style: none;
+}
+.turns li {
+  width: 0.45rem;
+  height: 0.45rem;
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--color-border-emphasized);
+  transition: width 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.turns [data-on] {
+  width: 3rem;
+}
+.turns i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-accent);
+  transform-origin: left;
+  animation: turns 1s linear both;
+}
+@keyframes turns {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@media (max-width: 760px) {
+  .shelf {
+    inset-inline: var(--edge);
+  }
+  .shelf-strip {
+    --card: 8.4rem;
+  }
+}

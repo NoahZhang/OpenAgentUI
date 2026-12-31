@@ -82,6 +82,66 @@ test('data that never arrived shows as missing, and comes in with a later round'
   surface.close()
 })
 
+test('a document can be shown with something set in it, also when it is there already', async () => {
+  const surface = new Surface({ catalog: CATALOG })
+  const PICKED = `<script>\nconst [cups] = useState(1)\n</script>\n\n<Stat label="a" value={cups} />\n`
+  const value = () => surface.store.get(surface.store.get('root')!.kids[0])?.props.value
+  surface.write(PICKED)
+  await until(() => value() === 1)
+  assert.deepEqual([surface.state, surface.changed], [{ cups: 1 }, {}])
+  surface.write(PICKED, true, { cups: 3 })
+  assert.deepEqual(surface.changed, { cups: 3 })
+  await until(() => value() === 3)
+  assert.deepEqual([surface.state, surface.changed], [{ cups: 3 }, { cups: 3 }])
+  surface.write(PICKED)
+  surface.write(PICKED, true, {})
+  await until(() => value() === 1)
+  assert.deepEqual([surface.state, surface.changed], [{ cups: 1 }, {}])
+  surface.program(compile(PICKED, defineCatalog(CATALOG)).ops, true, 1, { cups: 5 })
+  await until(() => value() === 5)
+  surface.close()
+})
+
+test('nothing is left of what is gone, however often the document changes', async () => {
+  const components = {
+    A: { desc: 'a', props: 'onClick: () => void', children: 'none' as const },
+    B: { desc: 'b', props: 'onClick: () => void', children: 'none' as const },
+  }
+  const surface = new Surface({ catalog: { components } })
+  const handler = () => (surface.store.get(surface.store.get('root')!.kids[0])!.props.onClick as { $h: string }).$h
+  const known = (surface as unknown as { handlers: Map<string, unknown> }).handlers
+  for (const type of ['A', 'B', 'A', 'B']) {
+    surface.write(`<${type} onClick={() => {}} />\n`)
+    await surface.caughtUp()
+    const fn = surface.handler(handler())
+    assert.equal(surface.handler(handler()), fn, 'the same function for as long as it is there')
+    assert.deepEqual([...known.keys()], [handler()])
+  }
+  surface.close()
+})
+
+test('it says when a document is drawn, and not only that it has got it', async () => {
+  const surface = new Surface({ catalog: CATALOG, query: async () => [{ cups: 7 }] })
+  const stats = () => surface.store.get('root')!.kids.map((id) => surface.store.get(id)!.props)
+  surface.write('<Stat label="a" value={1} />\n')
+  await surface.caughtUp() // also while the compiler is still on its way
+  assert.deepEqual(
+    stats().map((p) => p.value),
+    [1],
+  )
+  surface.write(DOC)
+  await surface.caughtUp()
+  assert.deepEqual(
+    stats().map((p) => p.$pending),
+    [['value'], ['value']],
+    'what it reads comes when it comes',
+  )
+  await surface.caughtUp()
+  const closed = surface.caughtUp()
+  surface.close()
+  await Promise.all([closed, surface.caughtUp()]) // nobody waits for ever
+})
+
 test('web pages reach the program, and people can see which one something is from', async () => {
   const surface = new Surface({ catalog: CATALOG })
   let changes = 0

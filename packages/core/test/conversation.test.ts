@@ -213,11 +213,100 @@ test('a change by hand that is about another picture does nothing', async () => 
   assert.equal(chat.steps.length, 1, 'in a chat there is nothing to arrange')
 })
 
+test('what is set goes with a step, for everybody who looks and for whoever comes later', async () => {
+  const PICKS = `<script>\nconst [rate, setRate] = useState(5)\n</script>\n\n<Slider value={rate} onChange={setRate} />\n`
+  const kept: Step[] = []
+  const store: StepStore = {
+    load: async () => [],
+    add: async (n, step) => void (kept[n - 1] = step),
+    undo: async (n) => void kept.splice(n - 1),
+  }
+  const { talk } = conversation({ write: scripted(PICKS, PICKS).write, store })
+  const s = screen(talk)
+  await talk.ready
+  talk.ask('给我一个滑块')
+  await settled(s)
+  /** What everybody hears of what is set, and what somebody hears who joins now. */
+  const heard = (events = s.events) => events.findLast((e) => e.t === 'program' && e.fresh) as { state?: unknown }
+  const late = () => {
+    const events: ConversationEvent[] = []
+    talk.join((e) => events.push(e))()
+    return heard(events).state
+  }
+  assert.deepEqual([heard().state, late()], [undefined, undefined])
+
+  talk.bring({ ask: '八个点', source: PICKS, state: { rate: 8 } })
+  await talk.saved()
+  assert.deepEqual([heard().state, late()], [{ rate: 8 }, { rate: 8 }])
+  assert.deepEqual(kept[1], { ask: '八个点', source: PICKS, by: 'kept', state: { rate: 8 } })
+
+  // Moving things about is no reason to set anything anew on a page where somebody has set something else by now.
+  talk.change(3, `${PICKS}\n## 滑块\n`, '手动调整')
+  await talk.saved()
+  assert.deepEqual([heard().state, late(), kept[2].state], [undefined, { rate: 8 }, { rate: 8 }])
+  talk.undo()
+  assert.deepEqual([heard().state, late()], [undefined, { rate: 8 }], 'and neither is taking that back')
+
+  // Back to where nothing was set: it begins as the document says.
+  talk.undo()
+  assert.deepEqual([heard().state, late()], [{}, {}])
+
+  // An answer goes on from what people have set, by the names of the variables.
+  talk.bring({ ask: '八个点', source: PICKS, state: { rate: 8 } })
+  talk.ask('接着改')
+  await settled(s, 7)
+  assert.equal(talk.steps.length, 3)
+  assert.deepEqual([heard().state, late(), talk.steps[2].state], [undefined, undefined, undefined])
+  talk.undo()
+  assert.deepEqual([heard().state, late()], [{ rate: 8 }, { rate: 8 }])
+
+  // After the server was started again.
+  await talk.saved()
+  const later = conversation({ store: { ...store, load: async () => kept } }).talk
+  const page = screen(later)
+  await later.ready
+  assert.deepEqual(heard(page.events).state, { rate: 8 })
+})
+
+test('a document that was kept comes back with its web pages, and going from one to the next is one step', async () => {
+  const page = { n: 1, url: 'https://example.org/a', title: 'A', text: '3 districts' }
+  const { write, calls } = scripted(DOC)
+  const { talk } = conversation({ write })
+  const s = screen(talk)
+  talk.ask('看一下')
+  await settled(s)
+  const cited = '## 三个区[^1]\n'
+  talk.bring({ ask: '来自网页', source: DOC })
+  talk.bring({ ask: '来自网页', source: cited, pages: [page] })
+  assert.deepEqual(talk.steps.slice(1), [{ ask: '来自网页', source: cited, by: 'kept', pages: [page], state: {} }])
+  assert.equal(calls.length, 1, 'no model is asked')
+  talk.change(2, DOC, '手动调整')
+  assert.equal(talk.steps[1].source, cited, 'whoever moves something in it begins a step of their own')
+  talk.change(3, `${cited}\n## 再加一行\n`, '手动调整')
+  assert.deepEqual(talk.steps[2].pages, [page], 'and the pages stay for as long as they are referred to')
+  talk.bring({ ask: '别的', source: cited })
+  assert.deepEqual(
+    talk.steps.map((step) => step.by),
+    ['model', 'kept', 'hand', 'kept'],
+    'which is never written over',
+  )
+  assert.equal(talk.steps[3].pages, undefined, 'and a picture never gets the pages of another one')
+  talk.bring({ ask: '空的', source: '  ' })
+  assert.equal(talk.steps.length, 4)
+
+  const chat = conversation({ mode: 'chat', write: scripted(DOC).write }).talk
+  chat.ask('看一下')
+  await chat.settled()
+  chat.bring({ ask: '来自网页', source: DOC })
+  assert.equal(chat.steps.length, 1, 'in a chat there is nothing to bring back')
+})
+
 test('prepared answers go on after a change by hand', async () => {
   const edit = `<<<<<<< SEARCH\n## 合计\n=======\n## 总计\n>>>>>>> REPLACE\n`
   const prepared = [
     { id: 'all', ask: '看一下', answer: DOC },
     { id: 'all-total', ask: '换个说法', answer: edit, base: 'all' },
+    { id: 'other', ask: '别的', answer: '## 别的\n' },
   ]
   const { talk } = conversation({ prepared, pace: 0 })
   const s = screen(talk)
@@ -232,6 +321,16 @@ test('prepared answers go on after a change by hand', async () => {
   assert.equal(talk.steps[2].source, moved.replace('## 合计', '## 总计'))
   talk.undo()
   assert.deepEqual(offered(), { ask: '换个说法' }, 'also once it is taken back to what was moved')
+
+  // It is known by its question, also after another one.
+  talk.ask('别的')
+  await settled(s, 5)
+  assert.notDeepEqual(offered(), { ask: '换个说法' })
+  talk.bring({ ask: '看一下', source: DOC })
+  assert.deepEqual(offered(), { ask: '换个说法' })
+  talk.ask('换个说法')
+  await settled(s, 7)
+  assert.equal(talk.steps.at(-1)!.source, DOC.replace('## 合计', '## 总计'))
 })
 
 test('what goes wrong is sent back once, with the reasons', async () => {

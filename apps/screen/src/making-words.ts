@@ -10,6 +10,7 @@ interface MakingWords {
   by(model: string): string
   prepared: string
   byHand: string
+  kept: string
   pages: string
   firstWord: string
   firstDrawn: string
@@ -35,6 +36,7 @@ export const MAKING_WORDS: Record<Language, MakingWords> = {
     by: (model) => `by ${model}`,
     prepared: 'prepared demo',
     byHand: 'changed by hand since',
+    kept: 'a picture kept earlier',
     pages: 'Web pages it refers to',
     firstWord: 'First word',
     firstDrawn: 'First part drawn',
@@ -59,6 +61,7 @@ export const MAKING_WORDS: Record<Language, MakingWords> = {
     by: (model) => `${model} 现场生成`,
     prepared: '准备好的演示',
     byHand: '之后手动调整过',
+    kept: '之前存下的画面',
     pages: '引用的网页',
     firstWord: '写出第一个字',
     firstDrawn: '画出第一块',

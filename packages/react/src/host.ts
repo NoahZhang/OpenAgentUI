@@ -2,6 +2,9 @@ import { type Catalog, defineCatalog, Runtime } from '@openagentui/core'
 import type { StreamCompiler } from '@openagentui/core/compiler'
 import type { FromRuntime, ToRuntime } from './protocol.ts'
 
+/** What is told of a program without any state. */
+const NOTHING = JSON.stringify({ state: {}, set: [] })
+
 type Compiler = typeof StreamCompiler
 let compiling: Promise<Compiler> | undefined
 /** Async, because some bundlers do not reject when a file is missing, but throw. */
@@ -11,7 +14,7 @@ const loadCompiler = async (): Promise<Compiler> => (await import('@openagentui/
 export function hostRuntime(send: (m: FromRuntime) => void): (m: ToRuntime) => void {
   let runtime: Runtime | null = null
   let catalog: Catalog
-  let told = '{}'
+  let told = NOTHING
   let version: number | undefined
   // Only whoever hands over documents needs the compiler. What comes while it loads has to wait.
   let Compiler: Compiler | undefined
@@ -19,15 +22,26 @@ export function hostRuntime(send: (m: FromRuntime) => void): (m: ToRuntime) => v
   let queue: ToRuntime[] | null = null
 
   const tellState = () => {
-    const now = JSON.stringify(runtime?.state ?? {})
+    const { state = {}, set = [] } = runtime ?? {}
+    const now = JSON.stringify({ state, set })
     if (now === told) return
     told = now
-    send({ t: 'state', state: JSON.parse(now) })
+    send({ t: 'state', ...JSON.parse(now) })
+  }
+
+  /** Outside of a message that a ping waits for. */
+  const byItself = (run: () => void) => {
+    send({ t: 'busy', on: true })
+    try {
+      run()
+    } finally {
+      send({ t: 'busy', on: false })
+    }
   }
 
   const start = (m: Extract<ToRuntime, { t: 'init' }>) => {
     runtime?.dispose()
-    told = '{}'
+    told = NOTHING
     compiler = null
     catalog = defineCatalog(m.catalog)
     const mine = new Runtime({
@@ -37,13 +51,7 @@ export function hostRuntime(send: (m: FromRuntime) => void): (m: ToRuntime) => v
       state: m.state,
       defer: (run) =>
         void setTimeout(() => {
-          if (!mine.behind) return // an event was faster
-          send({ t: 'busy', on: true })
-          try {
-            run()
-          } finally {
-            send({ t: 'busy', on: false })
-          }
+          if (mine.behind) byItself(run) // or an event was faster
         }, 0),
       onUi(ops) {
         send({ t: 'ui', ops })
@@ -64,7 +72,7 @@ export function hostRuntime(send: (m: FromRuntime) => void): (m: ToRuntime) => v
     version = undefined
     if (fresh) compiler = new Compiler!({ catalog, onQuery: (source, params) => send({ t: 'ahead', source, params }) })
     const ops = [...compiler!.push(m.text), ...(m.end ? compiler!.end() : [])]
-    if (fresh) runtime!.replace(ops)
+    if (fresh) runtime!.replace(ops, m.state)
     else runtime!.apply(ops)
   }
 
@@ -95,7 +103,7 @@ export function hostRuntime(send: (m: FromRuntime) => void): (m: ToRuntime) => v
     } else if (m.t === 'program') {
       compiler = null
       version = m.version
-      if (m.fresh) runtime.replace(m.ops)
+      if (m.fresh) runtime.replace(m.ops, m.state)
       else runtime.apply(m.ops)
     } else if (m.t === 'data') runtime.setData(m.key, m.result)
     else if (m.t === 'pages') runtime.setPages(m.pages)
@@ -105,6 +113,11 @@ export function hostRuntime(send: (m: FromRuntime) => void): (m: ToRuntime) => v
       tellState()
     } else if (m.t === 'frame') runtime.frame()
     else if (m.t === 'ping') send({ t: 'pong', n: m.n })
+    else if (m.t === 'mark') {
+      const { behind } = runtime
+      if (behind) byItself(() => runtime!.flush())
+      send({ t: 'marked', n: m.n })
+    }
   }
   return receive
 }

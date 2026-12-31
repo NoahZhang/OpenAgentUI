@@ -9,6 +9,7 @@ import {
   type Page,
   type ProgramOp,
   stuckAfter,
+  type UiOp,
   UiStore,
 } from '@openagentui/core'
 import { hostRuntime } from './host.ts'
@@ -65,6 +66,8 @@ export class Surface {
   mode: 'starting' | 'worker' | 'inline' | 'crashed' = 'starting'
   /** Current state of the program by variable name, as of the last exchange. */
   state: Record<string, unknown> = {}
+  /** Only what is not as the program begins with it: what somebody has picked, moved or typed. */
+  changed: Record<string, unknown> = {}
   private readonly o: SurfaceOptions
   private line: Line | null = null
   private inline: ((m: ToRuntime) => void) | null = null
@@ -85,6 +88,9 @@ export class Surface {
   /** The ping after the last event of a turn. When it is answered, the next one may go. */
   private readonly turns = new Map<string, number>()
   private readonly answers = new Set<() => void>()
+  private marks = 0
+  /** Who waits until everything before a mark is worked out. */
+  private readonly marked = new Map<number, () => void>()
   private moving = false
   private hidden = false
   private asking = false
@@ -97,22 +103,29 @@ export class Surface {
     this.start()
   }
 
-  /** Program updates from a UiSession, wherever it runs. Its `version` comes back with what is wrong with it. */
-  program(ops: ProgramOp[], fresh: boolean, version?: number) {
+  /**
+   * Program updates from a UiSession, wherever it runs. Its `version` comes back with what is wrong with it. A `fresh`
+   * one with a `state` begins with that. Without it, what people have set stays, by variable name.
+   */
+  program(ops: ProgramOp[], fresh: boolean, version?: number, state?: Record<string, unknown>) {
     if (fresh) this.release(true)
     if (fresh || !this.running || !('ops' in this.running)) this.running = { ops: [...ops], version }
     else this.running.ops.push(...ops)
-    this.hand({ t: 'program', ops, fresh, version })
+    this.hand({ t: 'program', ops, fresh, version, ...(state ? { state } : {}) })
   }
 
-  /** The document itself, as far as it has been written. For whoever has no compiler elsewhere. */
-  write(text: string, done = true) {
-    const before = this.running && 'text' in this.running ? this.running : null
+  /**
+   * The document itself, as far as it has been written. For whoever has no compiler elsewhere. With a `state`, a document
+   * begins with that, also one that is there already.
+   */
+  write(text: string, done = true, state?: Record<string, unknown>) {
+    const before = !state && this.running && 'text' in this.running ? this.running : null
     if (before?.text === text && before.done === done) return
     const goesOn = before !== null && !before.done && text.startsWith(before.text)
     if (!goesOn) this.release(true)
     this.running = { text, done }
-    this.hand({ t: 'source', text: goesOn ? text.slice(before.text.length) : text, fresh: !goesOn, end: done })
+    const part = goesOn ? text.slice(before.text.length) : text
+    this.hand({ t: 'source', text: part, fresh: !goesOn, end: done, ...(state ? { state } : {}) })
   }
 
   /** Start a request before the program asks for it. The compiler sees it first. */
@@ -241,6 +254,16 @@ export class Surface {
     return () => this.answers.delete(listen)
   }
 
+  /** Resolves when all that was handed over by now is worked out, and what came of it is in the store. */
+  caughtUp(): Promise<void> {
+    return new Promise((done) => {
+      if (this.closed || this.mode === 'crashed') return done()
+      const n = ++this.marks
+      this.marked.set(n, done)
+      this.post({ t: 'mark', n })
+    })
+  }
+
   /** Whether anybody can see it. What moves stands still while nobody does. */
   seen(visible: boolean) {
     this.hidden = !visible
@@ -252,6 +275,7 @@ export class Surface {
     this.stop()
     this.clear()
     this.state = {}
+    this.changed = {}
     this.running = null
     this.pages.clear()
     this.lookups.clear()
@@ -305,6 +329,7 @@ export class Surface {
 
   /** Hands over a program, or some more of it. A new one gets a new worker if the last one was shut down. */
   private hand(m: Extract<ToRuntime, { t: 'program' | 'source' }>) {
+    if (m.state) this.state = this.changed = m.state
     if (m.fresh && this.mode === 'crashed') return this.again()
     this.work(m)
     if (!m.fresh) return
@@ -323,10 +348,24 @@ export class Surface {
     this.turns.clear()
     this.moving = false
     this.answered = this.pings
+    for (const done of this.marked.values()) done() // nothing more will come of it
+    this.marked.clear()
     this.line?.close()
     this.line = null
     this.inline?.({ t: 'close' })
     this.inline = null
+  }
+
+  /** What is gone never comes back under the same name. On a screen that changes for weeks, that would pile up. */
+  private forget(ops: readonly UiOp[]) {
+    const gone = new Set(ops.flatMap((op) => (op.op === 'del' ? op.ids : [])))
+    if (!gone.size) return
+    // u8:onClick belongs to u8
+    for (const h of this.handlers.keys()) {
+      if (!gone.has(h.slice(0, h.indexOf(':')))) continue
+      this.handlers.delete(h)
+      this.turns.delete(h)
+    }
   }
 
   private behind(turn: string): boolean {
@@ -366,7 +405,8 @@ export class Surface {
         if (this.mode === 'starting') this.mode = 'worker'
         return
       case 'ui':
-        return this.store.apply(m.ops)
+        this.store.apply(m.ops)
+        return this.forget(m.ops)
       case 'ahead':
         return this.prefetch(m.source, m.params)
       case 'need':
@@ -380,6 +420,7 @@ export class Surface {
         return this.o.onProblems?.(m.list, m.version)
       case 'state':
         this.state = m.state
+        this.changed = Object.fromEntries(m.set.map((name) => [name, m.state[name]]))
         return this.o.onState?.(m.state)
       case 'moving':
         this.moving = m.on
@@ -392,6 +433,10 @@ export class Surface {
         this.answered = Math.max(this.answered, m.n)
         this.release()
         for (const listen of this.answers) listen()
+        return
+      case 'marked':
+        this.marked.get(m.n)?.()
+        this.marked.delete(m.n)
     }
   }
 

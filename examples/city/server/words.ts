@@ -30,6 +30,12 @@ export interface ServerWords {
   notConnected: string
   noAnswer: string
   test: { system: string; ask: string; search: string }
+  /** What the history of a new screen begins with. */
+  newScreen: string
+  tooManyScreens(most: number): string
+  tooManyPictures(most: number): string
+  inUse: string
+  nothingThere: string
 }
 
 const WORDS: Record<string, ServerWords> = {
@@ -62,6 +68,11 @@ const WORDS: Record<string, ServerWords> = {
     notConnected: 'Could not connect',
     noAnswer: 'Connected, but the model did not answer',
     test: { system: 'This tests a connection. Answer with one word: yes', ask: 'Are you there?', search: 'news today' },
+    newScreen: 'New screen',
+    tooManyScreens: (most) => `There can be ${most} screens. Delete one first`,
+    tooManyPictures: (most) => `A screen can keep ${most} pictures. Delete one first`,
+    inUse: 'This screen is open somewhere. Close it there first',
+    nothingThere: 'This is not there any more',
   },
   'zh-CN': {
     colon: '：',
@@ -92,6 +103,11 @@ const WORDS: Record<string, ServerWords> = {
     notConnected: '没有连上',
     noAnswer: '连上了，但模型没有回答',
     test: { system: '这是一次连接测试。只回答一个字：好', ask: '在吗？', search: '今天的新闻' },
+    newScreen: '新的屏幕',
+    tooManyScreens: (most) => `最多 ${most} 块屏，先删掉一块`,
+    tooManyPictures: (most) => `一块屏最多存 ${most} 张画面，先删掉一张`,
+    inUse: '这块屏正在别处开着，先在那边关掉',
+    nothingThere: '已经不在了',
   },
 }
 

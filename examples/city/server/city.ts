@@ -1,20 +1,41 @@
 import { createServer, type IncomingMessage, type RequestListener, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
-import { Conversation, type Json, nearest, type Search, type Writer } from '@openagentui/core'
+import {
+  Conversation,
+  compile,
+  defineCatalog,
+  type Json,
+  nearest,
+  outline,
+  type Search,
+  type Writer,
+} from '@openagentui/core'
 import { checkInThread, serveConversation } from '@openagentui/server'
 import { CHAT, cityCatalog, cityPrompt, type Kind } from '../shared/catalog.ts'
 import type { ObjectQuery, Ontology } from '../shared/ontology.ts'
+import { EMPTY } from '../shared/shelf.ts'
 import type { Config } from './config.ts'
 import { connectOntology, type OntologySource } from './ontology-mcp.ts'
+import { MOST_SCREENS, type OpenScreen, screensApi } from './screens-api.ts'
 import { isHome, Settings, settingsApi } from './settings.ts'
-import { chats, forget, openDatabase, screens, type TalkId, TalkStore, talkKey } from './store.ts'
+import {
+  chats,
+  countScreens,
+  forget,
+  isTaken,
+  openDatabase,
+  readShelf,
+  screens,
+  type TalkId,
+  TalkStore,
+  talkKey,
+  writeShelf,
+} from './store.ts'
 import { LANGUAGES, serverWords } from './words.ts'
 
-/** More screens than this are most likely a mistake, or somebody trying names. */
-const MOST_SCREENS = 50
-/** Chats that nobody has open are kept in memory up to this many. The rest is in the database. */
-const MOST_CHATS = 100
+/** Those that nobody has open are kept in memory up to this many. The rest is in the database. */
+const MOST = { chat: 100, screen: MOST_SCREENS }
 
 export interface City {
   server: Server
@@ -100,8 +121,15 @@ export async function startCity(
   const usual = await platformFor(first, config.language)
 
   const isScreen = first.mode === 'screen'
-  const open = new Map<string, { talk: Conversation; id: TalkId; kind: Kind; sample: boolean; about: () => Json }>()
-  const conversation = async (kind: Kind, name: string, language: string): Promise<Conversation | null> => {
+  interface Open extends OpenScreen {
+    kind: Kind
+    sample: boolean
+    about(): Json
+    /** Resolves when all of it is in the database. */
+    saved(): Promise<unknown>
+  }
+  const open = new Map<string, Open>()
+  const opened = async (kind: Kind, name: string, language: string): Promise<Open | null> => {
     const id: TalkId = { kind: kind.id, mode: kind.mode, name, language }
     const key = talkKey(id)
     const { platform, ontology, sample } = await platformFor(kind, id.language)
@@ -109,12 +137,19 @@ export async function startCity(
     if (known) {
       open.delete(key) // to the end: used last
       open.set(key, known)
-      return known.talk
+      return known
     }
     if (!/^[\w-]{1,40}$/.test(id.name)) return null
-    if (isScreen && open.size >= MOST_SCREENS) return null
-    const tooMany = isScreen ? 0 : Math.max(0, open.size - MOST_CHATS + 1)
+    const tooMany = Math.max(0, open.size - MOST[first.mode] + 1)
     for (const [k, o] of [...open].slice(0, tooMany)) if (o.talk.idle) open.delete(k)
+    if (isScreen) {
+      if (open.size >= MOST_SCREENS) return null
+      // Whoever tries one name after the other gets nowhere.
+      if (!(await isTaken(db, id.kind, name)) && (await countScreens(db, id.kind)) >= MOST_SCREENS) return null
+    }
+    let shelf = isScreen ? await readShelf(db, id) : EMPTY
+    const meanwhile = open.get(key)
+    if (meanwhile) return meanwhile // two pages at once
 
     const about = () => ({
       ontology: ontology as unknown as Json,
@@ -123,6 +158,7 @@ export async function startCity(
       model: settings.model(id.language)?.name ?? null,
       search: Boolean(settings.model(id.language) && settings.search(id.language)),
       settings: settings.editable,
+      ...(isScreen ? { shelf: shelf as unknown as Json } : {}),
     })
     const talk = new Conversation({
       mode: id.mode,
@@ -139,9 +175,29 @@ export async function startCity(
       store: new TalkStore(db, id),
       onError: (err, what) => console.error(`[city] ${key}: ${what}:`, err instanceof Error ? err.message : err),
     })
-    open.set(key, { talk, id, kind, sample, about })
+    let saving: Promise<unknown> = Promise.resolve()
+    const entry: Open = {
+      talk,
+      id,
+      kind,
+      sample,
+      about,
+      get shelf() {
+        return shelf
+      },
+      keep(next) {
+        shelf = next
+        talk.update({ app: about() })
+        // One after the other, so that the last one is what stays.
+        const done = saving.then(() => writeShelf(db, id, shelf))
+        saving = done.catch(() => {})
+        return done
+      },
+      saved: () => Promise.all([talk.saved(), saving]),
+    }
+    open.set(key, entry)
     void talk.ready.then(() => greet(talk, id, kind, sample))
-    return talk
+    return entry
   }
   /** A big screen always shows something. A chat waits. */
   const greet = (talk: Conversation, id: TalkId, kind: Kind, sample: boolean) => {
@@ -191,6 +247,32 @@ export async function startCity(
       await forget(db, id)
       return json(response, 200, { ok: true })
     }
+    if (isScreen && at.pathname.startsWith('/api/screens') && request.method !== 'GET') {
+      if (!request.headers.origin || !mayTalk(request.headers.origin, request))
+        return json(response, 403, { error: 'not from here' })
+      const { ontology, sample } = await platformFor(kind, language)
+      const catalog = defineCatalog(cityCatalog(ontology, language, kind))
+      const keyOf = (name: string) => talkKey({ kind: kind.id, mode: kind.mode, name, language })
+      const answer = await screensApi(at.pathname, request, {
+        db,
+        kind: kind.id,
+        language,
+        blank: (sample && kind.blank) || `## ${ontology.name}\n`,
+        outline: (source) => outline(compile(source, catalog).program),
+        async open(name) {
+          // Nothing comes into being by asking for it here.
+          const there = open.has(keyOf(name)) || (await isTaken(db, kind.id, name))
+          return there ? opened(kind, name, language) : null
+        },
+        inUse: (name) => open.get(keyOf(name))?.talk.idle === false,
+        async close(name) {
+          const there = open.get(keyOf(name))
+          open.delete(keyOf(name))
+          await there?.saved()
+        },
+      })
+      return json(response, ...answer)
+    }
     if (request.method !== 'GET') return json(response, 405, { error: 'GET only' })
     if (at.pathname === '/api/health') {
       const { ontology } = await platformFor(kind, language)
@@ -204,8 +286,12 @@ export async function startCity(
         search: Boolean(settings.search(language)),
       })
     }
-    if (at.pathname === '/api/screens' && isScreen)
-      return json(response, 200, { screens: await screens(db, kind.id, at.searchParams.get('uses') ?? undefined) })
+    if (at.pathname === '/api/screens' && isScreen) {
+      const list = await screens(db, kind.id, at.searchParams.get('uses') ?? undefined)
+      const isOpen = ({ screen: name, language }: { screen: string; language: string }) =>
+        open.get(talkKey({ kind: kind.id, mode: kind.mode, name, language }))?.talk.idle === false
+      return json(response, 200, { screens: list.map((s) => ({ ...s, open: isOpen(s) })) })
+    }
     if (at.pathname === '/api/chats' && !isScreen)
       return json(response, 200, { chats: await chats(db, kind.id, language) })
     return json(response, 404, { error: 'not found' })
@@ -217,7 +303,7 @@ export async function startCity(
       const kind = kindOf(at)
       // ?chat=… or ?screen=…. Whoever asks for the other sort has the wrong server.
       const name = at.searchParams.get(first.mode)
-      return kind && name !== null ? conversation(kind, name, languageOf(at)) : null
+      return kind && name !== null ? opened(kind, name, languageOf(at)).then((o) => o?.talk ?? null) : null
     },
     allowOrigin: mayTalk,
     onError: (err) => console.error('[city] socket', err),
@@ -245,7 +331,7 @@ export async function startCity(
       await new Promise((done) => server.close(done))
       for (const p of platforms.values()) await p.then(({ platform }) => platform.close()).catch(() => {})
       // What was finished or stopped a moment ago may still be on its way into the database.
-      await Promise.all([...open.values()].map(({ talk }) => talk.saved()))
+      await Promise.all([...open.values()].map((o) => o.saved()))
       await db.close()
     },
   }

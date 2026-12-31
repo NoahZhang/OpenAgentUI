@@ -1,4 +1,5 @@
 import type { Mode, Outline, Step, StepStore } from '@openagentui/core'
+import { EMPTY, type Shelf } from '../shared/shelf.ts'
 
 export interface Database {
   kind: 'postgres' | 'embedded'
@@ -46,6 +47,9 @@ const SCHEMA = [
     created_at timestamptz not null default now(),
     undone_at timestamptz
   )`,
+  // What came later. \`state\` is what is set in a document to begin with, \`shelf\` what belongs to a screen besides its steps.
+  `alter table talk_step add column if not exists state jsonb`,
+  `alter table talk add column if not exists shelf jsonb`,
   `create unique index if not exists talk_step_current on talk_step (talk_id, number) where undone_at is null`,
   `create index if not exists talk_step_outline on talk_step using gin (outline jsonb_path_ops)`,
 ]
@@ -71,32 +75,33 @@ export class TalkStore implements StepStore {
 
   async load(): Promise<Step[]> {
     const { rows } = await this.db.query(
-      'select ask, source, written_by, pages from talk_step where talk_id = $1 and undone_at is null order by number',
+      'select ask, source, written_by, pages, state from talk_step where talk_id = $1 and undone_at is null order by number',
       [talkKey(this.talk)],
     )
-    return rows.map((r) => ({ ask: r.ask, source: r.source, by: r.written_by, ...(r.pages ? { pages: r.pages } : {}) }))
+    return rows.map((r) => ({
+      ask: r.ask,
+      source: r.source,
+      by: r.written_by,
+      ...(r.pages ? { pages: r.pages } : {}),
+      ...(r.state ? { state: r.state } : {}),
+    }))
   }
 
   async add(number: number, step: Step, about: Outline): Promise<void> {
-    const { mode, language } = this.talk
-    const id = talkKey(this.talk)
-    await this.db.query('insert into talk (id, mode, language) values ($1, $2, $3) on conflict do nothing', [
-      id,
-      mode,
-      language,
-    ])
+    await begin(this.db, this.talk)
     await this.db.query(
-      `insert into talk_step (talk_id, number, ask, source, outline, written_by, pages) values ($1, $2, $3, $4, $5, $6, $7)
+      `insert into talk_step (talk_id, number, ask, source, outline, written_by, pages, state) values ($1, $2, $3, $4, $5, $6, $7, $8)
        on conflict (talk_id, number) where undone_at is null
-       do update set ask = excluded.ask, source = excluded.source, outline = excluded.outline, written_by = excluded.written_by, pages = excluded.pages, created_at = now()`,
+       do update set ask = excluded.ask, source = excluded.source, outline = excluded.outline, written_by = excluded.written_by, pages = excluded.pages, state = excluded.state, created_at = now()`,
       [
-        id,
+        talkKey(this.talk),
         number,
         step.ask,
         step.source,
         JSON.stringify(about),
         step.by,
         step.pages ? JSON.stringify(step.pages) : null,
+        step.state ? JSON.stringify(step.state) : null,
       ],
     )
   }
@@ -109,15 +114,65 @@ export class TalkStore implements StepStore {
   }
 }
 
-/** The screens of one kind, with what is on them now. `uses` narrows it to those that show a source. */
-export async function screens(
-  db: Database,
-  kind: string,
-  uses?: string,
-): Promise<{ screen: string; language: string; ask: string; at: string; outline: Outline }[]> {
+/** A screen or a chat is there from its first step on, or from the first thing that is kept on it. */
+const begin = (db: Database, talk: TalkId) =>
+  db.query('insert into talk (id, mode, language) values ($1, $2, $3) on conflict do nothing', [
+    talkKey(talk),
+    talk.mode,
+    talk.language,
+  ])
+
+/** What is kept on a screen. In another language it is another screen, which still has the same name. */
+export async function readShelf(db: Database, talk: TalkId): Promise<Shelf> {
   const { rows } = await db.query(
-    `select split_part(talk_id, '/', 2) as screen, language, ask, at, outline from (
-       select distinct on (s.talk_id) s.talk_id, t.language, s.ask, s.created_at as at, s.outline
+    `select id, shelf from talk where split_part(id, '/', 1) = $1 and split_part(id, '/', 2) = $2 and shelf is not null`,
+    [talk.kind, talk.name],
+  )
+  const own: Shelf = rows.find((r) => r.id === talkKey(talk))?.shelf ?? EMPTY
+  const title = own.title ?? rows.find((r) => r.shelf.title)?.shelf.title
+  return { ...own, ...(title ? { title } : {}) }
+}
+
+export async function writeShelf(db: Database, talk: TalkId, shelf: Shelf): Promise<void> {
+  await begin(db, talk)
+  await db.query('update talk set shelf = $2 where id = $1', [talkKey(talk), JSON.stringify(shelf)])
+}
+
+/** How many screens of one kind there are, in all languages. */
+export async function countScreens(db: Database, kind: string): Promise<number> {
+  const { rows } = await db.query(
+    `select count(*)::int as n from talk where split_part(id, '/', 1) = $1 and mode = 'screen'`,
+    [kind],
+  )
+  return rows[0].n
+}
+
+/** Whether there is a screen of this name, in any language. */
+export async function isTaken(db: Database, kind: string, name: string): Promise<boolean> {
+  const { rows } = await db.query(
+    `select 1 from talk where split_part(id, '/', 1) = $1 and split_part(id, '/', 2) = $2 limit 1`,
+    [kind, name],
+  )
+  return rows.length > 0
+}
+
+interface ScreenRow {
+  screen: string
+  title: string | null
+  /** What the first picture that is kept on it looked like. */
+  look: string | null
+  language: string
+  ask: string
+  at: string
+  outline: Outline
+}
+
+/** The screens of one kind, with what is on them now. `uses` narrows it to those that show a source. */
+export async function screens(db: Database, kind: string, uses?: string): Promise<ScreenRow[]> {
+  const { rows } = await db.query(
+    `select split_part(talk_id, '/', 2) as screen, title, look, language, ask, at, outline from (
+       select distinct on (s.talk_id) s.talk_id, t.shelf->>'title' as title, t.shelf#>>'{pictures,0,look}' as look,
+         t.language, s.ask, s.created_at as at, s.outline
        from talk_step s join talk t on t.id = s.talk_id
        where split_part(t.id, '/', 1) = $2 and s.undone_at is null order by s.talk_id, s.number desc
      ) latest where $1::jsonb is null or outline @> $1::jsonb order by at desc`,

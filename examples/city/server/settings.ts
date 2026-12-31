@@ -192,7 +192,7 @@ export async function settingsApi(
   if (!atThisComputer(request)) return [403, { error: words.onlyHere }]
   if (path === '/api/settings' && request.method === 'GET') return [200, settings.view()]
   if (request.method !== 'POST') return [405, { error: 'GET or POST' }]
-  const form = FORM.safeParse(await body(request))
+  const form = FORM.safeParse(await body(request, 20_000))
   if (!form.success) {
     const what = form.error.issues[0]?.message
     return [400, { error: what === 'badKey' || what === 'badAddress' ? words[what] : words.badForm }]
@@ -206,9 +206,10 @@ export async function settingsApi(
   return [404, { error: 'not found' }]
 }
 
-async function body(request: IncomingMessage): Promise<unknown> {
+/** What was sent along, or null if it is no JSON or longer than anybody needs. */
+export async function body(request: IncomingMessage, most: number): Promise<unknown> {
   let raw = ''
-  for await (const part of request) if ((raw += part).length > 20_000) return null
+  for await (const part of request) if ((raw += part).length > most) return null
   try {
     return JSON.parse(raw)
   } catch {

@@ -6,6 +6,8 @@ export interface ArrangingWords {
   /** The button that begins it. */
   arrange: string
   how: string
+  /** The same for a screen with nothing on it that could be moved. */
+  begin: string
   /** What the history calls it. */
   byHand: string
   automatic: string
@@ -45,6 +47,7 @@ export const ARRANGING_WORDS: Record<Language, ArrangingWords> = {
   en: {
     arrange: 'Arrange',
     how: 'Drag an edge to resize, drag a panel to move it',
+    begin: 'Add a panel on either side, and choose what it shows',
     byHand: 'Arranged by hand',
     automatic: 'Automatic sizes',
     undo: 'Undo',
@@ -83,6 +86,7 @@ export const ARRANGING_WORDS: Record<Language, ArrangingWords> = {
   'zh-CN': {
     arrange: '调整布局',
     how: '拖边缘调大小，拖面板换位置',
+    begin: '在两边加一块，再选它显示什么',
     byHand: '手动调整',
     automatic: '恢复自动大小',
     undo: '撤销',

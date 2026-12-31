@@ -62,6 +62,7 @@ html:lang(en) .screen {
   z-index: 1;
   /* Only fades in. The frame measures what covers the scene, and something on its way is not where it will be. */
   animation-name: screen-in;
+  animation-fill-mode: none; /* for as long as an animation holds on to it, nothing can fade out */
 }
 @keyframes screen-in {
   from {

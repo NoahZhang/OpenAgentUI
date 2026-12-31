@@ -102,7 +102,7 @@ export function Arrange({ arranging, words, types, read, onSay }: ArrangeProps) 
   )
 }
 
-/** Takes the place of the controls until it is done. `status` is what went wrong, or what is going on. */
+/** Takes the place of the controls until it is done. `status` is what went wrong, what is going on, or what can be done. */
 export function ArrangeBar({
   arranging,
   words,
@@ -112,7 +112,7 @@ export function ArrangeBar({
   useEffect(() => done.current?.focus({ preventScroll: true }), [])
   return (
     <div className="hand-bar" role="toolbar" aria-label={words.arrange}>
-      <span role="status">{status ?? words.how}</span>
+      <span role="status">{status}</span>
       <button type="button" onClick={arranging.automatic} disabled={!arranging.sized}>
         {words.automatic}
       </button>
