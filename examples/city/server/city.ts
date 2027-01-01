@@ -240,8 +240,10 @@ export async function startCity(
     config.origins.includes(origin)
 
   const server = createServer((request, response) => {
-    const at = new URL(request.url ?? '/', 'http://x')
     if (!isOurs(request.headers.host)) return json(response, 403, { error: words.openAt(wanted) })
+    // What a stranger asks for may be no address at all, and that must not end the server.
+    const at = URL.parse(request.url ?? '/', 'http://x')
+    if (!at) return json(response, 400, { error: 'not an address' })
     if (at.pathname.startsWith('/api/'))
       void api(at, request, response).catch((err) =>
         json(response, 500, { error: String(err instanceof Error ? err.message : err) }),

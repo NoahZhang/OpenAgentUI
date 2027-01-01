@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict'
 import { readFile, stat, writeFile } from 'node:fs/promises'
-import { connect as dial } from 'node:net'
 import type { NetworkInterfaceInfo } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { WebSocket } from 'ws'
 import type { City } from '../../../examples/city/server/city.ts'
-import { call, cleanup, folder, settings, start, until } from '../../../examples/city/test/serve.ts'
+import { call, cleanup, dial, folder, settings, start, UPGRADE, until } from '../../../examples/city/test/serve.ts'
 import { addressesOf, type RemoteOptions, remoteControl } from '../server/remote.ts'
 import type { Errand, FromPhone, FromWall, Invitation, ToPhone, ToWall } from '../shared/remote.ts'
 import { paced } from '../src/remote/paced.ts'
@@ -267,27 +266,28 @@ test('what no phone would ever send does not end the server', async () => {
   await screenAt(city)
   const { address } = await pairs(city)
   const door = Number(new URL(address).port)
-  const UPGRADE = 'Connection: Upgrade\r\nUpgrade: websocket\r\n'
-  /** Gives the first line of the answer, or nothing where the line breaks off before one comes. */
-  const send = (port: number, target: string, headers = '', breaksOff = false) =>
-    new Promise<string>((done) => {
-      const line = dial(port, '127.0.0.1')
-      line.on('error', () => {})
-      line.on('close', () => done(''))
-      line.on('data', (said) => {
-        done(String(said).split('\r\n')[0])
-        line.destroy()
-      })
-      line.write(`GET ${target} HTTP/1.1\r\nHost: 127.0.0.1\r\n${headers}\r\n`)
-      if (breaksOff) setTimeout(() => line.resetAndDestroy(), 50)
-    })
   for (const target of ['//', '//[', 'http://[', '*', '/%', '/assets/%', '/assets/a%2fb.js', '/assets/', '/nothing'])
     for (const headers of ['', UPGRADE])
-      assert.equal(await send(door, target, headers), 'HTTP/1.1 404 Not Found', `${target} ${headers}`)
+      assert.equal(await dial(door, target, headers), 'HTTP/1.1 404 Not Found', `${target} ${headers}`)
   // Next to the page there may be others who want it, so there is no answer. It breaks off while nobody has taken it.
-  assert.equal(await send(city.port, '/nothing', UPGRADE, true), '')
+  assert.equal(await dial(city.port, '/nothing', UPGRADE, true), '')
   assert.equal((await fetch(address)).status, 200)
   assert.equal((await call(city, '/api/health')).status, 200)
+})
+
+test('nonsense that a screen says about itself is left out', async () => {
+  const city = await wallWith(await folder())
+  const screen = await screenAt(city)
+  const { phone } = await pairs(city)
+  const deep = `${'{"0":'.repeat(20_000)}1${'}'.repeat(20_000)}`
+  for (const about of ['{"pictures":"many"}', '{"pictures":[null]}', `{"pictures":${deep}}`, `{"title":${deep}}`])
+    screen.ws.send(`{"t":"board","board":${about}}`)
+  await screen.say(board('Flights'))
+  await phone.get('board')
+  assert.deepEqual(
+    phone.heard.flatMap((m) => (m.t === 'board' ? m.board.title : [])),
+    ['Flights'],
+  )
 })
 
 test('a phone can only ask for what there is to ask for, and only its own screen', async () => {

@@ -82,10 +82,14 @@ const FROM_PHONE: z.ZodType<FromPhone> = z.discriminatedUnion('t', [
   z.object({ t: z.literal('phone'), token: SECRET }),
   z.object({ t: z.literal('do'), errand: ERRAND }),
 ])
-/** What a screen says about itself goes on as it is. It is a page of ours, and a phone only writes it down. */
+/**
+ * What a screen says about itself goes on as it is. It is a page of ours, and a phone only writes it down. Only what is
+ * read here has to fit.
+ */
+const BOARD = z.looseObject({ pictures: z.array(z.looseObject({ id: ID })).optional() })
 const FROM_WALL = z.discriminatedUnion('t', [
   z.object({ t: z.literal('wall'), id: SECRET }),
-  z.object({ t: z.literal('board'), board: z.record(z.string(), z.json()) }),
+  z.object({ t: z.literal('board'), board: BOARD }),
   z.object({ t: z.literal('look'), id: ID, look: z.string().regex(/^data:image\/jpeg;base64,[\w+/]+=*$/) }),
   z.object({ t: z.literal('view'), view: z.record(z.string(), z.number()) }),
   z.object({ t: z.literal('drop'), phone: ID }),
@@ -319,8 +323,7 @@ export function remoteControl(o: RemoteOptions): NonNullable<CityOptions['also']
           setTimeout(shutIfIdle, (o.grace ?? 60) * 1000).unref()
         }
       })
-      ws.on('message', async (raw) => {
-        const said = parse(String(raw))
+      const hear = async (said: unknown) => {
         if (wall) {
           const m = FROM_WALL.safeParse(said).data
           if (m && m.t !== 'wall') fromWall(wall, m)
@@ -342,7 +345,11 @@ export function remoteControl(o: RemoteOptions): NonNullable<CityOptions['also']
           if (!m || !enter(ws, m)) return ws.close()
         }
         if (wall || phones.has(ws)) clearTimeout(late)
-      })
+      }
+      // Something may go wrong with what somebody has sent, and nobody else would catch it. That ends the whole server.
+      ws.on('message', (raw) =>
+        hear(parse(String(raw))).catch((err) => console.warn('[screen]', err instanceof Error ? err.message : err)),
+      )
     }
 
     const alive = new WeakSet<WebSocket>()

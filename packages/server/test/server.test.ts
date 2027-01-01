@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
-import type { AddressInfo } from 'node:net'
+import { type AddressInfo, connect } from 'node:net'
 import { after, test } from 'node:test'
 import Anthropic from '@anthropic-ai/sdk'
 import {
@@ -811,6 +811,28 @@ test('pages from elsewhere are turned away, and other paths are left to whoever 
   assert.equal(await attempt('/hmr', undefined, 200), 'silent')
 })
 
+test('what nobody would ask for does not end the server, and neither does a line that breaks off', async () => {
+  const { server, port } = await shop()
+  /** Gives the first line of the answer, or nothing where the line breaks off before one comes. */
+  const dial = (target: string, breaksOff = false) =>
+    new Promise<string>((done) => {
+      const line = connect(port, '127.0.0.1')
+      line.on('error', () => {})
+      line.on('close', () => done(''))
+      line.on('data', (said) => {
+        done(String(said).split('\r\n')[0])
+        line.destroy()
+      })
+      line.write(`GET ${target} HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`)
+      if (breaksOff) setTimeout(() => line.resetAndDestroy(), 50)
+    })
+  const strange = ['//', '//[', 'http://[', 'http://x:99999/', '/%', '*']
+  for (const target of strange) assert.equal(await dial(target), 'HTTP/1.1 404 Not Found', target)
+  server.on('upgrade', () => {}) // a dev server, say, that wants none of them either
+  assert.deepEqual(await Promise.all([...strange, '/hmr'].map((target) => dial(target, true))), Array(7).fill(''))
+  assert.equal(await (await fetch(`http://127.0.0.1:${port}/`)).text(), 'page')
+})
+
 test('nonsense on the socket is ignored', async () => {
   const { port, talk } = await shop()
   const c = new Client(`ws://127.0.0.1:${port}/ws`)
@@ -835,6 +857,34 @@ test('nonsense on the socket is ignored', async () => {
   c.send(JSON.stringify({ t: 'query', id: 7, source: 'Orders', params: {} }))
   await until(() => replies.some((r) => r.includes('"id":7')))
   assert.equal(talk.steps.length, 0)
+  c.close()
+})
+
+test('what goes wrong with one request or message is told to whoever runs this, and the next one is heard', async () => {
+  const Orders = { ...CATALOG.sources.Orders, params: 'like?: any' }
+  const talk = new Conversation({ catalog: { ...CATALOG, sources: { Orders } }, system: '', read: async () => [] })
+  talk.ask = () => {
+    throw new Error('not today')
+  }
+  const wrong: unknown[] = []
+  const server = createServer()
+  const allowOrigin = (origin: string) => new URL(origin).hostname === '127.0.0.1'
+  open.push(serveConversation(server, { conversation: talk, allowOrigin, onError: (err) => wrong.push(err) }))
+  const at = `ws://127.0.0.1:${await listen(server)}/ws`
+  // What a page says that was opened from a file.
+  const file = new Client(at, { origin: 'null' })
+  assert.match(await new Promise((r) => file.on('error', (err) => r(err.message))), /500/)
+  const c = new Client(at, { origin: 'http://127.0.0.1' })
+  const replies: string[] = []
+  c.on('message', (m) => replies.push(String(m)))
+  await new Promise((r) => c.on('open', r))
+  c.send(JSON.stringify({ t: 'ask', text: '看订单' }))
+  // Going through this level by level takes more room than there is.
+  c.send(`{"t":"query","id":1,"source":"Orders","params":{"like":${'['.repeat(50_000)}${']'.repeat(50_000)}}}`)
+  c.send(JSON.stringify({ t: 'query', id: 2, source: 'Orders', params: {} }))
+  await until(() => replies.some((r) => r.includes('"id":2')))
+  assert.deepEqual(wrong.map(String), ['TypeError: Invalid URL', 'Error: not today'])
+  assert.match(replies.find((r) => r.includes('"id":1'))!, /"error"/)
   c.close()
 })
 

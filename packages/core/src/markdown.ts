@@ -19,10 +19,16 @@ const OPEN = '\uE000'
 const CLOSE = '\uE001'
 export const atom = (i: number) => OPEN + i + CLOSE
 
+/**
+ * Quotes, lists and marks go this many levels deep. Beyond that, marks are only text, and lists go no further in. Nobody
+ * means it, but a model that got stuck writes the same mark a thousand times, and every level takes room on the stack.
+ */
+const DEEPEST = 20
+
 const ATOMS_ONLY = /^(?:\uE000\d+\uE001\s*)+$/
 const CJK = /[\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF\u3000-\u303F]/
 
-export function parseBlocks(raw: string, final: boolean): Md[] {
+export function parseBlocks(raw: string, final: boolean, depth = 0): Md[] {
   const lines = raw.split('\n')
   const out: Md[] = []
   let para: string[] = []
@@ -77,12 +83,13 @@ export function parseBlocks(raw: string, final: boolean): Md[] {
       out.push({ t: 'el', type: 'hr', kids: [] })
       continue
     }
-    if (s.startsWith('>')) {
+    if (s.startsWith('>') && depth < DEEPEST) {
       flush(false)
       const quoted: string[] = []
       for (; i < lines.length && lines[i].trim().startsWith('>'); i++) quoted.push(lines[i].trim().replace(/^>\s?/, ''))
       i--
-      out.push({ t: 'el', type: 'blockquote', kids: parseBlocks(quoted.join('\n'), final || i < lines.length - 1) })
+      const kids = parseBlocks(quoted.join('\n'), final || i < lines.length - 1, depth + 1)
+      out.push({ t: 'el', type: 'blockquote', kids })
       continue
     }
     if (LIST.test(s)) {
@@ -113,7 +120,7 @@ export function parseBlocks(raw: string, final: boolean): Md[] {
 
 const LIST = /^(?:[-*+]|\d+[.)])\s+/
 
-function parseList(lines: string[], start: number, final: boolean): [Md, number] {
+function parseList(lines: string[], start: number, final: boolean, depth = 0): [Md, number] {
   const indentOf = (l: string) => l.length - l.trimStart().length
   const base = indentOf(lines[start])
   // Something else between the steps, such as code, ends a list. The next one goes on counting.
@@ -140,8 +147,8 @@ function parseList(lines: string[], start: number, final: boolean): [Md, number]
       break
     }
     if (!LIST.test(s) || indentOf(line) < base) break
-    if (indentOf(line) > base + 1 && items.length) {
-      const [nested, next] = parseList(lines, i, final)
+    if (indentOf(line) > base + 1 && items.length && depth < DEEPEST) {
+      const [nested, next] = parseList(lines, i, final, depth + 1)
       ;(items[items.length - 1] as { kids: Md[] }).kids.push(nested)
       i = next
       continue
@@ -236,8 +243,9 @@ const asElement = ({ type, v, block }: Verbatim): Md => ({
   kids: [{ t: 'text', v }],
 })
 
-export function parseInline(s: string, final: boolean): Md[] {
+export function parseInline(s: string, final: boolean, depth = 0): Md[] {
   const out: Md[] = []
+  const deeper = depth < DEEPEST
   let text = ''
   const flush = () => {
     if (text) out.push({ t: 'text', v: decodeEntities(text) })
@@ -245,7 +253,7 @@ export function parseInline(s: string, final: boolean): Md[] {
   }
   const wrap = (type: string, inner: string, closed: boolean) => {
     flush()
-    const kids = parseInline(inner, closed || final)
+    const kids = parseInline(inner, closed || final, depth + 1)
     if (kids.length) out.push({ t: 'el', type, kids })
   }
 
@@ -285,7 +293,7 @@ export function parseInline(s: string, final: boolean): Md[] {
       i += marks.length
       continue
     }
-    const pair = s.startsWith('**', i) ? '**' : s.startsWith('~~', i) ? '~~' : ''
+    const pair = !deeper ? '' : s.startsWith('**', i) ? '**' : s.startsWith('~~', i) ? '~~' : ''
     if (pair) {
       const end = find(s, pair, i + 2)
       const inner = end > 0 ? s.slice(i + 2, end) : s.slice(i + 2)
@@ -296,7 +304,7 @@ export function parseInline(s: string, final: boolean): Md[] {
         continue
       }
     }
-    if ((ch === '*' || (ch === '_' && !/\w/.test(s[i - 1] ?? ''))) && !pair) {
+    if (deeper && (ch === '*' || (ch === '_' && !/\w/.test(s[i - 1] ?? ''))) && !pair) {
       const next = s[i + 1]
       if (next === undefined && !final) break // half a mark
       if (next && /\S/.test(next)) {
@@ -323,13 +331,13 @@ export function parseInline(s: string, final: boolean): Md[] {
       }
       if (!final && /^\[\^\d{0,4}$/.test(s.slice(i))) break // half a reference
     }
-    if (ch === '[') {
+    if (deeper && ch === '[') {
       const m = s.slice(i).match(/^\[([^\]]*)\]\(([^)\s]*)\)/)
       if (m) {
         flush()
         // Put together from data, an address could carry some of it away. The compiler explains what to write instead.
         const href = m[2].includes(OPEN) ? undefined : safeUrl(m[2])
-        const kids = parseInline(m[1], true)
+        const kids = parseInline(m[1], true, depth + 1)
         if (href) out.push({ t: 'el', type: 'a', attrs: { href }, kids })
         else if (href === undefined) out.push({ t: 'el', type: 'a', kids })
         else out.push(...kids)
@@ -339,7 +347,7 @@ export function parseInline(s: string, final: boolean): Md[] {
       const partial = !final && s.slice(i).match(/^\[([^\]]*)(?:\]\([^)]*)?$/)
       if (partial) {
         flush()
-        out.push(...parseInline(partial[1], false))
+        out.push(...parseInline(partial[1], false, depth + 1))
         i = s.length
         continue
       }

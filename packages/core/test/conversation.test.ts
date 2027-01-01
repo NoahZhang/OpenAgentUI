@@ -639,6 +639,57 @@ test('requests are checked before they reach the data source', async () => {
   assert.equal(reads, 1, 'the same request in a short time is read once')
 })
 
+/** So deep that whatever goes through it level by level runs out of room. It takes 120 KB to send. */
+const DEEP = JSON.parse(`${'{"0":'.repeat(20_000)}1${'}'.repeat(20_000)}`)
+
+test('a request for data that goes too deep is turned down like any other', async () => {
+  const asked: unknown[] = []
+  const { talk } = conversation({ read: async (_source, params) => asked.push(params) })
+  const answer = talk.query('District', { where: { name: DEEP } }) // and it is not thrown right here
+  await assert.rejects(answer)
+  assert.deepEqual(asked, [])
+})
+
+test('what is set may be anything, and a request with it that cannot be written fails like any other', async () => {
+  const { write, calls } = scripted('## 一\n', '## 二\n')
+  const { talk, errors } = conversation({ write, repair: false })
+  const s = screen(talk)
+  talk.ask('一')
+  await talk.settled()
+  talk.ask('二', { open: DEEP })
+  await talk.settled()
+  const end = s.events.findLast((e) => e.t === 'finish')
+  assert.ok(end?.t === 'finish' && end.failed)
+  assert.match(errors.join(), /^RangeError/)
+  assert.equal(calls.length, 1, 'nobody was asked')
+  talk.ask('二')
+  await talk.settled()
+  assert.equal(s.text(), '二')
+})
+
+test('a model that gets stuck and writes the same again and again ends nothing', async () => {
+  for (const mode of ['screen', 'chat'] as const)
+    for (const marks of ['> ', '[', "'a' + "]) {
+      let asked = 0
+      const { talk } = conversation({
+        mode,
+        write: async function* () {
+          if (++asked > 1) return yield '## 好了\n'
+          yield marks.startsWith("'") ? '{' : ''
+          for (let i = 0; i < 10; i++) yield marks.repeat(400)
+          yield marks.startsWith("'") ? "'b'}" : 'x'
+        },
+      })
+      const s = screen(talk)
+      talk.ask('一')
+      await talk.settled()
+      talk.ask('二')
+      await talk.settled()
+      const end = s.events.findLast((e) => e.t === 'finish')
+      assert.ok(end?.t === 'finish' && end.last?.source === '## 好了\n', `${mode}, ${marks}`)
+    }
+})
+
 test('long results are cut, and people are told', async () => {
   const { talk } = conversation({
     read: async () => Array.from({ length: 50 }, (_, i) => ({ name: 'n' + i, gdp: i })),

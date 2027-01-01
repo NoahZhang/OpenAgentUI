@@ -406,13 +406,14 @@ export class Conversation implements ConversationPort {
     if (steps.length) this.show({ anew: true })
   }
 
-  query(source: string, params: Json): Promise<unknown> {
+  /** Whatever is wrong with a request comes as a rejection, as somebody far away may have sent it. */
+  async query(source: string, params: Json): Promise<unknown> {
     const spec = this.catalog.sources.get(source)
     // What a component looks up by itself, such as pictures, has a name of its own: "$pictures".
     const lookup = source.startsWith('$') && this.catalog.lookups.has(source)
-    if (!spec && !lookup) return Promise.reject(new Error(`There is no data source called "${source}"`))
+    if (!spec && !lookup) throw new Error(`There is no data source called "${source}"`)
     const wrong = checkParams(spec ? spec.params : LOOKUP, params)
-    if (wrong) return Promise.reject(new Error(wrong))
+    if (wrong) throw new Error(wrong)
     const key = dataKey(source, params)
     const now = Date.now()
     const known = this.reads.get(key)
@@ -486,8 +487,9 @@ export class Conversation implements ConversationPort {
       ...(this.o.tools ?? []),
     ])
     this.putPages(shelf.pages)
-    const turns = this.turns(said, ask, { state, pages: shelf.pages }, Boolean(search))
     try {
+      // What is set comes from a page, and may be too deep to be written down. So this can fail as well.
+      const turns = this.turns(said, ask, { state, pages: shelf.pages }, Boolean(search))
       const truncated = await this.write(writer, live, {
         system: withWeb(this.o.system, this.catalog.language, {
           search: Boolean(search),

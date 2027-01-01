@@ -11,6 +11,7 @@ export interface SocketOptions {
     | ((request: IncomingMessage) => ConversationPort | null | Promise<ConversationPort | null>)
   /** Which web pages may connect. By default only pages from this same host. */
   allowOrigin?: (origin: string, request: IncomingMessage) => boolean
+  /** Something went wrong with one request or one message. The others go on, so nobody else says so. */
   onError?: (err: unknown) => void
 }
 
@@ -23,15 +24,17 @@ export function serveConversation(server: Server, options: SocketOptions): { clo
   const alive = new WeakSet<WebSocket>()
 
   const upgrade = async (request: IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => {
-    // Other listeners on the same server, such as a dev server, have paths of their own.
-    const mine = new URL(request.url ?? '/', 'http://x').pathname === path
+    // Before anything else: a line that breaks off while nobody listens for that ends the process.
+    socket.on('error', () => {})
+    // Other listeners on the same server, such as a dev server, have paths of their own. And what a stranger asks for
+    // may be no address at all.
+    const mine = URL.parse(request.url ?? '/', 'http://x')?.pathname === path
     if (!mine && server.listenerCount('upgrade') > 1) return
     const refuse = (status: string) => socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`)
-    socket.on('error', () => {})
     if (!mine) return refuse('404 Not Found')
     const { origin } = request.headers
-    if (origin && !(options.allowOrigin ?? sameHost)(origin, request)) return refuse('403 Forbidden')
     try {
+      if (origin && !(options.allowOrigin ?? sameHost)(origin, request)) return refuse('403 Forbidden')
       const talk =
         typeof options.conversation === 'function' ? await options.conversation(request) : options.conversation
       if (!talk) return refuse('404 Not Found')
@@ -51,9 +54,7 @@ export function serveConversation(server: Server, options: SocketOptions): { clo
     ws.on('pong', () => alive.add(ws))
     ws.on('close', leave)
     ws.on('error', (err) => options.onError?.(err))
-    ws.on('message', (raw) => {
-      const m = read(String(raw))
-      if (!m) return
+    const hear = (m: ToConversation) => {
       if (m.t === 'ask') talk.ask(m.text, m.state, m.options)
       else if (m.t === 'stop') talk.stop()
       else if (m.t === 'undo') talk.undo()
@@ -66,6 +67,14 @@ export function serveConversation(server: Server, options: SocketOptions): { clo
           (value) => send({ t: 'reply', id: m.id, result: { value } }),
           (err) => send({ t: 'reply', id: m.id, result: { error: err instanceof Error ? err.message : String(err) } }),
         )
+    }
+    ws.on('message', (raw) => {
+      const m = read(String(raw))
+      try {
+        if (m) hear(m)
+      } catch (err) {
+        options.onError?.(err) // one message that something goes wrong with must not end the others
+      }
     })
   }
 

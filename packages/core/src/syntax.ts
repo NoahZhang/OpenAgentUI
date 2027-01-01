@@ -14,9 +14,16 @@ export interface Node {
 const JsxParser = Parser.extend(jsx())
 const OPTIONS = { ecmaVersion: 2024, sourceType: 'module', preserveParens: true } as const
 
+/**
+ * Code goes this many levels deep at most, and people write a few dozen. Whoever walks through it takes some room on the
+ * stack for every level, and without a limit a long enough chain of a + b + c would end the whole server.
+ */
+const DEEPEST = 500
+const TOO_DEEP = `Code that goes more than ${DEEPEST} levels deep is not available here`
+
 export class SyntaxProblem extends Error {
   readonly at: number
-  /** True when the code is complete and valid JavaScript, but uses something that is not offered here. */
+  /** True when more text makes it no better: it uses something that is not offered here, or goes too deep. */
   readonly refused: boolean
   constructor(message: string, at: number, refused = false) {
     super(message)
@@ -79,7 +86,19 @@ function mendFormulas(nodes: readonly Node[], source: string): void {
 export function toProblem(err: unknown): SyntaxProblem {
   if (err instanceof SyntaxProblem) return err
   const e = err as { message?: string; pos?: number }
+  // The parser itself has run out of room. Some versions of it say so in words of their own. More text makes it no better.
+  if (err instanceof RangeError || /^Not enough stack space/.test(e.message ?? ''))
+    return new SyntaxProblem(TOO_DEEP, e.pos ?? 0, true)
   return new SyntaxProblem(String(e.message ?? err).replace(/ \(\d+:\d+\)$/, ''), e.pos ?? 0)
+}
+
+/** Goes down level by level and not along every branch, as that is what there may be no room for. */
+export function refuseDeep(node: Node) {
+  let level = [node]
+  for (let depth = 0; level.length; depth++) {
+    if (depth === DEEPEST) throw new SyntaxProblem(TOO_DEEP, level[0].start, true)
+    level = level.flatMap(kidsOf)
+  }
 }
 
 /** The nodes directly below this one, in the order they are written. Names that only label something are left out. */

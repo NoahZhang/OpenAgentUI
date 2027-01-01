@@ -6,7 +6,7 @@ What changes for people who use the packages. The three of them always have the 
 
 The first public version.
 
-- A format of Markdown with formulas in LaTeX, components and script, compiled to JavaScript while it arrives and run in QuickJS, with limits on time, memory and size.
+- A format of Markdown with formulas in LaTeX, components and script, compiled to JavaScript while it arrives and run in QuickJS, with limits on time, memory, size and depth.
 - Conversations for one interface that every request changes, and for chats with a thread of answers: editing, trying again, stopping, undoing, changes by hand, one repair, history. A document can be kept with everything that was set in it, and brought back without a model.
 - 32 standard components for React 19, among them charts and heat maps, relation graphs that arrange themselves, tables that can be sorted, timelines and controls. SVG drawings with events. HTML pages in a closed frame, when allowed.
 - What a model thinks before it writes, for those who wait to read, when allowed.

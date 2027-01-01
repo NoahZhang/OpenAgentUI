@@ -32,9 +32,9 @@ export const POLICY = [
 export function builtPages(root: string): RequestListener {
   const zipped = new Map<string, Buffer>()
   return async (request, response) => {
-    const path = decodeURIComponent(new URL(request.url ?? '/', 'http://x').pathname)
+    const path = pathOf(request.url ?? '/')
     const file = normalize(join(root, path === '/' ? 'index.html' : path))
-    if (!file.startsWith(root.endsWith(sep) ? root : root + sep) || path.includes('\0'))
+    if (!path || !file.startsWith(root.endsWith(sep) ? root : root + sep) || path.includes('\0'))
       return void response.writeHead(400).end()
     try {
       const type = TYPES[extname(file)] ?? 'application/octet-stream'
@@ -56,5 +56,14 @@ export function builtPages(root: string): RequestListener {
     } catch {
       response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('Not found')
     }
+  }
+}
+
+/** Empty where it is no address at all, such as "//" or "/%". Anybody may ask for that, and it must not end the server. */
+function pathOf(url: string): string {
+  try {
+    return decodeURIComponent(new URL(url, 'http://x').pathname)
+  } catch {
+    return ''
   }
 }

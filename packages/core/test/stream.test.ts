@@ -159,6 +159,62 @@ test('a broken statement does not take the others down', () => {
   )
 })
 
+test('what goes deeper than anybody means is text or an error, and the compiler comes to an end', () => {
+  const around = (a: string, b: string, n: number) => a.repeat(n) + '1' + b.repeat(n)
+  const told = (source: string) => {
+    const compiler = new Compiler()
+    compiler.push(source)
+    compiler.end()
+    return compiler.diagnostics.map((d) => d.code)
+  }
+  // A model that got stuck writes the same mark again and again.
+  for (const marks of ['> ', '>', '[', '![', '*a ', '*[_[', '~~**'])
+    assert.deepEqual(told(marks.repeat(10_000 / marks.length)), [], marks)
+  for (const n of [1400, 4000, 20_000])
+    for (const code of [
+      around('(', ')', n),
+      around('{a:', '}', n),
+      around('`${', '}`', n),
+      around('<Row>', '</Row>', n),
+      `'a'${"+'a'".repeat(n)}`,
+      `a${'.a'.repeat(n)}`,
+      `${'()=>'.repeat(n)}1`,
+    ]) {
+      const what = `${n} levels of ${code.slice(0, 8)}`
+      assert.equal(told(`{${code}}`)[0], 'bad-expression', what)
+      assert.match(told(`<script>\nconst b = ${code}\n</script>`)[0], /^(forbidden|bad-script)$/, what)
+    }
+  // The limit is the same on every computer, and not wherever it has run out of room.
+  assert.deepEqual(
+    [450, 550].map((n) => told(`{${around('(', ')', n)}}`).length),
+    [0, 1],
+  )
+})
+
+test('of what goes too deep, all words are still there', () => {
+  const quotes = harness()
+  quotes.run(`${'> '.repeat(23)}far in`)
+  assert.equal(quotes.store.text(), '> > > far in')
+  const items = Array.from({ length: 30 }, (_, i) => i)
+  const list = harness()
+  list.run(items.map((i) => `${'  '.repeat(i)}- ${i}`).join('\n'))
+  assert.equal(list.store.text(), items.join(''))
+})
+
+test('what stands inside of each other as people write it is drawn', () => {
+  const h = harness()
+  const c = h.run(
+    `${'> '.repeat(12)}far in\n\n**a *b ~~c [d](https://a.example)~~* e**\n\n{${"'1' + ".repeat(300)}'2'}\n\n{${'['.repeat(100)}'3'${']'.repeat(100)}.flat(99)[0]}`,
+  )
+  assert.deepEqual(c.diagnostics, [])
+  let [id] = h.store.get('root')!.kids
+  for (let n = 0; n < 12; n++) {
+    assert.equal(h.store.get(id)!.type, 'blockquote')
+    ;[id] = h.store.get(id)!.kids
+  }
+  assert.equal(h.store.text(), `far ina b c d e${'1'.repeat(300)}23`)
+})
+
 test('the space between two expressions stays, and between two components there is none', () => {
   const h = harness()
   h.run(

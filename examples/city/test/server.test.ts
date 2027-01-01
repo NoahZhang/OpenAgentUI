@@ -10,11 +10,11 @@ import { CITY_SOURCES, fingerprint, isCurrent, MARKER } from '../server/built.ts
 import type { Config } from '../server/config.ts'
 import { openModel, openSearch, PROTOCOLS, type SearchSettings, type ServiceSettings } from '../server/model.ts'
 import { connectOntology } from '../server/ontology-mcp.ts'
-import { POLICY } from '../server/pages.ts'
+import { builtPages, POLICY } from '../server/pages.ts'
 import { Settings } from '../server/settings.ts'
 import { sampleCity } from '../shared/sample/data.ts'
 import { chatExamples } from '../shared/sample/examples.ts'
-import { call, cleanup, folder, NONE, settings, start, tick, unique, until, visit } from './serve.ts'
+import { call, cleanup, dial, folder, NONE, settings, start, tick, UPGRADE, unique, until, visit } from './serve.ts'
 
 const { ontology } = sampleCity('en')
 const [SHORT, FASTEST] = chatExamples('en')
@@ -392,6 +392,25 @@ test('a page that was built from other code is built again', async () => {
 
 test('the policy of the page lets the sandbox start, and no other code', () => {
   assert.equal(/script-src ([^;]*)/.exec(POLICY)![1], "'self' 'wasm-unsafe-eval'")
+})
+
+test('what nobody would ask for does not end the server', async () => {
+  const city = await start(settings(await folder()))
+  for (const target of ['//', '//[', 'http://[', 'http://x:99999/']) {
+    assert.equal(await dial(city.port, target), 'HTTP/1.1 400 Bad Request', target)
+    assert.equal(await dial(city.port, target, UPGRADE), 'HTTP/1.1 404 Not Found', target)
+  }
+  const dir = await folder()
+  await writeFile(join(dir, 'index.html'), 'page')
+  const pages = createServer(builtPages(dir))
+  cleanup.push(() => pages.close())
+  await new Promise<void>((done) => pages.listen(0, '127.0.0.1', done))
+  const { port } = pages.address() as AddressInfo
+  for (const target of ['/%', '/assets/%', '/%00', '/..%2fsettings.json', '//['])
+    assert.equal(await dial(port, target), 'HTTP/1.1 400 Bad Request', target)
+  assert.equal(await dial(port, '/nothing'), 'HTTP/1.1 404 Not Found')
+  assert.equal(await dial(port, '/'), 'HTTP/1.1 200 OK')
+  assert.equal((await call(city, '/api/health')).status, 200)
 })
 
 test('whatever has a name can write, by either protocol', () => {

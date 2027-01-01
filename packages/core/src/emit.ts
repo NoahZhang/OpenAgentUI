@@ -14,6 +14,7 @@ import {
   madeUp,
   type Node,
   namesIn,
+  refuseDeep,
   SyntaxProblem,
   varsIn,
 } from './syntax.ts'
@@ -216,12 +217,14 @@ export class Emitter {
   }
 
   expression(src: string, node: Node): string {
+    refuseDeep(node)
     this.src = src
     const js = this.gen(node, null)
     return node.type === 'ObjectExpression' ? `(${js})` : js
   }
 
   statement(src: string, node: Node): Statement {
+    refuseDeep(node)
     this.src = src
     this.touched = new Set()
     const names = [...declaredNames(node), ...(node.type === 'FunctionDeclaration' ? [] : varsIn(node))].filter(

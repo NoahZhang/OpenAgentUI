@@ -1,5 +1,6 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { request } from 'node:http'
+import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after } from 'node:test'
@@ -104,3 +105,22 @@ export function call(
     r.end(said)
   })
 }
+
+/** With these, a request asks for a socket. */
+export const UPGRADE = 'Connection: Upgrade\r\nUpgrade: websocket\r\n'
+/**
+ * Asks for any address, also for one that no browser would send. Gives the first line of the answer, or nothing where
+ * the line breaks off before there is one.
+ */
+export const dial = (port: number, target: string, headers = '', breaksOff = false) =>
+  new Promise<string>((done) => {
+    const line = connect(port, '127.0.0.1')
+    line.on('error', () => {})
+    line.on('close', () => done(''))
+    line.on('data', (said) => {
+      done(String(said).split('\r\n')[0])
+      line.destroy()
+    })
+    line.write(`GET ${target} HTTP/1.1\r\nHost: 127.0.0.1\r\n${headers}\r\n`)
+    if (breaksOff) setTimeout(() => line.resetAndDestroy(), 50)
+  })

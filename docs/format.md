@@ -182,3 +182,5 @@ The text under SEARCH has to be there exactly once. In a chat it may be from any
 | `output`   | 4,000,000 characters for one prop   | That prop gives an error                         |
 
 Functions that call each other too deeply are stopped as well. One pause of up to a second does not count, because then it is usually the computer that stood still. To change the limits, give the same `limits` to `Conversation` and to `useConversation` or `useChat`, or to `GeneratedUI`.
+
+Nesting has a limit as well, which cannot be changed. Code that goes more than 500 levels deep gives an error. Quotes and marks such as `**` are only text beyond 20 levels, and lists go no further in than that.

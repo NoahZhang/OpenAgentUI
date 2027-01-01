@@ -22,7 +22,7 @@ We assume that the model may write anything: by mistake, because somebody asked 
 
 **Block the page.** One calculation may take 250 milliseconds, 64 MB of memory and 2,000 elements. What goes beyond is stopped, and the rest goes on. One pause of up to a second does not count, because then it is usually the computer that stood still. If the engine itself gets stuck, it is ended after three seconds and replaced.
 
-**Hold up the server.** A finished answer runs once more on the server, to find mistakes in it. The engine only looks at the clock between two steps, and a single step can be slow, such as copying a long list. With `check: checkInThread`, as in all examples with a server, this happens in a thread of its own, which is ended after three seconds without a sign of life. Without it, such a program holds up everybody, for half a minute or longer. A conversation that runs in the page itself, as in a demo, has no such thread: there it holds up that page.
+**Hold up the server.** A finished answer runs once more on the server, to find mistakes in it. The engine only looks at the clock between two steps, and a single step can be slow, such as copying a long list. With `check: checkInThread`, as in all examples with a server, this happens in a thread of its own, which is ended after three seconds without a sign of life. Without it, such a program holds up everybody, for half a minute or longer. A conversation that runs in the page itself, as in a demo, has no such thread: there it holds up that page. A model that gets stuck and writes the same mark thousands of times does not end the server either, because [nesting has a limit](format.md#limits).
 
 **Pass off an invented number as data.** Numbers without a source are marked, and numbers from the web are looked up on the page they are said to be from. This finds what is made up. It does not find what is misunderstood: a real number can still stand under the wrong heading. Let people look at the source of whatever matters.
 
@@ -58,7 +58,7 @@ If your page has a content security policy, it needs `'wasm-unsafe-eval'` in `sc
 
 Browsers apply the policy of your page inside of [HTML pages](#html-pages) too. The scripts in there stand in the page itself, so with a policy like this one they do not run, and only `'unsafe-inline'` in `script-src` would let them. That makes everything else on your page weaker. If you need such pages, show them at an address of its own.
 
-By default, only pages from the same host may connect to `serveConversation`. Others need `allowOrigin`.
+By default, only pages from the same host may connect to `serveConversation`. Others need `allowOrigin`. A request or a message that makes no sense ends only itself. What goes wrong while it is handled is told to `onError`.
 
 ## How this is tested
 
