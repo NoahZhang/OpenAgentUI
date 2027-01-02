@@ -14,7 +14,7 @@
   "dependencies": {
     "@astryxdesign/theme-neutral": "0.7.32",
     "@deck.gl/core": "~9.4.0",
-    "@deck.gl/layers": "~9.4.0",
+    "@deck.gl/layers": "~10.0.0",
     "@deck.gl/maplibre": "~9.4.0",
     "@electric-sql/pglite": "^0.6.0",
     "@fontsource/ibm-plex-mono": "^5.2.0",
